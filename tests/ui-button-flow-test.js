@@ -399,7 +399,7 @@ async function testLogScroll(){
 async function testHeaderCheckKind(){
   let children=[];
   const header={innerHTML:'',appendChild:x=>{children=x.children;}};
-  const ctx={E:(tag,attrs,children)=>({children}),dateText:t=>t?String(t):'—',shortVal:x=>x||'—'};
+  const ctx={state:{},E:(tag,attrs,children)=>({children}),dateText:t=>t?String(t):'—',shortVal:x=>x||'—'};
   vm.createContext(ctx);vm.runInContext(extract('function renderHeader(root,st){','function setActiveTab(root,name){'),ctx);
   function text(st){ctx.renderHeader({querySelector:()=>header},st);return children.map(x=>x.children).join(' ');}
   if(!text({last_full_test:100,last_full_test_scope:'all'}).includes('Проверка всего каталога: 100'))throw Error('full check label missing');
