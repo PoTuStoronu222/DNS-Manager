@@ -1212,7 +1212,16 @@ if [ -f /etc/dnsmasq.d/91-dns-manager-browser.conf ] && [ "$(sed -n '1p' /etc/dn
     set_browser_dns_hint 1 || echo 'Не удалось восстановить подсказку браузерам; проверьте её в LuCI.'
 fi
 if [ "$target" = dnscrypt-proxy2 ]; then
-    (sh "$helpers/dns-manager-dnscrypt-catalog-update.sh" > /tmp/dns-manager-native-catalog.log 2>&1 < /dev/null &)
+    rm -f "$runtime/native-catalog-update.pid"
+    printf 'running\n' > "$runtime/native-catalog-update.status"
+    (
+        if sh "$helpers/dns-manager-dnscrypt-catalog-update.sh" > /tmp/dns-manager-native-catalog.log 2>&1 < /dev/null; then
+            printf 'ok\n' > "$runtime/native-catalog-update.status"
+        else
+            printf 'fail\n' > "$runtime/native-catalog-update.status"
+        fi
+    ) &
+    printf '%s\n' "$!" > "$runtime/native-catalog-update.pid"
 fi
 echo 'Движок переключён. Выберите DNS-профиль.'
 success=1
@@ -3794,7 +3803,13 @@ page_meta_json() {
     case "$_age" in ''|*[!0-9]*) _hours=6;; *) _hours=$((_age/3600)); [ "$_hours" -ge 1 ] || _hours=1;; esac
     _engine="$(cat /etc/dns-manager/config/dnscrypt-engine 2>/dev/null)"
     [ "$_engine" = dnscrypt-proxy2 ] || _engine=https-dns-proxy
-    printf '{"ok":true,"test_age_common":%s,"catalog_engine":"%s"}' "$_hours" "$_engine"
+    _native_status="$(cat "$RUNTIME_DIR/native-catalog-update.status" 2>/dev/null || true)"
+    if [ "$_native_status" = running ]; then
+        _native_pid="$(cat "$RUNTIME_DIR/native-catalog-update.pid" 2>/dev/null || true)"
+        case "$_native_pid" in ''|*[!0-9]*) ;; *) kill -0 "$_native_pid" 2>/dev/null || _native_status=fail;; esac
+    fi
+    case "$_native_status" in running|ok|fail) ;; *) _native_status='' ;; esac
+    printf '{"ok":true,"test_age_common":%s,"catalog_engine":"%s","native_catalog_check":"%s"}' "$_hours" "$_engine" "$_native_status"
 }
 
 doh_status_json() {
@@ -6823,6 +6838,7 @@ function renderHeader(root,st){
   if(st.luci_version)items.push(E('span',{'class':'dm-header-by'},'v'+shortVal(st.luci_version)));
   var loading=notice==='Загружаю данные…'||notice==='Обновляю данные…';
   items.push(E('span',{'class':'dm-header-by'+(loading?' dm-pending':''),'role':loading?'status':null},notice||'· '+testText));
+  if(state.nativeCatalogNotice)items.push(E('span',{'class':'dm-header-by'+(state.nativeCatalogNotice==='running'?' dm-pending':''),'role':'status'},state.nativeCatalogNotice==='running'?'Загружается каталог DNSCrypt…':'Не удалось загрузить каталог DNSCrypt; используется сохранённый набор.'));
   e.appendChild(E('div',{'class':'dm-header'},items));
 }
 function setActiveTab(root,name){
@@ -9112,13 +9128,16 @@ function saveRouteCache(key,st,aux){
       session.setLocalData('dns-manager-route-2.78-'+key,entry);
   }catch(e){}
 }
-function clearEngineUiState(){
+function invalidateRouteCaches(){
   window.dmCacheGeneration=(window.dmCacheGeneration||0)+1;
   window.dmRouteCache=Object.create(null);
   window.dmStatusPromises=Object.create(null);
   ['dashboard','doh','network','time','devices','catalog','log'].forEach(function(key){
     try{if(typeof session!=='undefined'&&session.setLocalData)session.setLocalData('dns-manager-route-2.78-'+key,null);}catch(e){}
   });
+}
+function clearEngineUiState(){
+  invalidateRouteCaches();
   state.dnscryptProtocol=null;state.dnscryptStrategy=null;state.dnscryptPoolDraft=null;
   state.pageNotice={};state.profileProgress=null;state.profileOutput='';state.profileResumeStarted=false;
   state.regionalNotice='';state.pendingProfile='';state.pendingRegional=null;state.pendingDnscryptServer='';state.dnscryptDiagnostic='';state.dnscryptDiagnosticKind='';state.dnscryptDiagnosticResult='';
@@ -9196,6 +9215,27 @@ function refresh(root,keepPosition){
     window.dmState=window.dmState||{};
     render(root,window.dmState||{});
   });
+}
+function watchNativeCatalog(root){
+  if(root.__dmCatalogWatch)return;
+  root.__dmCatalogWatch=true;
+  var wasRunning=false;
+  function poll(){
+    if(!rootAlive(root)||window.dmCurrentRoot!==root){root.__dmCatalogWatch=false;return;}
+    callPageMeta().then(function(meta){
+      if(!rootAlive(root)||window.dmCurrentRoot!==root){root.__dmCatalogWatch=false;return;}
+      var status=meta&&meta.catalog_engine==='dnscrypt-proxy2'?meta.native_catalog_check:'';
+      if(status==='running'){
+        wasRunning=true;state.nativeCatalogNotice='running';renderHeader(root,window.dmState||{});
+        window.setTimeout(poll,4000);return;
+      }
+      if(wasRunning&&(state.busy||state.jobRunning||(root.contains(document.activeElement)&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)))){window.setTimeout(poll,4000);return;}
+      root.__dmCatalogWatch=false;
+      state.nativeCatalogNotice=status==='fail'?'fail':'';
+      if(wasRunning){invalidateRouteCaches();refresh(root,true);}else if(state.nativeCatalogNotice)renderHeader(root,window.dmState||{});
+    }).catch(function(){root.__dmCatalogWatch=false;});
+  }
+  poll();
 }
 function scheduleBackgroundStatus(root,initial){
   var route=currentRoute();
@@ -9503,6 +9543,7 @@ function watchEngine(root){
       state.engineNoticeType=ok?'ok':'error';
       state.engineNotice=ok?'':engineFailureMessage(j);
       refresh(root,true);
+      if(ok)watchNativeCatalog(root);
     }).catch(function(){
       if(++errors<3){window.setTimeout(poll,2000);return;}
       state.engineWatching=false;state.busy=false;state.engineNoticeType='error';
@@ -10347,6 +10388,7 @@ return baseclass.extend({
     }
     if(!(st&&st.__dmLoading))scheduleRouteWarmup(root);
     window.setTimeout(function(){if(rootAlive(root))showRecentJob(root);},0);
+    if(route==='dashboard'||route==='doh'||route==='catalog')window.setTimeout(function(){watchNativeCatalog(root);},0);
     if(route==='dashboard')window.setTimeout(function(){watchBackground(root,'update');resumeVersionCheck(root);},0);
     if(route==='doh')window.setTimeout(function(){watchBackground(root,'combined');},0);
     if(route==='catalog')window.setTimeout(function(){resumeCatalogTest(root);resumeDnscryptCatalogLatency(root);},0);
