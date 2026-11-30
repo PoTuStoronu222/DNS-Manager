@@ -419,6 +419,7 @@ node --check "$tmp/common.js" >/dev/null 2>&1 || fail "embedded JS: node --check
 ok "embedded LuCI JS syntax"
 node tests/ui-button-flow-test.js "$tmp/common.js" || fail "button result and error display"
 node tests/version-check-display-test.js "$tmp/common.js" || fail "version check display"
+node tests/loading-indicator-test.js "$tmp/common.js" || fail "loading indicators"
 ok "button result and error display across dashboard, profiles and catalog"
 awk '/^function awaitSettingResult\(reply\)/,/^function setSetting\(name,en,root\)/' "$tmp/common.js" | sed '$d' > "$tmp/setting-result.js"
 SETTING_RESULT_JS="$tmp/setting-result.js" node <<'NODE' || fail "settings job result is not shown correctly"
