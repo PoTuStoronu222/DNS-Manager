@@ -7471,7 +7471,7 @@ function renderDoH(root,st){
       engineChoice('https-dns-proxy','HTTPS DNS Proxy','Отдельные DNS-слоты и привязки устройств.'),
       engineChoice('dnscrypt-proxy2','DNSCrypt Proxy 2','Один процесс и общий набор DNS-серверов.')
     ]),
-    state.engineNotice?E('div',{'class':'dm-inline-msg '+(state.engineNoticeType||'info')},state.engineNotice):null
+    state.engineNotice?E('div',{'class':'dm-inline-msg '+(state.engineNoticeType||'info')+(state.busy&&state.engineNoticeType==='info'?' dm-pending':''),'role':state.busy&&state.engineNoticeType==='info'?'status':null},state.engineNotice):null
   ].filter(Boolean)));
   resumeEngine(root);
   if(engine==='none'){
@@ -8109,7 +8109,7 @@ function renderSlots(root,st){
       E('span',{'class':'dm-slot-state'},running?badge('dm-warn','проверяется…'):(assigned?stateBadge(shownStatus,shownPing):badge('dm-off','не назначен'))),
       E('span',{'class':'dm-inline'},[
         btn('Выбрать','cbi-button-neutral',function(){openSlotPicker(d.slot,root);},{disabled:running||!!state.busy||!!state.jobRunning}),
-        btn(running?'Проверяю…':'Проверить','cbi-button-neutral',function(){if(assigned)testOne(d.id,root);},{disabled:!assigned||running||!!state.busy||!!state.jobRunning})
+        btn(running?'Проверяю…':'Проверить','cbi-button-neutral',function(){if(assigned)testOne(d.id,root);},{disabled:!assigned||running||!!state.busy||!!state.jobRunning,busy:running})
       ])
     ]);
     var children=[rowNode];
@@ -8288,7 +8288,7 @@ function renderDeviceDns(root,st){
         state.lanDevicesMessage=withRpcError('Не удалось обновить список устройств.',err);
         renderDeviceDns(root,window.dmState||{});
       });
-    },{disabled:!!state.lanDevicesLoading||!!state.busy||!!state.jobRunning})
+    },{disabled:!!state.lanDevicesLoading||!!state.busy||!!state.jobRunning,busy:!!state.lanDevicesLoading})
   ]));
   e.appendChild(card('Устройства LAN — привязка к DoH',deviceChildren));
 }
@@ -8759,7 +8759,7 @@ function dnscryptCatalogCard(d,root,draft,nativeOnly){
   var index=draft.items.findIndex(function(x){return x.id===d.id;}),chosen=index>=0;
   var checking=state.dnscryptCatalogChecking&&state.dnscryptCatalogId===d.id;
   var latency=dnscryptCatalogLatency(window.dmState||{},d.id);
-  var actions=[btn(checking?'Проверяю…':'Проверить','cbi-button-neutral',function(){refreshDnscryptCatalogLatency(root,d.id);},{disabled:!!state.busy||!!state.jobRunning})];
+  var actions=[btn(checking?'Проверяю…':'Проверить','cbi-button-neutral',function(){refreshDnscryptCatalogLatency(root,d.id);},{disabled:!!state.busy||!!state.jobRunning,busy:checking})];
   if(chosen||(!checking&&latency!==null&&latency>=0))actions.push(btn(chosen?'Убрать из набора':'Добавить в набор','cbi-button-neutral'+(chosen?' active':''),function(){if(chosen)draft.items.splice(index,1);else draft.items.push({id:d.id,name:catalogDisplayName(d)});saveDnscryptPoolDraft(draft);renderCatalog(root);},{disabled:!!state.busy||!!state.jobRunning||(!chosen&&(draft.items.length>=6||(nativeOnly&&!/^sdns:\/\//.test(String(d.url||'')))))}));
   return E('div',{'class':'dm-card dm-catalog-item'},[E('h4',{},catalogDisplayName(d)),E('div',{'class':'dm-meta'},catName(d.category)),E('div',{'class':'dm-catalog-address'},(/^sdns:\/\//.test(String(d.url||''))?'Протокол DNSCrypt':String(d.url||'').replace(/^https?:\/\//,''))),E('div',{'class':'dm-catalog-status'},[checking?badge('dm-muted','проверяю…'):dnscryptCatalogBadge(window.dmState||{},d.id)]),E('div',{'class':'dm-catalog-controls'},actions)]);
 }
@@ -8933,7 +8933,7 @@ function renderCatalogBody(root,data){
       E('div',{'class':'dm-catalog-status'},[statusText]),
       E('div',{'class':'dm-catalog-controls'+(isUserDnsRecord(d)?' dm-catalog-controls-custom':'' )},(function(){
         var assignment=renderCatalogAssign(d,root);
-        assignment.insertBefore(btn(ci.status==='RUNNING'?'Проверяю…':'Проверить','cbi-button-neutral',function(){testOne(d.id,root,'catalog');},{disabled:ci.status==='RUNNING'||!!state.busy||!!state.jobRunning}),assignment.firstChild);
+        assignment.insertBefore(btn(ci.status==='RUNNING'?'Проверяю…':'Проверить','cbi-button-neutral',function(){testOne(d.id,root,'catalog');},{disabled:ci.status==='RUNNING'||!!state.busy||!!state.jobRunning,busy:ci.status==='RUNNING'}),assignment.firstChild);
         if(isUserDnsRecord(d)){
           assignment.appendChild(btn('Удалить','cbi-button-negative',function(){deleteCustomDns(d,root);},{disabled:!!state.busy||!!state.jobRunning}));
           return [assignment];
