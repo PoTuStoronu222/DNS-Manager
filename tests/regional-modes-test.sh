@@ -7,6 +7,12 @@ awk '/^normalize_slot_domains\(\) \{/,/^slot_domains_set\(\) \{/' "$ROOT/dns-man
 awk '/^reconcile_dnsmasq\(\) \{/,/^}/' "$ROOT/dns-manager.sh" >> "$tmp/functions"
 awk '/^watchdog_expected_servers\(\) \{/,/^}/' "$ROOT/dns-manager.sh" >> "$tmp/functions"
 . "$tmp/functions"
+sort() {
+    for arg do
+        case "$arg" in -o|-t|-k*) echo 'unsupported sort option' >&2; return 1;; esac
+    done
+    command sort "$@"
+}
 TMP_DIR="$tmp"
 SLOT_1=one PORT_1=5053 SLOT_1_DOMAINS=example.com
 SLOT_2= PORT_2= SLOT_3= PORT_3= SLOT_4= PORT_4= SLOT_5= PORT_5= SLOT_6= PORT_6=

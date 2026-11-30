@@ -6,7 +6,7 @@ if [ -t 0 ] && [ ! -t 1 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
     exec </dev/tty >/dev/tty 2>&1
 fi
 MANAGER_PATH="/usr/bin/dns-manager"
-VERSION="4.51.6"
+VERSION="4.51.7"
 # 3.86: make LuCI the primary interface and preserve external DNS on removal.
 # 3.85: revalidate Watchdog settings before recovery.
 # 3.84: cap DNS catalog test concurrency by total RAM on small routers.
@@ -7526,7 +7526,10 @@ watchdog_expected_servers() {
             done
         fi
     fi
-    sort -u "$_out" -o "$_out" 2>/dev/null || true
+    if ! sort -u "$_out" > "${_out}.sorted" || ! mv -f "${_out}.sorted" "$_out"; then
+        rm -f "$_out" "${_out}.sorted"
+        return 1
+    fi
     printf '%s\n' "$_out"
 }
 watchdog_dns_path_guard() {
