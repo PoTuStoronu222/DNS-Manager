@@ -758,7 +758,7 @@ grep -Fq 'DNS Manager LuCI on-device smoke test.' tests/openwrt-luci-smoke.sh ||
 grep -Fq 'DNS_MANAGER_SOURCE_REF="$REF" sh "$TMP" install' tests/openwrt-luci-smoke.sh || fail "smoke test does not install from its selected branch"
 grep -Fq 'rpc catalog' tests/openwrt-luci-smoke.sh || fail "smoke test does not verify the catalog RPC"
 grep -Fq 'start_catalog_job "$_id"' tests/openwrt-luci-smoke.sh || fail "smoke test does not exercise a LuCI test job"
-grep -Fq '.dm-wrap .dm-watchdog-record{display:grid;grid-template-columns:58px minmax(0,1fr) auto;align-items:center;gap:10px;padding:8px 9px;border:1px solid rgba(110,118,129,.12);border-radius:8px;background:var(--background-color-medium,#fff)' dns-manager-luci.sh || fail "Watchdog result rows do not use the LuCI theme background variable"
+grep -Fq '.dm-wrap .dm-watchdog-record{display:grid;grid-template-columns:58px minmax(0,1fr) auto;align-items:center;gap:10px;padding:8px 9px;border:1px solid rgba(110,118,129,.12);border-radius:8px;background:var(--background-color-medium,transparent)' dns-manager-luci.sh || fail "Watchdog result rows do not use the LuCI theme background variable"
 ok "Watchdog result rows follow the active LuCI theme"
 grep -Fq 'WATCHDOG_CHECK_INTERVAL_DEFAULT=120' dns-manager.sh || fail "Watchdog default interval is not 120 seconds"
 grep -Fq ': "${WATCHDOG_REPAIR_COOLDOWN:=300}"' dns-manager.sh || fail "Watchdog default repair cooldown is not 300 seconds"
