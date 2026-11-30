@@ -30,6 +30,10 @@ printf 'one|clean|One|90|OK\ntwo|clean|Two|100|OK\n' > "$TEST_RESULTS"
 dnscrypt_catalog_snapshot() { [ "$1" = clean ] && printf 'native_adguard_unfiltered|20\n'; }
 dnscrypt_select_profile clean > "$TMP_DIR/result"
 [ "$(sed -n '1s/|.*//p' "$TMP_DIR/result")" = native_adguard_unfiltered ]
+dnscrypt_catalog_snapshot() { [ "$1" = clean ] && printf 'native_adguard_unfiltered|120\n'; }
+dnscrypt_select_profile clean > "$TMP_DIR/result"
+[ "$(sed -n '1s/|.*//p' "$TMP_DIR/result")" = one ]
+dnscrypt_catalog_snapshot() { [ "$1" = clean ] && printf 'native_adguard_unfiltered|20\n'; }
 DNS_MANAGER_PROTOCOL=native dnscrypt_select_profile clean > "$TMP_DIR/native-only"
 grep -q '^native_adguard_unfiltered|' "$TMP_DIR/native-only"
 if grep -q '^one|' "$TMP_DIR/native-only"; then exit 1; fi
@@ -88,7 +92,7 @@ if dnscrypt_select_profile invalid > "$TMP_DIR/result"; then exit 1; fi
 tr -d '\r' < "$ROOT/dns-manager.sh" | awk '/^select_slot\(\) \{/{exit} /^auto_fill_slots\(\) \{/{copy=1} copy{print}' > "$TMP_DIR/auto-fill.sh"
 . "$TMP_DIR/auto-fill.sh"
 TEST_RESULTS="$TMP_DIR/results"
-printf 'c1|clean|Clean fast|20|OK\nc2|clean|Clean slow|80|OK\np1|privacy|Privacy|5|OK\nf1|family|Family|1|OK\nb1|bypass|Bypass|9|FAIL\n' > "$TEST_RESULTS"
+printf 'c1|clean|Clean slow|80|OK\nc2|clean|Clean fast|20|OK\np1|privacy|Privacy|5|OK\nf1|family|Family|1|OK\nb1|bypass|Bypass|9|FAIL\n' > "$TEST_RESULTS"
 ensure_test_results_fresh() { return 0; }
 warn_msg() { :; }
 pause() { :; }
@@ -107,7 +111,7 @@ slot_set() { case "$1" in 1) SLOT_1=$2;; 2) SLOT_2=$2;; 3) SLOT_3=$2;; 4) SLOT_4
 slot_cat_set() { :; }
 unset FAIL_BEGIN FAIL_SELECT
 dnscrypt_select_profile clean > "$TMP_DIR/result"
-printf 'c1|https://c1.example/dns-query\nc2|https://c2.example/dns-query\n' > "$TMP_DIR/expected"
+printf 'c2|https://c2.example/dns-query\nc1|https://c1.example/dns-query\n' > "$TMP_DIR/expected"
 cmp "$TMP_DIR/expected" "$TMP_DIR/result"
 # The all-profile pool must use the six fastest working entries, rather than
 # reserving a place for each category; failed and duplicate URLs are skipped.

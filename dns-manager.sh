@@ -4498,7 +4498,7 @@ adaptive_hybrid_prepare() {
     printf "  В последней полной проверке подтверждено: %s DNS.\n" "$_hybrid_ok_count"
     _pool="$TMP_DIR/hybrid-pool-$$"
     : > "$_pool"
-    awk -F'|' 'BEGIN{OFS="|"} NF>=5 && $2=="bypass" && $5=="OK" {if($4 !~ /^[0-9]+$/)$4=2147483647;print}' "$TEST_RESULTS" 2>/dev/null | sort -t'|' -k4,4n > "$_pool.bypass"
+    awk -F'|' 'BEGIN{OFS="|"} NF>=5 && $2=="bypass" && $5=="OK" {if($4 !~ /^[0-9]+$/)$4=2147483647;print}' "$TEST_RESULTS" 2>/dev/null | awk -F'|' '{printf "%010.0f|%s\n", $4, $0}' | LC_ALL=C sort | cut -d'|' -f2- > "$_pool.bypass"
     _fill=0
     _hybrid_max_slots=6
     _hybrid_min_slots=3
@@ -4518,7 +4518,7 @@ adaptive_hybrid_prepare() {
     _hybrid_clean_fallback=0
     if [ "$_fill" -lt "$_hybrid_max_slots" ]; then
         _hybrid_clean_pool="$TMP_DIR/hybrid-pool-clean-$$"
-        awk -F'|' 'BEGIN{OFS="|"} NF>=5 && $2=="clean" && $5=="OK" {if($4 !~ /^[0-9]+$/)$4=2147483647;print}' "$TEST_RESULTS" 2>/dev/null | sort -t'|' -k4,4n > "$_hybrid_clean_pool"
+        awk -F'|' 'BEGIN{OFS="|"} NF>=5 && $2=="clean" && $5=="OK" {if($4 !~ /^[0-9]+$/)$4=2147483647;print}' "$TEST_RESULTS" 2>/dev/null | awk -F'|' '{printf "%010.0f|%s\n", $4, $0}' | LC_ALL=C sort | cut -d'|' -f2- > "$_hybrid_clean_pool"
         while [ "$_fill" -lt "$_hybrid_max_slots" ]; do
             _picked_clean=""
             while IFS='|' read -r _cid _ccat _cname _cms _cst; do
@@ -5738,7 +5738,7 @@ printf "${C_YELLOW}${C_BOLD}%-28s %-18s %-9s %s${C_NC}
 " "DNS" "КАТЕГОРИЯ" "ВРЕМЯ" "СТАТУС"
 printf "  ──────────────────────────────────────────────────────────
 "
-{ grep '|OK$' "$TEST_RESULTS" 2>/dev/null | sort -t'|' -k4,4n; grep -v '|OK$' "$TEST_RESULTS" 2>/dev/null; } | while IFS='|' read -r id cat name ms st; do
+{ grep '|OK$' "$TEST_RESULTS" 2>/dev/null | awk -F'|' '{printf "%010.0f|%s\n", $4, $0}' | LC_ALL=C sort | cut -d'|' -f2-; grep -v '|OK$' "$TEST_RESULTS" 2>/dev/null; } | while IFS='|' read -r id cat name ms st; do
 status_text="$(status_ru "$st")"
 cat_text="$(category_ru "$cat")"
 case "$st" in
@@ -5915,11 +5915,11 @@ _src="$TMP_DIR/auto-candidates"
 : > "$_pool"
 : > "$_src"
 if [ "$_cat" = dnssec ]; then
-    awk -F'|' 'BEGIN{OFS="|"} NF>=5 && $5=="OK" && ($2=="clean" || $2=="privacy") {if($4 !~ /^[0-9]+$/)$4=2147483647; print ($2=="clean" ? 0 : 1),$0}' "$TEST_RESULTS" 2>/dev/null | sort -t'|' -k1,1n -k5,5n | cut -d'|' -f2- > "$_src"
+    awk -F'|' 'BEGIN{OFS="|"} NF>=5 && $5=="OK" && ($2=="clean" || $2=="privacy") {if($4 !~ /^[0-9]+$/)$4=2147483647; print ($2=="clean" ? 0 : 1),$0}' "$TEST_RESULTS" 2>/dev/null | awk -F'|' '{printf "%d|%010.0f|%s\n", $1, $5, $0}' | LC_ALL=C sort | cut -d'|' -f3- | cut -d'|' -f2- > "$_src"
 elif [ "$_cat" = all ]; then
-    awk -F'|' 'BEGIN{OFS="|"} NF>=5 && $5=="OK" && $2!="regional" {if($4 !~ /^[0-9]+$/)$4=2147483647;print}' "$TEST_RESULTS" 2>/dev/null | sort -t'|' -k4,4n > "$_src"
+    awk -F'|' 'BEGIN{OFS="|"} NF>=5 && $5=="OK" && $2!="regional" {if($4 !~ /^[0-9]+$/)$4=2147483647;print}' "$TEST_RESULTS" 2>/dev/null | awk -F'|' '{printf "%010.0f|%s\n", $4, $0}' | LC_ALL=C sort | cut -d'|' -f2- > "$_src"
 else
-    awk -F'|' -v c="$_cat" 'BEGIN{OFS="|"} NF>=5 && $2==c && $5=="OK" {if($4 !~ /^[0-9]+$/)$4=2147483647;print}' "$TEST_RESULTS" 2>/dev/null | sort -t'|' -k4,4n > "$_src"
+    awk -F'|' -v c="$_cat" 'BEGIN{OFS="|"} NF>=5 && $2==c && $5=="OK" {if($4 !~ /^[0-9]+$/)$4=2147483647;print}' "$TEST_RESULTS" 2>/dev/null | awk -F'|' '{printf "%010.0f|%s\n", $4, $0}' | LC_ALL=C sort | cut -d'|' -f2- > "$_src"
 fi
 [ -s "$_src" ] || {
     _cat_ok_count="$(awk -F'|' -v c="$_cat" 'NF>=5 && $2==c && $5=="OK" {n++} END{print n+0}' "$TEST_RESULTS" 2>/dev/null)"
@@ -7731,11 +7731,11 @@ watchdog_pick_replacement() {
             if [ "$_profile_all_scope" = 1 ] && [ "$_slot" != RU ]; then
                 awk -F'|' '
                     BEGIN{OFS="|"} NF>=5 && $1 !~ /^#/ && $2!="regional" && $5=="OK" {if($4 !~ /^[0-9]+$/)$4=2147483647;print}
-                ' "$TEST_RESULTS" 2>/dev/null | sort -t'|' -k4,4n > "$_fresh_pass_source"
+                ' "$TEST_RESULTS" 2>/dev/null | awk -F'|' '{printf "%010.0f|%s\n", $4, $0}' | LC_ALL=C sort | cut -d'|' -f2- > "$_fresh_pass_source"
             else
                 awk -F'|' -v c="$_passcat" '
                     BEGIN{OFS="|"} NF>=5 && $1 !~ /^#/ && $2==c && $5=="OK" {if($4 !~ /^[0-9]+$/)$4=2147483647;print}
-                ' "$TEST_RESULTS" 2>/dev/null | sort -t'|' -k4,4n > "$_fresh_pass_source"
+                ' "$TEST_RESULTS" 2>/dev/null | awk -F'|' '{printf "%010.0f|%s\n", $4, $0}' | LC_ALL=C sort | cut -d'|' -f2- > "$_fresh_pass_source"
             fi
 
             while IFS="|" read -r _rid _rcat _rname _rms _rst; do

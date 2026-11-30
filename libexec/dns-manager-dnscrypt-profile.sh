@@ -92,5 +92,5 @@ dnscrypt_select_profile() (
         fi
         return 1
     fi
-    sort -t'|' -k4,4n -k3,3n "$tmp" | head -n 6 | cut -d'|' -f1,2
+    awk -F'|' '{printf "%d|%010.0f|%s\n", $4, $3, $0}' "$tmp" | LC_ALL=C sort | cut -d'|' -f3- | head -n 6 | cut -d'|' -f1,2
 )

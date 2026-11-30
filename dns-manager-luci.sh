@@ -657,7 +657,7 @@ dnscrypt_select_profile() (
         fi
         return 1
     fi
-    sort -t'|' -k4,4n -k3,3n "$tmp" | head -n 6 | cut -d'|' -f1,2
+    awk -F'|' '{printf "%d|%010.0f|%s\n", $4, $3, $0}' "$tmp" | LC_ALL=C sort | cut -d'|' -f3- | head -n 6 | cut -d'|' -f1,2
 )
 EOF_DNSCRYPT_ASSET_5
     cat > "$_dc_stage/dns-manager-dnscrypt-profile-apply.sh" <<'EOF_DNSCRYPT_ASSET_6'
@@ -3682,7 +3682,7 @@ lan_devices_json() {
                 printf "%s|%s|%s|%s|%s|%s\n", mac, ip[mac], name[mac], source[mac], (online[mac] ? 1 : 0), assigned[mac]
             }
         }
-    ' "$_ld_tmp" | sort -t '|' -k1,1 > "$_ld_merged"
+    ' "$_ld_tmp" | LC_ALL=C sort > "$_ld_merged"
 
     printf '{"ok":true,"devices":['
     _ld_sep=""
