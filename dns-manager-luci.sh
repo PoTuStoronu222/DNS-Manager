@@ -6603,7 +6603,7 @@ function settingStateView(st,key){
   return yes(st[key])?{kind:'dm-ok',text:'включено'}:{kind:'dm-off',text:'выключено'};
 }
 function versionState(v,available,latest,checked,okWord,pending,error){
-  if(pending)return badge('dm-warn','проверяется…');
+  if(pending)return badge('dm-warn',(v?shortVal(v)+' · ':'')+'проверяется…');
   if(!v)return badge('dm-bad','не установлена');
   if(error)return E('span',{'class':'dm-version-error'},[badge('dm-bad','ошибка'),E('span',{'class':'dm-version-error-text'},String(error).slice(0,180))]);
   if(yes(checked)&&yes(available))return badge('dm-warn',shortVal(v)+' → '+shortVal(latest||'новая версия')+' · неактуальна');
@@ -6611,7 +6611,7 @@ function versionState(v,available,latest,checked,okWord,pending,error){
   return badge('dm-off',shortVal(v)+' · проверка не выполнена');
 }
 function catalogVersionState(v,rev,total,available,latest,latestRev,checked,pending,error){
-  if(pending)return badge('dm-warn','проверяется…');
+  if(pending)return badge('dm-warn',(v?shortVal(v)+(rev?' rev.'+shortVal(rev):'')+' · ':'')+'проверяется…');
   if(!v)return badge('dm-bad','не установлен');
   if(error)return E('span',{'class':'dm-version-error'},[badge('dm-bad','ошибка'),E('span',{'class':'dm-version-error-text'},String(error).slice(0,180))]);
   var local=shortVal(v)+(rev?' rev.'+shortVal(rev):'');
@@ -7150,7 +7150,7 @@ function renderOverview(root,st){
     E('div',{'class':'dm-version-line'},[
       E('span',{'class':'dm-version-name'},'Каталог DNSCrypt'),
       E('span',{'class':'dm-version-state'},state.versionCheck&&state.versionCheck.running&&Number(st.native_catalog_updater)===1
-        ?badge('dm-muted','проверяю…')
+        ?badge('dm-warn',(st.native_catalog_count==null||st.native_catalog_count===''?'':String(st.native_catalog_count)+' серверов · ')+'проверяется…')
         :Number(st.native_catalog_updater)===0
           ?badge('dm-muted','не обновляется · DNSCrypt Proxy 2 или модуль обновления не установлен')
         :st.native_catalog_check==='fail'
@@ -7159,7 +7159,7 @@ function renderOverview(root,st){
             ?badge('dm-muted','нет данных')
             :badge(st.native_catalog_check==='ok'?'dm-ok':'dm-muted',String(st.native_catalog_count)+' серверов · '+(st.native_catalog_source==='builtin'?'встроенный набор':'загружен')+(st.native_catalog_updated?' · '+dateText(st.native_catalog_updated):'')))
     ]),
-    row('Проверено',dateText(st.components_checked_at)),
+    row(state.versionCheck&&state.versionCheck.running?'Предыдущая проверка':'Проверено',dateText(st.components_checked_at)),
     E('div',{'class':'dm-actions'},[
       btn(state.versionCheck&&state.versionCheck.running?'Проверяю актуальность…':'Проверить актуальность','cbi-button-neutral',function(){checkUpdate(root,true);},{disabled:!!state.updatingAll||!!(state.versionCheck&&state.versionCheck.running)}),
       (state.updatingEngine||yes(st.hdp_check_ok)&&yes(st.hdp_update_available)) ? btn(state.updatingEngine?'Обновляю DNS-движок…':'Обновить DNS-движок','cbi-button-positive',function(){updateEngine(root);},{disabled:!!state.updatingEngine||!!state.updatingAll||!!state.busy||!!(state.versionCheck&&state.versionCheck.running)}) : null,
