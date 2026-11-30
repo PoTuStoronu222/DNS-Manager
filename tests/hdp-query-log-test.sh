@@ -26,7 +26,7 @@ key='dhcp.@dnsmasq[0].logqueries'
 hdp_query_setting 1
 [ "$(uci get "$key")" = 1 ] && [ "$(uci get dns-manager.global.hdp_query_previous)" = absent ]
 hdp_query_setting 0
-! uci get "$key" && ! uci get dns-manager.global.hdp_query_log
+if uci get "$key" || uci get dns-manager.global.hdp_query_log; then exit 1; fi
 uci set "$key=0"
 hdp_query_setting 1 && hdp_query_setting 0
 [ "$(uci get "$key")" = 0 ]
@@ -36,7 +36,7 @@ hdp_query_setting 1 && hdp_query_setting 0
 uci delete "$key"
 touch "$tmp/fail_reload"
 if hdp_query_setting 1; then echo 'reload failure was ignored'; exit 1; fi
-! uci get "$key"
+if uci get "$key"; then exit 1; fi
 hdp_query_setting 0
 touch "$tmp/pending"
 if hdp_query_setting 1; then echo 'pending UCI changes were committed'; exit 1; fi

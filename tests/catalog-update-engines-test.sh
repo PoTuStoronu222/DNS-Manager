@@ -26,7 +26,7 @@ for engine in dnscrypt-proxy2 https-dns-proxy; do
     grep -q '"ok":true' "$tmp/result"
     [ "$(grep -c '^catalog$' "$tmp/calls")" -eq 1 ]
     if [ "$engine" = dnscrypt-proxy2 ]; then
-        ! grep -q '^hdp$' "$tmp/calls"
+        if grep -q '^hdp$' "$tmp/calls"; then exit 1; fi
     else
         [ "$(grep -c '^hdp$' "$tmp/calls")" -eq 1 ]
     fi

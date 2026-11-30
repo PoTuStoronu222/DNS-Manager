@@ -18,6 +18,6 @@ for values in 0:0 1:0 0:1; do
     watchdog_service_migrate_legacy
     cmp "$CFG_DIR/manager.conf" "$tmp/expected"
     grep -qx stop "$tmp/actions" && grep -qx remove "$tmp/actions"
-    if [ "$values" = 0:0 ]; then ! grep -qx start "$tmp/actions"; else grep -qx start "$tmp/actions"; fi
+    if [ "$values" = 0:0 ]; then if grep -qx start "$tmp/actions"; then exit 1; fi; else grep -qx start "$tmp/actions"; fi
 done
 printf '%s\n' 'OK: watchdog migration respects saved enabled, disabled and forced-DNS settings'

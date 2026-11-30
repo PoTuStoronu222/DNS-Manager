@@ -40,17 +40,17 @@ for REGIONAL_MODE in doh yandex isp legacy; do
     grep -Fxq '/example.com/127.0.0.1#5053' "$state"
     for _extra in by kz avito.st wbcontent.net wbstatic.net ozonusercontent.com ae-pic-a1.aliexpress-media.com yastatic.net; do
         case "$REGIONAL_MODE" in
-            doh) ! grep -Fq "/$_extra/" "$state" ;;
+            doh) if grep -Fq "/$_extra/" "$state"; then exit 1; fi ;;
             yandex) grep -Fxq "/$_extra/77.88.8.8" "$state"; grep -Fxq "/$_extra/77.88.8.1" "$state" ;;
             isp) grep -Fxq "/$_extra/94.230.128.3" "$state"; grep -Fxq "/$_extra/10.255.0.2" "$state" ;;
             legacy) grep -Fxq "/$_extra/127.0.0.1#5059" "$state" ;;
         esac
     done
     case "$REGIONAL_MODE" in
-        doh) ! grep -q '^/ru/' "$state" ;;
+        doh) if grep -q '^/ru/' "$state"; then exit 1; fi ;;
         yandex) grep -Fxq '/ru/77.88.8.8' "$state"; grep -Fxq '/xn--p1ai/77.88.8.1' "$state" ;;
         isp) grep -Fxq '/ru/94.230.128.3' "$state"; grep -Fxq '/su/10.255.0.2' "$state" ;;
-        legacy) grep -Fxq '/ru/127.0.0.1#5059' "$state"; ! grep -Fxq '127.0.0.1#5059' "$state" ;;
+        legacy) grep -Fxq '/ru/127.0.0.1#5059' "$state"; if grep -Fxq '127.0.0.1#5059' "$state"; then exit 1; fi ;;
     esac
 done
 # Explicit slot routes win for identical domains; more specific routes coexist.
@@ -59,9 +59,9 @@ reconcile_dnsmasq
 grep -Fxq '/avito.st/127.0.0.1#5053' "$state"
 grep -Fxq '/ae-pic-a1.aliexpress-media.com/127.0.0.1#5053' "$state"
 grep -Fxq '/yastatic.net/127.0.0.1#5053' "$state"
-! grep -Fq '/ae-pic-a1.aliexpress-media.com/77.88.8.' "$state"
-! grep -Fq '/yastatic.net/77.88.8.' "$state"
-! grep -Fq '/avito.st/77.88.8.' "$state"
+if grep -Fq '/ae-pic-a1.aliexpress-media.com/77.88.8.' "$state"; then exit 1; fi
+if grep -Fq '/yastatic.net/77.88.8.' "$state"; then exit 1; fi
+if grep -Fq '/avito.st/77.88.8.' "$state"; then exit 1; fi
 grep -Fxq '/images.wbstatic.net/127.0.0.1#5053' "$state"
 grep -Fxq '/wbstatic.net/77.88.8.8' "$state"
 expected="$(watchdog_expected_servers)"
@@ -177,12 +177,12 @@ awk '/^dnsmasq_manager_server_owned\(\) \{/,/^}/' "$ROOT/dns-manager.sh" >> "$tm
     printf '%s\n' 'dnsmasq|server|/ru/94.230.128.3|section=main' 'dnsmasq|server|/ru/192.0.2.123|section=main' > "$OWNERSHIP"
     normalize_ownership_snapshot
     grep -Fxq 'dnsmasq|server|/ru/94.230.128.3|section=main' "$OWNERSHIP"
-    ! grep -Fq '/ru/192.0.2.123' "$OWNERSHIP"
+    if grep -Fq '/ru/192.0.2.123' "$OWNERSHIP"; then exit 1; fi
     dnsmasq_manager_server_owned /avito.st/94.230.128.3
     dnsmasq_manager_server_owned /ae-pic-a1.aliexpress-media.com/94.230.128.3
     dnsmasq_manager_server_owned /yastatic.net/94.230.128.3
     dnsmasq_manager_server_owned /by/94.230.128.3
-    ! dnsmasq_manager_server_owned /avito.st/192.0.2.123
+    if dnsmasq_manager_server_owned /avito.st/192.0.2.123; then exit 1; fi
     UNINSTALL_STRICT_OWNERSHIP=1
     if dnsmasq_manager_server_owned /ru/94.230.128.3; then exit 1; fi
     if dnsmasq_manager_server_owned /avito.st/94.230.128.3; then exit 1; fi

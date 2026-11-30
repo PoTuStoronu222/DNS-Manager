@@ -27,14 +27,14 @@ for REGIONAL_MODE in doh yandex isp legacy; do
     grep -Fxq 'server=/avito.st/127.0.0.1#5053' "$profile"
     grep -Fxq 'server=/ae-pic-a1.aliexpress-media.com/127.0.0.1#5053' "$profile"
     grep -Fxq 'server=/yastatic.net/127.0.0.1#5053' "$profile"
-    ! grep -Fq 'server=/ae-pic-a1.aliexpress-media.com/77.88.8.' "$profile"
-    ! grep -Fq 'server=/yastatic.net/77.88.8.' "$profile"
+    if grep -Fq 'server=/ae-pic-a1.aliexpress-media.com/77.88.8.' "$profile"; then exit 1; fi
+    if grep -Fq 'server=/yastatic.net/77.88.8.' "$profile"; then exit 1; fi
     grep -Fxq 'server=/images.wbstatic.net/127.0.0.1#5053' "$profile"
-    ! grep -Fq 'server=/avito.st/77.88.8.' "$profile"
-    ! grep -Fq 'server=/avito.st/94.230.128.' "$profile"
-    ! grep -Fq 'server=/avito.st/127.0.0.1#5059' "$profile"
+    if grep -Fq 'server=/avito.st/77.88.8.' "$profile"; then exit 1; fi
+    if grep -Fq 'server=/avito.st/94.230.128.' "$profile"; then exit 1; fi
+    if grep -Fq 'server=/avito.st/127.0.0.1#5059' "$profile"; then exit 1; fi
     case "$REGIONAL_MODE" in
-        doh) ! grep -q '^server=/wbstatic.net/' "$profile" ;;
+        doh) if grep -q '^server=/wbstatic.net/' "$profile"; then exit 1; fi ;;
         yandex) grep -Fxq 'server=/wbstatic.net/77.88.8.8' "$profile" ;;
         isp) grep -Fxq 'server=/wbstatic.net/94.230.128.3' "$profile" ;;
         legacy) grep -Fxq 'server=/wbstatic.net/127.0.0.1#5059' "$profile" ;;

@@ -32,7 +32,7 @@ dnscrypt_select_profile clean > "$TMP_DIR/result"
 [ "$(sed -n '1s/|.*//p' "$TMP_DIR/result")" = native_adguard_unfiltered ]
 DNS_MANAGER_PROTOCOL=native dnscrypt_select_profile clean > "$TMP_DIR/native-only"
 grep -q '^native_adguard_unfiltered|' "$TMP_DIR/native-only"
-! grep -q '^one|' "$TMP_DIR/native-only"
+if grep -q '^one|' "$TMP_DIR/native-only"; then exit 1; fi
 
 dnscrypt_catalog_snapshot() {
     [ "$1" = dnssec ] || return 1
@@ -46,7 +46,7 @@ grep -q "^progress_total=3$" "$JOB_DIR/profile/state"
 grep -q "^progress_done=3$" "$JOB_DIR/profile/state"
 unset JOB_DIR
 grep -q '^native_quad9_unfiltered|' "$TMP_DIR/result"
-! grep -q '^native_adguard_' "$TMP_DIR/result"
+if grep -q '^native_adguard_' "$TMP_DIR/result"; then exit 1; fi
 (
     mkdir "$TMP_DIR/bin"
     printf '#!/bin/sh\nexit 0\n' > "$TMP_DIR/bin/dig"
@@ -55,18 +55,18 @@ grep -q '^native_quad9_unfiltered|' "$TMP_DIR/result"
     FAIL_BEGIN=1
     dnscrypt_select_profile dnssec > "$TMP_DIR/native-only"
     grep -q '^native_quad9_unfiltered|' "$TMP_DIR/native-only"
-    ! grep -q '^one|' "$TMP_DIR/native-only"
+    if grep -q '^one|' "$TMP_DIR/native-only"; then exit 1; fi
 )
 # A listed but unreachable bypass server must not be reported as absent.
 dnscrypt_catalog_snapshot() { [ "$1" = bypass ] && printf 'native_quic|FAIL\n'; }
 if DNS_MANAGER_PROTOCOL=native dnscrypt_select_profile bypass > "$TMP_DIR/result" 2> "$TMP_DIR/error"; then exit 1; fi
 grep -q 'Не найдено доступных DNSCrypt-серверов' "$TMP_DIR/error"
-! grep -q 'В каталоге нет' "$TMP_DIR/error"
+if grep -q 'В каталоге нет' "$TMP_DIR/error"; then exit 1; fi
 # Privacy must have a native candidate and must never silently use DoH.
 dnscrypt_catalog_snapshot() { [ "$1" = privacy ] && printf 'native_cryptostorm_fr|15\n'; }
 DNS_MANAGER_PROTOCOL=native dnscrypt_select_profile privacy > "$TMP_DIR/native-only"
 grep -q '^native_cryptostorm_fr|sdns://' "$TMP_DIR/native-only"
-! grep -q '^one|' "$TMP_DIR/native-only"
+if grep -q '^one|' "$TMP_DIR/native-only"; then exit 1; fi
 unset -f dnscrypt_catalog_snapshot 2>/dev/null || unset dnscrypt_catalog_snapshot
 
 : > "$TMP_DIR/calls"
