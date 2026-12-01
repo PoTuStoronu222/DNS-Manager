@@ -2,21 +2,24 @@
 
 # DNS Manager
 
-**Управление защищённым DNS на роутере OpenWrt через LuCI**
+**Защищённый DNS для OpenWrt — удобно через LuCI**
 
-<img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&size=21&duration=2600&pause=900&color=2F81F7&center=true&vCenter=true&width=600&lines=DNS+over+HTTPS+%E2%80%A2+DNSCrypt+%E2%80%A2+OpenWrt;DNS+profiles+%E2%80%A2+device+rules+%E2%80%A2+LuCI" alt="DNS Manager">
+Выбирайте серверы и профили, проверяйте DNS и управляйте настройками сети.
 
-[![OpenWrt](https://img.shields.io/badge/OpenWrt-ready-00B5E2?style=flat-square&logo=openwrt&logoColor=white)](https://openwrt.org/)
-[![LuCI](https://img.shields.io/badge/Управление-LuCI-5E5CE6?style=flat-square)](#вкладки-dns-manager)
-[![DoH](https://img.shields.io/badge/DNS-over_HTTPS-00A67E?style=flat-square)](#движки-и-серверы)
-[![DNSCrypt](https://img.shields.io/badge/DNSCrypt-Proxy_2-00A67E?style=flat-square)](#движки-и-серверы)
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](LICENSE)
+[![OpenWrt](https://img.shields.io/badge/OpenWrt-168a4a?style=flat-square&logo=openwrt&logoColor=white)](https://openwrt.org/)
+[![LuCI](https://img.shields.io/badge/Интерфейс-LuCI-168a4a?style=flat-square)](#вкладки-dns-manager)
+[![DNS over HTTPS](https://img.shields.io/badge/DNS-over_HTTPS-168a4a?style=flat-square)](#движки-и-серверы)
+[![DNSCrypt](https://img.shields.io/badge/DNSCrypt-Proxy_2-168a4a?style=flat-square)](#движки-и-серверы)
+[![Лицензия](https://img.shields.io/badge/Лицензия-Apache_2.0-168a4a?style=flat-square)](LICENSE)
 
-[![GitHub stars](https://img.shields.io/github/stars/PoTuStoronu222/DNS-Manager?style=flat-square&logo=github)](https://github.com/PoTuStoronu222/DNS-Manager/stargazers)
-[![Просмотры](https://gitviews.com/repo/PoTuStoronu222/DNS-Manager.svg?style=flat-square&label=Views&label-color=%23555&color=%2310B981)](https://gitviews.com/)
-[![Последнее изменение](https://img.shields.io/github/last-commit/PoTuStoronu222/DNS-Manager?style=flat-square)](https://github.com/PoTuStoronu222/DNS-Manager/commits/main)
+[Установка](#установка) · [Возможности](#что-умеет-dns-manager) · [Движки](#движки-и-серверы) · [Диагностика](#диагностика)
+
+[![Звёзды](https://img.shields.io/github/stars/PoTuStoronu222/DNS-Manager?style=flat-square&label=GitHub%20Stars&color=168a4a)](https://github.com/PoTuStoronu222/DNS-Manager/stargazers)
+[![Поддержать автора](https://img.shields.io/badge/Поддержать_автора-CloudTips-168a4a?style=flat-square)](https://pay.cloudtips.ru/p/4b34af49)
 
 </div>
+
+---
 
 DNS Manager помогает настроить защищённый DNS для устройств домашней сети через привычный интерфейс OpenWrt. Выбирайте DNS-серверы, проверяйте их доступность и управляйте настройками прямо в LuCI.
 
