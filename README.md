@@ -1,6 +1,6 @@
 <div align="center">
 
-# DNS Manager
+<img src="docs/readme/banner.png" alt="DNS Manager — защищённый DNS для OpenWrt" width="100%">
 
 **Защищённый DNS для OpenWrt — удобно через LuCI**
 
