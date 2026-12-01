@@ -418,6 +418,7 @@ awk '
 node --check "$tmp/common.js" >/dev/null 2>&1 || fail "embedded JS: node --check"
 ok "embedded LuCI JS syntax"
 node tests/ui-button-flow-test.js "$tmp/common.js" || fail "button result and error display"
+node tests/dnscrypt-luci-state-test.js || fail "device DNS and DNSCrypt LuCI state"
 node tests/version-check-display-test.js "$tmp/common.js" || fail "version check display"
 node tests/loading-indicator-test.js "$tmp/common.js" || fail "loading indicators"
 node tests/catalog-background-display-test.js "$tmp/common.js" || fail "automatic catalog refresh"

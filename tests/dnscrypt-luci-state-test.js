@@ -133,3 +133,15 @@ const actions=details.find(x => x && x.attrs && x.attrs.class==='dm-actions');
 assert(actions.text.some(x => x.label==='Проверить DNS'));
 assert(!actions.text.some(x => /журнал/i.test(x.label)));
 console.log('PASS: DNSCrypt latency is shown next to the server');
+
+ctx.state.pageNotice = {slots:''};
+ctx.window.dmLanDevices = {ok:true, devices:[]};
+function deviceWarning(engine, steerActive) {
+  const panel = {innerHTML:'', children:[], appendChild(node) { this.children.push(node); }};
+  ctx.renderDeviceDns({querySelector: () => panel}, {dnscrypt_engine:engine, steer_dns_active:steerActive, slots:[]});
+  return panel.children[0].children.some(x => x && typeof x.text === 'string' && x.text.includes('Steer перехватывает DNS-запросы'));
+}
+assert(deviceWarning('https-dns-proxy', 1));
+assert(!deviceWarning('https-dns-proxy', 0));
+assert(!deviceWarning('dnscrypt-proxy2', 1));
+console.log('PASS: device DNS warning follows active Steer interception');
