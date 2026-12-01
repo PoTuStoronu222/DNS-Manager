@@ -1,6 +1,6 @@
 <div align="center">
 
-[Русский](README.md) · **English**
+[Русский](https://github.com/PoTuStoronu222/DNS-Manager#readme) · **English**
 
 <img src="docs/readme/banner.png" alt="DNS Manager — secure DNS for OpenWrt" width="100%">
 
