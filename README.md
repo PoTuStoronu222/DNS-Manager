@@ -2,8 +2,6 @@
 
 <img src="docs/readme/banner.png" alt="DNS Manager — защищённый DNS для OpenWrt" width="100%">
 
-**Защищённый DNS для OpenWrt — удобно через LuCI**
-
 Выбирайте серверы и профили, проверяйте DNS и управляйте настройками сети.
 
 [![OpenWrt](https://img.shields.io/badge/OpenWrt-168a4a?style=flat-square&logo=openwrt&logoColor=white)](https://openwrt.org/)
