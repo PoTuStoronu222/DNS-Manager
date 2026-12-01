@@ -421,6 +421,7 @@ node tests/ui-button-flow-test.js "$tmp/common.js" || fail "button result and er
 node tests/version-check-display-test.js "$tmp/common.js" || fail "version check display"
 node tests/loading-indicator-test.js "$tmp/common.js" || fail "loading indicators"
 node tests/catalog-background-display-test.js "$tmp/common.js" || fail "automatic catalog refresh"
+sh tests/catalog-status-race-test.sh || fail "catalog status completion race"
 ok "button result and error display across dashboard, profiles and catalog"
 awk '/^function awaitSettingResult\(reply\)/,/^function setSetting\(name,en,root\)/' "$tmp/common.js" | sed '$d' > "$tmp/setting-result.js"
 SETTING_RESULT_JS="$tmp/setting-result.js" node <<'NODE' || fail "settings job result is not shown correctly"

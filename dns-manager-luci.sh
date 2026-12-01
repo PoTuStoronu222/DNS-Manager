@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.33
+# Version: 3.30.34
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.33"
+VERSION="3.30.34"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2266,7 +2266,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.33"
+SELF_VERSION="3.30.34"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -3806,7 +3806,13 @@ page_meta_json() {
     _native_status="$(cat "$RUNTIME_DIR/native-catalog-update.status" 2>/dev/null || true)"
     if [ "$_native_status" = running ]; then
         _native_pid="$(cat "$RUNTIME_DIR/native-catalog-update.pid" 2>/dev/null || true)"
-        case "$_native_pid" in ''|*[!0-9]*) ;; *) kill -0 "$_native_pid" 2>/dev/null || _native_status=fail;; esac
+        case "$_native_pid" in
+            ''|*[!0-9]*) ;;
+            *) if ! kill -0 "$_native_pid" 2>/dev/null; then
+                _native_status="$(cat "$RUNTIME_DIR/native-catalog-update.status" 2>/dev/null || true)"
+                case "$_native_status" in ok|fail) ;; *) _native_status=fail ;; esac
+            fi ;;
+        esac
     fi
     case "$_native_status" in running|ok|fail) ;; *) _native_status='' ;; esac
     printf '{"ok":true,"test_age_common":%s,"catalog_engine":"%s","native_catalog_check":"%s"}' "$_hours" "$_engine" "$_native_status"
@@ -6396,7 +6402,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.33
+// DNS Manager LuCI common module version: 3.30.34
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -10424,7 +10430,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.33
+// DNS Manager LuCI version: 3.30.34
 return view.extend({
   load: DM.load,
   render: DM.render,
