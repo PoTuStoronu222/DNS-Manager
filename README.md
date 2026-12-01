@@ -1,5 +1,7 @@
 <div align="center">
 
+**Русский** · [English](README.en.md)
+
 <img src="docs/readme/banner.png" alt="DNS Manager — защищённый DNS для OpenWrt" width="100%">
 
 Выбирайте серверы и профили, проверяйте DNS и управляйте настройками сети.
