@@ -861,44 +861,6 @@ awk '/^job_execute_test_one\(\) \{/,/^job_json\(\) \{/' "$tmp/backend.sh" | grep
 awk '/^job_execute_test_one\(\) \{/,/^job_json\(\) \{/' "$tmp/backend.sh" | grep -q 'job_record_pid "\$DNSMGR_SINGLE_TEST_JOB_ID" "\$DNSMGR_SINGLE_TEST_PID"' || fail "test_one job PID is not registered"
 ok "all asynchronous DNS jobs register their working PID"
 # NTP status must follow the real OpenWrt system.ntp.server list, not the manager preference.
-grep -q '^ntp_current_preset() {' dns-manager.sh || fail "NTP actual-state detector missing"
-awk '/^ntp_current_preset\(\) \{/,/^\}/' dns-manager.sh > "$tmp/ntp_current_preset.sh"
-grep -q 'system.ntp.server' "$tmp/ntp_current_preset.sh" || fail "NTP detector does not read system.ntp.server"
-grep -q '0.openwrt.pool.ntp.org 1.openwrt.pool.ntp.org 2.openwrt.pool.ntp.org 3.openwrt.pool.ntp.org' "$tmp/ntp_current_preset.sh" || fail "NTP detector does not recognize OpenWrt defaults"
-grep -q 'ntp_current_preset' "$tmp/ntp_menu.sh" 2>/dev/null || true
-awk '/^menu_ntp\(\) \{/,/^# ==========================================/' dns-manager.sh > "$tmp/ntp_menu.sh"
-grep -q 'ntp_current_preset' "$tmp/ntp_menu.sh" || fail "DNS Manager NTP menu still uses only stored preference"
-cat > "$tmp/ntp_current_preset_runner.sh" <<'EOF_NTP_STATE'
-#!/bin/sh
-set -eu
-uci() {
-    case "$NTP_FAKE" in
-        default) printf '%s\n' '0.openwrt.pool.ntp.org 1.openwrt.pool.ntp.org 2.openwrt.pool.ntp.org 3.openwrt.pool.ntp.org' ;;
-        vniiftri) printf '%s\n' '89.109.251.21 89.109.251.22 89.109.251.23 89.109.251.24 89.109.251.25' ;;
-        other) printf '%s\n' '1.2.3.4 5.6.7.8' ;;
-        none) return 1 ;;
-    esac
-}
-ntp_servers_for_profile() {
-    case "$1" in
-        vniiftri_moscow) printf '%s\n' '89.109.251.21 89.109.251.22 89.109.251.23 89.109.251.24 89.109.251.25' ;;
-        nist_ip) printf '%s\n' '129.6.15.28 129.6.15.29 129.6.15.30 129.6.15.27 129.6.15.26' ;;
-        cf_ip) printf '%s\n' '162.159.200.1 162.159.200.123' ;;
-        google_ip) printf '%s\n' '216.239.35.0 216.239.35.4 216.239.35.8 216.239.35.12' ;;
-    esac
-}
-. "$1"
-NTP_FAKE=default
-[ "$(ntp_current_preset)" = openwrt_default ] || exit 41
-NTP_FAKE=vniiftri
-[ "$(ntp_current_preset)" = vniiftri_moscow ] || exit 42
-NTP_FAKE=other
-[ "$(ntp_current_preset)" = other ] || exit 43
-NTP_FAKE=none
-[ "$(ntp_current_preset)" = none ] || exit 44
-EOF_NTP_STATE
-chmod +x "$tmp/ntp_current_preset_runner.sh"
-"$tmp/ntp_current_preset_runner.sh" "$tmp/ntp_current_preset.sh" || fail "NTP actual-state detection behavior"
 grep -q 'function ntpActualPreset(servers)' "$tmp/common.js" || fail "LuCI NTP actual-state detector missing"
 grep -q "preset=ntpActualPreset(servers)" "$tmp/common.js" || fail "LuCI NTP page still trusts stored preset instead of actual servers"
 grep -q "openwrt_default:'Стандарт OpenWrt'" "$tmp/common.js" || fail "LuCI does not label OpenWrt default NTP servers"
@@ -953,10 +915,6 @@ grep -q '^restore_hdp_package_defaults() {' dns-manager.sh || fail "package-defa
 grep -Fq 'restore_hdp_package_defaults || _rc=1' dns-manager.sh || fail "DNS core restore does not rebuild package defaults"
 grep -Fq 'https://cloudflare-dns.com/dns-query' dns-manager.sh || fail "Cloudflare package default missing"
 grep -Fq 'https://dns.google/dns-query' dns-manager.sh || fail "Google package default missing"
-awk '/^menu_slots() {/,/^firewall_dot_rule_matches() {/' dns-manager.sh > "$tmp/menu_slots.sh"
-if grep -q 'hybrid_set_defaults\|CORE_ONLY=1; apply_settings\|CORE_ONLY=1' "$tmp/menu_slots.sh"; then
-    fail "DNS menu restore still selects/applies a DNS profile"
-fi
 grep -q 'reset_dns)' "$tmp/backend.sh" || fail "LuCI DNS reset RPC missing"
 grep -q 'reset_dns' "$tmp/common.js" || fail "LuCI DNS reset action missing"
 grep -q 'rollback_hdp_targeted' dns-manager.sh || fail "Targeted DoH cleanup missing"
@@ -1401,37 +1359,11 @@ awk '/^watchdog_enforce_hdp_control\(\) \{/ { capture=1 } capture { print } capt
 ) || fail "forced-DNS enforcer mutates disabled or externally-owned DNS path"
 ok "forced-DNS OFF and external interception are no-mutation states"
 
-# Forced-DNS ownership must be reconciled through a lock on every background
-# check cycle, and a failed reconciliation must still release the lock.
-awk '/^watchdog_forced_dns_runtime_guard/ { capture=1 } capture { print } capture && /^}$/ { exit }' dns-manager.sh > "$tmp/force_runtime_guard_fn.sh"
-[ -s "$tmp/force_runtime_guard_fn.sh" ] || fail "forced-DNS runtime guard extraction"
-(
-    set -eu
-    . "$tmp/force_runtime_guard_fn.sh"
-    LOCK_OK=1
-    LOCK_RELEASES=0
-    ENFORCE_CALLS=0
-    ENFORCE_RC=0
-    acquire_mutation_lock() { [ "$LOCK_OK" = 1 ]; }
-    release_mutation_lock() { LOCK_RELEASES=$((LOCK_RELEASES+1)); }
-    watchdog_enforce_hdp_control() { ENFORCE_CALLS=$((ENFORCE_CALLS+1)); return "$ENFORCE_RC"; }
-    watchdog_forced_dns_runtime_guard || exit 1
-    [ "$ENFORCE_CALLS" = 1 ] || exit 2
-    [ "$LOCK_RELEASES" = 1 ] || exit 3
-    ENFORCE_RC=7
-    if watchdog_forced_dns_runtime_guard; then exit 4; else [ "$?" = 7 ] || exit 5; fi
-    [ "$ENFORCE_CALLS" = 2 ] || exit 6
-    [ "$LOCK_RELEASES" = 2 ] || exit 7
-    LOCK_OK=0
-    watchdog_forced_dns_runtime_guard || exit 8
-    [ "$ENFORCE_CALLS" = 2 ] || exit 9
-    [ "$LOCK_RELEASES" = 2 ] || exit 10
-) || fail "forced-DNS runtime guard lock/error handling"
 awk '/^watchdog_embedded_loop/ { capture=1 } capture { print } capture && /^run_watchdog/ { exit }' dns-manager.sh > "$tmp/watchdog_embedded_loop.sh"
 grep -Fq 'detect_forced_dns_path' "$tmp/watchdog_embedded_loop.sh" || fail "watchdog does not observe forced-DNS"
 grep -Fq 'WD_FORCE_ERROR=1' "$tmp/watchdog_embedded_loop.sh" || fail "forced-DNS error flag missing"
 grep -Fq 'logger -t dns-manager-watchdog' "$tmp/watchdog_embedded_loop.sh" || fail "forced-DNS error is not logged"
-if grep -Eq 'watchdog_forced_dns_runtime_guard|watchdog_embedded_integrity_guard|sleep |while :' "$tmp/watchdog_embedded_loop.sh"; then
+if grep -Eq 'watchdog_enforce_hdp_control|sleep |while :' "$tmp/watchdog_embedded_loop.sh"; then
     fail "cron watchdog attempts repair or loops"
 fi
 grep -Fq '[ "${WATCHDOG_ENABLED:-0}" = 1 ] || [ "${FORCE_DOH:-0}" = 1 ] || return 0' "$tmp/watchdog_embedded_loop.sh" || fail "forced-DNS-only mode missing"
@@ -1555,8 +1487,9 @@ fi
 grep -q "delete state.checking\[meta.dns_id\]" "$tmp/common.js" || fail "LuCI does not clear the transient single-test state"
 ok "LuCI uses the RPC result for every finished single DNS check"
 
-awk '/^function finish\(j\) \{/,/^  function poll\(\)\{/' "$tmp/common.js" > "$tmp/poll_finish.js"
-if grep -q "callTestCurrent().then" "$tmp/poll_finish.js"; then
+awk '/^  function finish\(j\)\{/,/^  function poll\(\)\{/' "$tmp/common.js" > "$tmp/poll_finish.js"
+[ -s "$tmp/poll_finish.js" ] || fail "profile job completion handler missing"
+if grep -Eq 'testCurrent\(|test_current' "$tmp/poll_finish.js"; then
     fail "LuCI still launches a second DNS test after profile apply"
 fi
 if grep -q "afterProfile" "$tmp/common.js"; then
@@ -1981,10 +1914,6 @@ awk '/^        set_slot\)/,/^        set_ntp\)/' dns-manager-luci.sh > "$tmp/luc
 if grep -q 'DNS_PROFILE=custom DNS_SELECTION_MODE=manual' "$tmp/luci_set_slot.sh"; then
     fail "LuCI slot change still forces custom/manual profile"
 fi
-awk '/^select_slot\(\) \{/,/^# ==========================================/' dns-manager.sh > "$tmp/cli_select_slot.sh"
-if grep -q 'DNS_PROFILE="custom"' "$tmp/cli_select_slot.sh"; then
-    fail "CLI slot change still forces custom profile"
-fi
 # Background repair follows each selected DNS resolver's own category.
 # The checker and auto-replace toggles are independent; candidate discovery has no fixed cap.
 awk '/^watchdog_embedded_loop\(\) \{/,/^run_watchdog\(\) \{/' dns-manager.sh > "$tmp/watchdog_embedded_loop.sh"
@@ -2333,7 +2262,6 @@ grep -Fq "st.watchdog_last_failed" "$tmp/common.js" || fail "LuCI check componen
 grep -Fq "Number(st.watchdog_fail_threshold)" "$tmp/common.js" || fail "LuCI replacement component details must describe failure threshold separately"
 grep -Fq "var watchdogAutoReplace=yes(st.watchdog_autoreplace)" "$tmp/common.js" || fail "LuCI replacement state does not use the independent auto-replace setting"
 grep -Fq "forceComponentItem(st)" "$tmp/common.js" || fail "LuCI forced-DNS component helper is not used as a state-only item"
-grep -Fq 'if [ "$_module" = watchdog ] && [ "$_new" = 1 ]; then' dns-manager.sh || fail "CLI watchdog no-profile guard missing"
 grep -Fq 'watchdog_apply_toggle "$DNSMGR_WD_REQUEST_VALUE"' "$tmp/backend.sh" || fail "RPC watchdog toggle is not delegated to backend"
 grep -q "Проверить текущие DNS','cbi-button-action'" "$tmp/common.js" || fail "Current DNS check button disappeared"
 if grep -q "canTestCurrent=profileSelected" "$tmp/common.js"; then fail "Current DNS check is incorrectly blocked without profile"; fi
@@ -3043,9 +2971,6 @@ chmod +x "$tmp/test_results_max_age_runner.sh"
 "$tmp/test_results_max_age_runner.sh" "$tmp/test_results_max_age.sh" || fail "category-specific DNS freshness is overridden by the common value"
 ok "category-specific DNS result freshness settings take precedence"
 
-awk '/^show_tests\(\) \{/,/^profile_apply_begin\(\) \{/' dns-manager.sh > "$tmp/show_tests.sh"
-grep -Fq 'watchdog_test_results_fresh "$_test_scope"' "$tmp/show_tests.sh" || fail "DNS results screen does not check freshness"
-grep -Fq 'Сохранённые результаты устарели' "$tmp/show_tests.sh" || fail "DNS results screen does not label stale results"
 awk '/^quick_max_bypass\(\) \{/,/^test_results_max_age_for_category\(\) \{/' dns-manager.sh | sed '$d' > "$tmp/quick_max_bypass.sh"
 grep -Fq 'watchdog_test_results_usable bypass' "$tmp/quick_max_bypass.sh" || fail "bypass flow reuses results without checking working DNS"
 grep -Fq 'test_dns_catalog bypass' "$tmp/quick_max_bypass.sh" || fail "bypass flow tests the entire catalog instead of its category"
@@ -3076,7 +3001,7 @@ chmod +x "$tmp/watchdog_test_results_usable_runner.sh"
 ok "cached DNS usability requires a working resolver in the requested category"
 
 # Profile selection never changes the regional DNS selection.
-awk '/^apply_profile_now\(\) \{/,/^menu_category_select\(\)/' dns-manager.sh | sed '$d' > "$tmp/apply_profile_now_ru.sh"
+awk '/^apply_profile_now\(\) \{/,/^}/' dns-manager.sh > "$tmp/apply_profile_now_ru.sh"
 [ -s "$tmp/apply_profile_now_ru.sh" ] || fail "profile application helper extraction"
 cat > "$tmp/apply_profile_now_ru_runner.sh" <<'EOF_PROFILE_RU'
 #!/bin/sh

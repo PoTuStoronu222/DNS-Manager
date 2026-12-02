@@ -44,9 +44,8 @@ ctx.foldSection = (key,title,content) => ({key,title,content});
 ctx.window = {dmLanDevices:{ok:true,devices:[]}};
 ctx.btn = (label, style, action, options) => ({label,style,action,options});
 
-ctx.selectDnscryptServer = (id) => { ctx.selectedServer=id; };
 vm.runInContext(section('function dnscryptLatencyBadge(', 'function renderDoH('), ctx);
-vm.runInContext(section('function renderSlots(', 'function settingCard('), ctx);
+vm.runInContext(section('function renderSlots(', 'function watchdogSlotResult('), ctx);
 let info=ctx.dnsPoolInfo({dnscrypt_engine:'dnscrypt-proxy2',dnscrypt_servers:['one'],dnscrypt_server_checks:{one:'OK:5'}});
 assert.equal(info[0].value.text,'Выбрано в DNS Manager: 1');
 assert(info.some(x => x && /резервного сервера/.test(x.text || '')));

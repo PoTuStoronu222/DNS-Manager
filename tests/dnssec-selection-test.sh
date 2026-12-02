@@ -5,7 +5,7 @@ trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 for fn in dnssec_candidate_eligible watchdog_scope_category watchdog_desired_cat watchdog_target_live_count; do
     awk -v fn="$fn" '$0==fn "() {"{f=1} f{print} f && /^}/{exit}' dns-manager.sh >> "$tmp/functions"
 done
-awk '/^auto_fill_slots\(\) \{/,/^select_slot\(\) \{/' dns-manager.sh | sed '$d' >> "$tmp/functions"
+awk '/^auto_fill_slots\(\) \{/,/^# ==========================================$/' dns-manager.sh >> "$tmp/functions"
 . "$tmp/functions"
 TMP_DIR="$tmp"; TEST_RESULTS="$tmp/results"; DNS_SELECTION_MODE=profile; DNS_SELECTION_CATEGORY=dnssec
 DNSSEC_SCREEN_DIR="$tmp/screen"; mkdir "$DNSSEC_SCREEN_DIR"
@@ -59,7 +59,7 @@ SLOT_1=unchanged
 if auto_fill_slots dnssec; then echo 'FAIL: selection succeeded without screened candidates' >&2; exit 1; fi
 [ "$SLOT_1" = unchanged ] && [ "$SLOT_RU" = region ] || { echo 'FAIL: empty selection changed slots' >&2; exit 1; }
 # Exercise actual profile application orchestration with mocked service apply.
-awk '/^profile_apply_begin\(\) \{/,/^menu_category_select\(\) \{/' dns-manager.sh | sed '$d' > "$tmp/profile"
+awk '/^profile_apply_begin\(\) \{/,/^auto_fill_slots\(\) \{/' dns-manager.sh | sed '$d' > "$tmp/profile"
 . "$tmp/profile"
 NTP_IP_FALLBACK=0; FORCE_DOH=0; DNSMASQ_PERF=0; WATCHDOG_ENABLED=0
 HYBRID_PORT_1=5053; HYBRID_PORT_2=5054; HYBRID_PORT_3=5055

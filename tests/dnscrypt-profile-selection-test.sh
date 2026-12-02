@@ -89,7 +89,7 @@ if dnscrypt_select_profile invalid > "$TMP_DIR/result"; then exit 1; fi
 [ ! -s "$TMP_DIR/result" ]
 
 # Exercise the manager's actual selection algorithm with controlled results.
-tr -d '\r' < "$ROOT/dns-manager.sh" | awk '/^select_slot\(\) \{/{exit} /^auto_fill_slots\(\) \{/{copy=1} copy{print}' > "$TMP_DIR/auto-fill.sh"
+tr -d '\r' < "$ROOT/dns-manager.sh" | awk '/^auto_fill_slots\(\) \{/,/^# ==========================================$/' > "$TMP_DIR/auto-fill.sh"
 . "$TMP_DIR/auto-fill.sh"
 TEST_RESULTS="$TMP_DIR/results"
 printf 'c1|clean|Clean slow|80|OK\nc2|clean|Clean fast|20|OK\np1|privacy|Privacy|5|OK\nf1|family|Family|1|OK\nb1|bypass|Bypass|9|FAIL\n' > "$TEST_RESULTS"

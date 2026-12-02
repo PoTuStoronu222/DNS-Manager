@@ -12,7 +12,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 export TMP_DIR
-tr -d '\r' < "$ROOT/dns-manager.sh" | awk '/^select_slot\(\) \{/{exit} /^auto_fill_slots\(\) \{/{copy=1} copy{print}' > "$TMP_DIR/auto-fill.sh"
+tr -d '\r' < "$ROOT/dns-manager.sh" | awk '/^auto_fill_slots\(\) \{/,/^# ==========================================$/' > "$TMP_DIR/auto-fill.sh"
 . "$TMP_DIR/auto-fill.sh"
 . "$ROOT/libexec/dns-manager-dnscrypt-profile.sh"
 . "$ROOT/libexec/dns-manager-dnscrypt-profile-apply.sh"

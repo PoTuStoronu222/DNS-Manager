@@ -326,27 +326,6 @@ release_test_lock() {
     [ "$_owner" = "$$" ] && rm -rf "$TEST_LOCK_DIR" 2>/dev/null || true
     TEST_LOCK_HELD=0
 }
-aligned_label_width() {
-    _label="$1"
-    _bytes="$(printf '%s' "$_label" | wc -c 2>/dev/null | tr -d ' ')"
-    _multibyte="$(printf '%s' "$_label" | LC_ALL=C od -An -t x1 2>/dev/null | awk 'BEGIN{n=0} {for(i=1;i<=NF;i++) if ($i ~ /^(c[2-9a-f]|d[0-9a-f]|e[0-9a-f]|f[0-4])$/) n++} END{print n+0}')"
-    case "$_bytes" in ''|*[!0-9]*) _bytes=0;; esac
-    case "$_multibyte" in ''|*[!0-9]*) _multibyte=0;; esac
-    _width=$((42+_multibyte))
-    printf '%s' "$_width"
-}
-printf_state_row() {
-    _label="$1"
-    _value="$2"
-    _width="$(aligned_label_width "$_label")"
-    printf "  ${C_YELLOW}${C_BOLD}%-${_width}s${C_NC}  %b\n" "$_label" "$_value"
-}
-printf_plain_row() {
-    _label="$1"
-    _value="$2"
-    _width="$(aligned_label_width "$_label")"
-    printf "  %-${_width}s  %b\n" "$_label" "$_value"
-}
 cleanup_runtime() {
     if [ -n "${STAGE_PIDS:-}" ]; then
         for _pid in ${STAGE_PIDS:-}; do
@@ -635,44 +614,7 @@ printf "\n${C_TITLE}╔═══════════════════
 printf "${C_TITLE}║${C_NC} ${C_BOLD}${C_YELLOW}%-68s${C_NC} ${C_TITLE}║${C_NC}\n" "$_full_title"
 printf "${C_TITLE}╚══════════════════════════════════════════════════════════════════════╝${C_NC}\n"
 }
-menu_section() {
-printf "\n${C_YELLOW}${C_BOLD}%s${C_NC}\n" "$1"
-}
-menu_item() {
-printf "  ${C_CYAN}${C_BOLD}%-5s${C_NC} ${C_YELLOW}${C_BOLD}%s${C_NC}\n" "$1" "$2"
-}
-menu_item_action() {
-    _key="$1"
-    _title="$2"
-    _module="$3"
-    _state="$4"
-    [ -n "$_state" ] || _state="$(check_module_state "$_module")"
 
-    case "$_module" in
-        luci)
-            case "$_state" in
-                0) _action="Установить" ;;
-                1) _action="Удалить" ;;
-                2) _action="Восстановить" ;;
-                *) _action="Изменить" ;;
-            esac
-            ;;
-        *)
-            case "$_state" in
-                0) _action="Включить" ;;
-                1) _action="Выключить" ;;
-                2) _action="Исправить" ;;
-                *) _action="Изменить" ;;
-            esac
-            ;;
-    esac
-
-    printf "  ${C_CYAN}${C_BOLD}%-5s${C_NC} ${C_YELLOW}${C_BOLD}%-13s${C_NC} %s\n" "$_key" "$_action" "$_title"
-}
-
-menu_back() {
-printf "\n${C_GREEN}${C_BOLD}[Enter]${C_NC} ${C_CYAN}Назад${C_NC}\n\n"
-}
 menu_prompt() {
 printf "${C_YELLOW}${C_BOLD}Выберите пункт: ${C_NC}"
 }
@@ -2886,19 +2828,6 @@ hybrid_desired_port() {
 }
 # ==========================================
 # ==========================================
-ntp_current_preset() {
-_cur="$(uci -q get system.ntp.server 2>/dev/null || true)"
-_cur="$(printf '%s
-' "$_cur" | awk '{$1=$1; print}')"
-[ -n "$_cur" ] || { printf 'none'; return 0; }
-_expected="0.openwrt.pool.ntp.org 1.openwrt.pool.ntp.org 2.openwrt.pool.ntp.org 3.openwrt.pool.ntp.org"
-[ "$_cur" = "$_expected" ] && { printf 'openwrt_default'; return 0; }
-for _p in cf_ip nist_ip google_ip vniiftri_moscow; do
-    _expected="$(ntp_servers_for_profile "$_p")"
-    [ "$_cur" = "$_expected" ] && { printf '%s' "$_p"; return 0; }
-done
-printf 'other'
-}
 ntp_servers_for_profile() {
 case "$1" in
 cf_ip) echo "162.159.200.1 162.159.200.123";;
@@ -2962,51 +2891,6 @@ apply_ntp_host_ips() {
         log_tx "APPLY" "NTP" "ADD_IP" "OK" "system.ntp.server hostname-to-ip"
     fi
     return 0
-}
-# ==========================================
-# ==========================================
-menu_ntp() {
-menu_header "СЕРВЕРЫ ТОЧНОГО ВРЕМЕНИ"
-_cur_ntp="$(uci -q get system.ntp.server 2>/dev/null)"
-printf "${C_YELLOW}${C_BOLD}Текущие серверы времени:${C_NC}\n"
-if [ -n "$_cur_ntp" ]; then
-for _s in $_cur_ntp; do
-printf "  ${C_CYAN}•${C_NC} %s\n" "$_s"
-done
-else
-printf "  ${C_YELLOW}(не настроены)${C_NC}\n"
-fi
-printf "\n${C_YELLOW}${C_BOLD}Выбранный набор:${C_NC} ${C_YELLOW}${C_BOLD}%s${C_NC}\n\n" "$(case "$(ntp_current_preset)" in cf_ip) printf "Cloudflare";; nist_ip) printf "NIST";; vniiftri_moscow) printf "ВНИИФТРИ";; google_ip) printf "Google";; openwrt_default) printf "Стандарт OpenWrt";; other) printf "ДРУГОЕ";; *) printf "Не выбран";; esac)"
-menu_item "[1]" "ВНИИФТРИ — российские серверы времени (по IP)"
-menu_item "[2]" "NIST — серверы точного времени"
-menu_item "[3]" "Cloudflare — серверы времени по IP"
-menu_item "[4]" "Google — серверы времени по IP"
-menu_back
-menu_prompt
-safe_read c
-_old_ntp_preset="$NTP_PRESET"
-case "$c" in
-1) NTP_PRESET="vniiftri_moscow";;
-2) NTP_PRESET="nist_ip";;
-3) NTP_PRESET="cf_ip";;
-4) NTP_PRESET="google_ip";;
-*) return;;
-esac
-if ! confirm_action "Применить выбранный набор NTP?"; then
-    NTP_PRESET="$_old_ntp_preset"
-    info_msg "Отменено. Настройки роутера не изменены."
-    pause
-    return
-fi
-if apply_ntp_ip_fallback; then
-    NTP_PRESET_USER_SET=1
-    save_config
-else
-    NTP_PRESET="$_old_ntp_preset"
-    save_config >/dev/null 2>&1 || true
-    err_msg "Не удалось применить выбранный набор NTP. Предыдущий выбор сохранён."
-fi
-pause
 }
 # ==========================================
 # ==========================================
@@ -5488,29 +5372,6 @@ error|fail) printf "${C_RED}ОШИБКА${C_NC}";;
 *) printf "${C_WHITE}%s${C_NC}" "$1";;
 esac
 }
-status_ru() {
-case "$1" in
-OK) printf '%s' '✓ работает';;
-BOOTSTRAP_FAIL) printf '%s' '⚠ не удалось определить адрес сервера';;
-BAD_DOH_RESPONSE) printf '%s' '⚠ неверный ответ DNS-сервер';;
-CURL_TIMEOUT|CURL_TIMEOUT*) printf '%s' '✗ тайм-аут соединения';;
-TLS_ERROR|TLS_ERROR*) printf '%s' '✗ ошибка TLS/сертификата';;
-CONNECTION_ERROR|CONNECTION_ERROR*) printf '%s' '✗ сервер недоступен';;
-DNS_ERROR|DNS_ERROR*) printf '%s' '✗ ошибка DNS-запроса';;
-HTTP_400) printf '%s' '✗ сервер отклонил запрос (400)';;
-HTTP_401) printf '%s' '✗ требуется авторизация (401)';;
-HTTP_403) printf '%s' '✗ доступ запрещён (403)';;
-HTTP_404) printf '%s' '✗ адрес DNS-сервер не найден (404)';;
-HTTP_429) printf '%s' '✗ слишком много запросов (429)';;
-HTTP_500) printf '%s' '✗ ошибка сервера (500)';;
-HTTP_502) printf '%s' '✗ шлюз сервера недоступен (502)';;
-HTTP_503) printf '%s' '✗ сервис временно недоступен (503)';;
-HTTP_504) printf '%s' '✗ сервер не ответил вовремя (504)';;
-HTTP_*) printf '%s' "✗ ответ HTTPS: код ${1#HTTP_}";;
-CURL_ERROR*) printf '%s' '✗ ошибка соединения HTTPS';;
-*) printf '%s' '✗ неизвестная ошибка';;
-esac
-}
 category_ru() {
 case "$1" in
 bypass) printf '%s' 'Обход геоблока';;
@@ -5524,234 +5385,8 @@ regional) printf '%s' 'Региональные DNS';;
 *) printf '%s' "$1";;
 esac
 }
-hybrid_runtime_state_word() {
-    case "${DNS_PROFILE:-}" in
-        hybrid|custom) ;;
-        *) return 0 ;;
-    esac
-
-    _expected=0
-    _actual=0
-
-    for _hs in 1 2 3 4 5 6 RU; do
-        eval "_hid=\${SLOT_${_hs}:-}"
-        [ -n "$_hid" ] || continue
-
-        _expected=$((_expected + 1))
-
-        eval "_hp=\${PORT_${_hs}:-}"
-        [ -n "$_hp" ] || _hp="$(hybrid_desired_port "$_hs")"
-
-        _hu="$(normalize_url "$(dns_url "$_hid")")"
-
-        if [ -s "${DOH_INV:-}" ] && awk -F'|' -v p="$_hp" -v u="$_hu" '$2==p && $4=="yes" && $5==u {ok=1} END{exit !ok}' "$DOH_INV" 2>/dev/null; then
-            _actual=$((_actual + 1))
-        fi
-    done
-
-    if [ "$_expected" -eq 0 ]; then
-        printf "${C_YELLOW}ВЫКЛ • не настроен${C_NC}"
-    elif [ "$_actual" -eq "$_expected" ]; then
-        printf "${C_GREEN}ВКЛ • работает${C_NC}"
-    elif [ "$_actual" -gt 0 ]; then
-        printf "${C_YELLOW}ВКЛ • работает частично${C_NC}"
-    else
-        printf "${C_YELLOW}ВКЛ • настроен, но не запущен${C_NC}"
-    fi
-}
 # ==========================================
 # ==========================================
-show_map() {
-sync_regional_dns_state
-menu_header "СОСТОЯНИЕ РОУТЕРА"
-menu_section "СИСТЕМА"
-printf_plain_row "OpenWrt" "$SYS_OWRT"
-printf_plain_row "Платформа" "$SYS_TARGET"
-printf_plain_row "Архитектура" "$SYS_ARCH"
-printf_plain_row "DNS Watchdog" "$(module_state_word watchdog)"
-printf_plain_row "Watchdog core" "procd"
-printf_plain_row "Watchdog scheduler" "procd"
-printf_plain_row "Crond" "$(state_word "$WATCHDOG_CRON_RUNNING")"
-printf_plain_row "Firewall" "$SYS_FW"
-printf_plain_row "Backend" "$FIREWALL_BACKEND"
-printf_plain_row "LAN" "$LAN_IP"
-printf_plain_row "WAN" "$WAN_PROTO"
-printf_plain_row "IPv4" "$(state_word "$IPV4_ROUTE")"
-printf_plain_row "IPv6" "$(state_word "$IPV6_ROUTE")"
-printf_plain_row "curl" "$(state_word "$HAS_CURL")"
-printf_plain_row "dig" "$(state_word "$HAS_DIG")"
-menu_section "DNS"
-printf_plain_row "dnsmasq" "$(state_word "$DNSMASQ_RUN")"
-refresh_doh_scheme_counts
-printf_plain_row "DNS-серверов всего" "$DOH_TOTAL"
-printf_plain_row "По текущей схеме" "$DOH_MATCH"
-printf_plain_row "Вне текущей схемы" "$DOH_OTHER"
-hybrid_runtime_state_word | grep -q . && printf_plain_row "Локальный DoH" "$(hybrid_runtime_state_word)"
-menu_section "DNS В СЛОТАХ"
-printf "  ${C_WHITE}%-6s %s${C_NC}\n" "СЛОТ" "DNS"
-for _s in 1 2 3 4 5 6; do
-    eval "_v=\${SLOT_$_s:-}"
-    [ -n "$_v" ] || continue
-    printf "  %-6s %s\n" "$_s" "$(dns_name "$_v")"
-done
-if [ -n "${SLOT_RU:-}" ]; then
-    printf "  %-6s %s\n" "RU" "$(dns_name "$SLOT_RU")"
-else
-    printf "  %-6s %s\n" "RU" "не выбран"
-fi
-if [ "${DOH_TOTAL:-0}" -gt 0 ]; then
-    menu_section "ФАКТИЧЕСКИЕ DNS"
-    while IFS="|" read -r _idx _port _addr _running _url; do
-        [ -n "$_url" ] || continue
-        _name="$(awk -F"|" -v u="$_url" '$5==u{print $4;exit}' "$DNS_CATALOG" 2>/dev/null)"
-        [ -n "$_name" ] || _name="Пользовательский DNS"
-        _slot="";
-        for _s in 1 2 3 4 5 6 RU; do
-            eval "_sid=\${SLOT_${_s}:-}"; eval "_sport=\${PORT_${_s}:-}"
-            [ -n "$_sid" ] && [ -n "$_sport" ] || continue
-            [ "$_sport" = "$_port" ] || continue
-            [ "$(normalize_url "$(dns_url "$_sid")")" = "$_url" ] || continue
-            _slot="$_s"; break
-        done
-        [ -n "$_slot" ] && _where="слот $_slot" || _where="вне слотов"
-        [ "$_running" = yes ] && _state="запущен" || _state="остановлен"
-        printf "  %-30s %s · %s\n" "$_name" "$_where" "$_state"
-    done < "$DOH_INV"
-fi
-menu_section "FIREWALL"
-printf_plain_row "Активный nft" "$(state_word "$NFT_ACTIVE")"
-printf_plain_row "Активный iptables" "$(state_word "$IPTABLES_ACTIVE")"
-printf_plain_row "Аппаратное ускорение" "$(state_word "$FLOW_OFFLOAD")"
-menu_section "НАСТРОЙКИ DNS Manager"
-_profile_name="Не выбран"
-# Display the intended profile category. Runtime clean fallback DNS does not
-# change this value.
-if [ "${DOH_TOTAL:-0}" -gt 0 ] 2>/dev/null && [ "${DOH_MATCH:-0}" -eq "${DOH_TOTAL:-0}" ] 2>/dev/null; then
-case "${DNS_SELECTION_MODE:-}:${DNS_SELECTION_CATEGORY:-}" in
-    quick:bypass|profile:bypass) _profile_name="Обход геоблока";;
-    profile:clean) _profile_name="Без фильтрации";;
-    profile:security) _profile_name="Защита от угроз";;
-    profile:privacy) _profile_name="Конфиденциальность";;
-    profile:adblock) _profile_name="Блокировка рекламы";;
-    profile:family) _profile_name="Семейная фильтрация";;
-    profile:dnssec) _profile_name="DNSSEC";;
-    manual:none) _profile_name="Собственный выбор";;
-    *) ;;
-esac
-fi
-printf_state_row "Текущий профиль" "$_profile_name"
-printf_state_row "Балансировка DNS" "$(module_state_word balance "$BALANCER_ENABLED")"
-printf_state_row "Отдельный DNS (.ru/.su/.рф)" "$(module_state_word tld "$TLD_SPLIT")"
-printf_state_row "Принудительный DNS" "$(force_state_word)"
-printf_state_row "Увеличенный кэш DNS" "$(module_state_word dnsmasq_perf "$DNSMASQ_PERF")"
-menu_section "ЖУРНАЛ"
-printf "${C_WHITE}Последние события:${C_NC}\n"
-if [ -s "$LOG_FILE" ]; then grep -v -E "Автообновление: выполняю реальную проверку GitHub:|Автообновление: текущая версия .* актуальна\.|Автообновление: удалённая версия .* не новее текущей" "$LOG_FILE" | tail -15 | sed -e "s/ START / Запуск /" -e "s/ UPDATE / Обновление /" -e "s/ INFO / Информация: /" -e "s/ WARN / Внимание: /" -e "s/ ERROR / Ошибка: /"; else printf "${C_YELLOW}Журнал пока пуст.${C_NC}\n"; fi
-echo ""
-if [ -s "$TEST_RESULTS" ]; then
-    _last_test_ts="$(sed -n 's/^timestamp=\([0-9][0-9]*\)$/\1/p' "$TEST_RESULTS_META" 2>/dev/null | head -n1)"
-    _last_test_date=""
-    if [ -n "$_last_test_ts" ]; then
-        _last_test_date="$(date -d "@$_last_test_ts" '+%d.%m.%Y %H:%M:%S' 2>/dev/null)"
-    fi
-    if [ -n "$_last_test_date" ]; then
-        printf "${C_WHITE}Последняя проверка: ${C_CYAN}%s${C_NC}\n" "$_last_test_date"
-    else
-        printf "${C_WHITE}Последняя проверка${C_NC}\n"
-    fi
-    _status_total="$(sed -n 's/^catalog_count=\([0-9][0-9]*\)$/\1/p' "$TEST_RESULTS_META" 2>/dev/null | head -n1)"
-    case "$_status_total" in ''|*[!0-9]*) _status_total="$(wc -l < "$TEST_RESULTS" 2>/dev/null | tr -d ' ')";; esac
-    case "$_status_total" in ''|*[!0-9]*) _status_total=0;; esac
-    _status_ok="$(awk -F'|' 'NF>=5 && $5=="OK"{n++} END{print n+0}' "$TEST_RESULTS" 2>/dev/null)"
-    _status_fail=$((_status_total-_status_ok))
-    [ "$_status_fail" -lt 0 ] 2>/dev/null && _status_fail=0
-    printf "  DNS: ${C_GREEN}%s работают${C_NC}, ${C_YELLOW}%s не прошли${C_NC}, всего %s\n" "$_status_ok" "$_status_fail" "$_status_total"
-else
-    printf "${C_WHITE}Последняя проверка${C_NC}\n"
-    printf "  ${C_YELLOW}Тест DNS ещё не запускался.${C_NC}\n"
-fi
-_tx_meaningful=0
-if [ -s "$TX_LOG" ]; then
-    awk -F'|' 'NF>=8 && $4 != "" && $5 != "" && $6 != "" && $7 != "" {found=1; exit} END{exit found?0:1}' "$TX_LOG" >/dev/null 2>&1 && _tx_meaningful=1
-fi
-if [ "$_tx_meaningful" = 1 ]; then
-    echo ""
-    printf "${C_WHITE}Последние действия:${C_NC}\n"
-    tail -10 "$TX_LOG" | awk -F'|' 'NF>=8 && $4 != "" && $5 != "" && $6 != "" && $7 != "" {
-        phase=$4; obj=$5; act=$6; res=$7;
-        if (phase=="DISCOVER") phase="Проверка состояния";
-        else if (phase=="TEST") phase="Тест";
-        else if (phase=="PLAN") phase="Подготовка";
-        else if (phase=="APPLY") phase="Настройка";
-        else if (phase=="VERIFY") phase="Проверка результата";
-        if (res=="OK") res="успешно"; else if (res=="FAIL") res="ошибка";
-        printf "  %s: %s → %s → %s\n", phase,obj,act,res;
-    }'
-fi
-printf "${C_GREEN}[Enter]${C_NC} Назад\n"
-safe_read _status_action
-}
-# ==========================================
-# ==========================================
-show_tests() {
-menu_header "РЕЗУЛЬТАТЫ ПРОВЕРКИ DNS"
-[ -s "$TEST_RESULTS" ] || { printf "${C_YELLOW}Тест ещё не запускался.${C_NC}
-"; pause; return; }
-_test_scope="all"
-if [ -s "$TEST_RESULTS_META" ]; then
-    _test_scope="$(sed -n 's/^test_scope=//p' "$TEST_RESULTS_META" 2>/dev/null | head -n1)"
-fi
-case "$_test_scope" in
-    all|bypass|clean|security|privacy|adblock|family|gaming) ;;
-    *) _test_scope=all ;;
-esac
-_results_fresh=0
-watchdog_test_results_fresh "$_test_scope" >/dev/null 2>&1 && _results_fresh=1
-if [ "$_results_fresh" = 1 ]; then
-    if [ "$_test_scope" = all ]; then
-        total="$(count_dns)"
-        _scope_label="весь каталог"
-    else
-        total="$(awk -F'|' -v c="$_test_scope" 'NF>=5 && $1 !~ /^#/ && ($2==c || $2=="regional") {n++} END{print n+0}' "$DNS_CATALOG" 2>/dev/null)"
-        _scope_label="категория «$(category_ru "$_test_scope")» + региональные DNS"
-    fi
-else
-    total="$(wc -l < "$TEST_RESULTS" 2>/dev/null | tr -d ' ')"
-    case "$total" in ''|*[!0-9]*) total=0;; esac
-    _scope_label="последняя сохранённая проверка (результаты неактуальны)"
-fi
-okn="$(awk -F'|' 'NF==5 && $5=="OK" {n++} END{print n+0}' "$TEST_RESULTS" 2>/dev/null)"
-failn=$((total-okn))
-if [ "$_results_fresh" = 1 ]; then
-    printf "${C_GREEN}✓ Работают: %s${C_NC}    ${C_RED}✗ Ошибки: %s${C_NC}    ${C_WHITE}Всего: %s${C_NC}
-" "$okn" "$failn" "$total"
-else
-    printf "${C_YELLOW}Сохранённые результаты устарели или не соответствуют текущему каталогу; они не подтверждают текущую доступность DNS.${C_NC}
-"
-    printf "${C_GREEN}Работали в сохранённой проверке: %s${C_NC}    ${C_RED}Ошибки: %s${C_NC}    ${C_WHITE}Записей: %s${C_NC}
-" "$okn" "$failn" "$total"
-fi
-printf "${C_CYAN}Область проверки: %s${C_NC}
-
-" "$_scope_label"
-printf "${C_YELLOW}${C_BOLD}%-28s %-18s %-9s %s${C_NC}
-" "DNS" "КАТЕГОРИЯ" "ВРЕМЯ" "СТАТУС"
-printf "  ──────────────────────────────────────────────────────────
-"
-{ grep '|OK$' "$TEST_RESULTS" 2>/dev/null | awk -F'|' '{printf "%010.0f|%s\n", $4, $0}' | LC_ALL=C sort | cut -d'|' -f2-; grep -v '|OK$' "$TEST_RESULTS" 2>/dev/null; } | while IFS='|' read -r id cat name ms st; do
-status_text="$(status_ru "$st")"
-cat_text="$(category_ru "$cat")"
-case "$st" in
-OK) status="${C_GREEN}${status_text}${C_NC}";;
-BOOTSTRAP_FAIL|BAD_DOH_RESPONSE) status="${C_YELLOW}${status_text}${C_NC}";;
-*) status="${C_RED}${status_text}${C_NC}";;
-esac
-case "$ms" in ''|-1) time="—";; *) time="${ms} мс";; esac
-printf "%-28s %-18s %-9s %b
-" "$name" "$cat_text" "$time" "$status"
-done
-pause
-}
 ensure_dnssec_dependencies() {
     local _ddep_need _ddep_pkg _ddep_was_installed
     _ddep_need=''
@@ -5872,33 +5507,6 @@ clean|security|privacy|adblock|family|all|dnssec)
     ;;
 esac
 }
-menu_category_select() {
-while :; do
-menu_header "ВЫБОР DNS"
-menu_section "КАТЕГОРИИ"
-menu_item "[1]" "Без фильтрации"
-menu_item "[2]" "Защита от угроз"
-menu_item "[3]" "Конфиденциальность"
-menu_item "[4]" "Блокировка рекламы"
-menu_item "[5]" "Обход геоблока"
-menu_item "[6]" "Семейная фильтрация"
-menu_item "[7]" "Все категории"
-menu_back
-menu_prompt
-safe_read goal
-[ -z "$goal" ] && return
-case "$goal" in
-1) apply_profile_now clean;;
-2) apply_profile_now security;;
-3) apply_profile_now privacy;;
-4) apply_profile_now adblock;;
-5) apply_profile_now bypass;;
-6) apply_profile_now family;;
-7) apply_profile_now all;;
-*) warn_msg "Неверный пункт."; pause;;
-esac
-done
-}
 
 auto_fill_slots() {
 _cat="$1"
@@ -5998,145 +5606,6 @@ done
 return 0
 }
 # ==========================================
-# ==========================================
-select_slot() {
-    slot="$1"
-    clear_screen
-    menu_header "ВЫБОР DNS-СЕРВЕРА $slot"
-    _sel_catalog="$TMP_DIR/slot-catalog-${slot}-$$"
-    case "$slot" in
-        RU) awk -F'|' 'NF>=5 && $1 !~ /^#/ && $2=="regional" {print}' "$DNS_CATALOG" > "$_sel_catalog" ;;
-        1|2|3|4|5|6) awk -F'|' 'NF>=5 && $1 !~ /^#/ && $2!="regional" {print}' "$DNS_CATALOG" > "$_sel_catalog" ;;
-        *) return 1 ;;
-    esac
-    n=1
-    while IFS='|' read -r id cat prof name url region status; do
-        [ -n "$id" ] || continue
-        printf "  ${C_CYAN}${C_BOLD}[%3d]${C_NC} ${C_GREEN}${C_BOLD}%-30s${C_NC} ${C_CYAN}[%s]${C_NC}\n" "$n" "$name" "$(category_ru "$cat")"
-        n=$((n+1))
-    done < "$_sel_catalog"
-    rm -f "$_sel_catalog" 2>/dev/null
-    printf "\n"
-    menu_item "[99]" "Очистить"
-    menu_back
-    menu_prompt
-    safe_read c
-    [ -z "$c" ] && return
-    if [ "$c" = "99" ]; then
-        slot_set "$slot" "" || return 1
-        case "$slot" in
-            RU) slot_cat_set "$slot" "regional" || return 1 ;;
-            *) slot_cat_set "$slot" "" || return 1 ;;
-        esac
-        sync_profile_from_selected_categories >/dev/null
-        [ "$DNS_PROFILE" = hybrid ] && HYBRID_STAGE_SKIP=1
-        sync_regional_dns_state
-        info_msg "Изменение сохранено только после применения DNS."
-        return
-    fi
-    case "$c" in ''|*[!0-9]*) warn_msg "Неверный номер."; pause; return;; esac
-    row=""
-    case "$slot" in
-        RU) row="$(awk -F'|' -v n="$c" 'NF>=5 && $1 !~ /^#/ && $2=="regional" {i++; if(i==n){print; exit}}' "$DNS_CATALOG")" ;;
-        1|2|3|4|5|6) row="$(awk -F'|' -v n="$c" 'NF>=5 && $1 !~ /^#/ && $2!="regional" {i++; if(i==n){print; exit}}' "$DNS_CATALOG")" ;;
-    esac
-    id="$(printf '%s' "$row" | cut -d'|' -f1)"
-    [ -n "$id" ] || { warn_msg "Такого DNS нет в списке."; pause; return; }
-    _selected_cat="$(printf '%s' "$row" | cut -d'|' -f2)"
-    slot_set "$slot" "$id" || return 1
-    slot_cat_set "$slot" "$_selected_cat" || return 1
-    sync_profile_from_selected_categories >/dev/null
-    [ "$DNS_PROFILE" = hybrid ] && HYBRID_STAGE_SKIP=1
-    sync_regional_dns_state
-    info_msg "Выбор сохранится после применения DNS."
-}
-
-# ==========================================
-# Read one scalar value from the manager config without executing it.
-cfg_value() {
-    _name="$1"
-    [ -f "$CONFIG_FILE" ] || return 1
-    sed -n "s/^${_name}=\"\(.*\)\"$/\1/p" "$CONFIG_FILE" 2>/dev/null | head -n1
-}
-
-# ==========================================
-dns_slots_pending_changes() {
-    for _v in SLOT_1 SLOT_2 SLOT_3 SLOT_4 SLOT_5 SLOT_6 SLOT_RU SLOT_1_CAT SLOT_2_CAT SLOT_3_CAT SLOT_4_CAT SLOT_5_CAT SLOT_6_CAT SLOT_RU_CAT; do
-        eval "_mem=\${$_v:-}"
-        _disk="$(cfg_value "$_v")"
-        [ "$_mem" = "$_disk" ] || return 0
-    done
-    for _v in DNS_PROFILE DNS_SELECTION_MODE DNS_SELECTION_CATEGORY TLD_RU_ENABLED; do
-        eval "_mem=\${$_v:-}"
-        _disk="$(cfg_value "$_v")"
-        [ "$_mem" = "$_disk" ] || return 0
-    done
-    return 1
-}
-dns_slots_discard_pending() {
-    load_config
-    reset_hybrid_runtime_ports >/dev/null 2>&1 || true
-    sync_regional_dns_state
-}
-# ==========================================
-menu_slots() {
-while :; do
-menu_header "СЕРВЕРЫ DNS"
-if [ "$DNS_PROFILE" = "hybrid" ]; then
-printf "${C_YELLOW}${C_BOLD}Профиль:${C_NC} ${C_GREEN}${C_BOLD}Гибридный DNS${C_NC}\n"
-else
-printf "${C_YELLOW}${C_BOLD}Настройка:${C_NC} ${C_GREEN}${C_BOLD}своя${C_NC}\n"
-fi
-menu_section "ОБЩИЕ СЛОТЫ"
-printf "  ${C_YELLOW}${C_BOLD}%-4s %-34s %-8s${C_NC}\n" "№" "DNS" "ПОРТ"
-printf "  ──────────────────────────────────────────────────────────\n"
-for s in 1 2 3 4 5 6; do
-eval "v=\${SLOT_$s}"
-eval "p=\${PORT_$s}"
-[ -n "$p" ] || p="$(hybrid_desired_port "$s")"
-printf "  ${C_CYAN}${C_BOLD}%-4s${C_NC} ${C_GREEN}${C_BOLD}%-34s${C_NC} ${C_YELLOW}${C_BOLD}%-8s${C_NC}\n" "$s" "$(dns_name "$v")" "${p:-авто}"
-done
-menu_section "РЕГИОНАЛЬНЫЕ СЛОТЫ"
-printf "  ${C_CYAN}${C_BOLD}[7]${C_NC} ${C_GREEN}${C_BOLD}RU${C_NC}   ${C_GREEN}%-30s${C_NC} ${C_YELLOW}${C_BOLD}%s${C_NC}\n" "$(dns_name "$SLOT_RU")" "${PORT_RU:-$HYBRID_PORT_RU}"
-
-menu_section "ДЕЙСТВИЯ"
-menu_item "[8]" "Сохранить и применить DNS"
-menu_item "[9]" "Восстановить стандартную настройку"
-menu_back
-menu_prompt
-safe_read c
-if [ -z "$c" ]; then
-    if dns_slots_pending_changes; then
-        if confirm_action "Есть неприменённые изменения DNS-слотов. Применить их перед выходом?"; then
-            CORE_ONLY=1
-            apply_settings
-            _rc=$?
-            CORE_ONLY=0
-            if [ "$_rc" -ne 0 ]; then
-                warn_msg "Не удалось применить изменения. Остаюсь в меню DNS."
-                pause
-                continue
-            fi
-        else
-            dns_slots_discard_pending
-            info_msg "Неприменённые изменения DNS-слотов отменены."
-            pause
-        fi
-    fi
-    return
-fi
-case "$c" in
-1|2|3|4|5|6) select_slot "$c";;
-7) select_slot RU;;
-8) CORE_ONLY=1; apply_settings; _rc=$?; CORE_ONLY=0; [ "$_rc" -eq 0 ] || warn_msg "Не удалось применить выбранные DNS."; pause;;
-9)
-    restore_dns_core
-    ;;
-*) warn_msg "Неверный пункт."; pause;;
-esac
-done
-}
-
 firewall_dot_rule_matches() {
     _sec="$1"
     firewall_resolve_zones >/dev/null 2>&1 || true
@@ -6285,34 +5754,6 @@ check_module_state() {
     esac
 }
 
-force_state_word() {
-    detect_forced_dns_path >/dev/null 2>&1 || true
-    detect_steer_dns_path >/dev/null 2>&1 || true
-    if [ "${FORCED_DNS_EXTERNAL:-0}" = 1 ]; then
-        printf "${C_BOLD}${C_RED}ВНЕШНИЙ${C_NC}"
-        return 0
-    fi
-    _real="$(check_module_state force)"
-    if [ "${STEER_DNS_ACTIVE:-0}" = 1 ] && [ "$_real" != 1 ]; then
-        printf "${C_BOLD}${C_RED}ДРУГОЕ • Steer${C_NC}"
-        return 0
-    fi
-    case "$_real" in
-        1) printf "${C_BOLD}${C_GREEN}ВКЛ${C_NC}" ;;
-        2) printf "${C_BOLD}${C_RED}ДРУГОЕ${C_NC}" ;;
-        *) printf "${C_BOLD}${C_CYAN}ВЫКЛ${C_NC}" ;;
-    esac
-}
-module_state_word() {
-    case "$1" in
-    esac
-    _real="$(check_module_state "$1")"
-    case "$_real" in
-        1) printf "${C_BOLD}${C_GREEN}ВКЛ • работает${C_NC}" ;;
-        2) printf "${C_BOLD}${C_RED}ДРУГОЕ • отличается${C_NC}" ;;
-        *) printf "${C_BOLD}${C_CYAN}ВЫКЛ${C_NC}" ;;
-    esac
-}
 # ==========================================
 luci_component_files_present() {
     [ -f "$LUCI_MENU_FILE" ] || return 1
@@ -6697,154 +6138,7 @@ package_owner_remove_owned() {
 }
 
 # ==========================================
-setting_process() {
-    _module="$1"
-    _title="$2"
-    _description="$3"
-    _state="$4"
-    [ -n "$_state" ] || _state="$(check_module_state "$_module")"
 
-    printf "\n${C_WHITE}%s${C_NC}\n" "$_title"
-
-    if [ "$_module" != luci ]; then
-        if [ "$_module" = force ]; then
-            detect_forced_dns_path >/dev/null 2>&1 || true
-            if [ "${FORCED_DNS_EXTERNAL:-0}" = 1 ]; then
-                printf "  ${C_YELLOW}Обнаружен внешний forced-DNS${C_NC}"
-                if [ -n "${FORCED_DNS_SOURCE:-}" ] && [ "${FORCED_DNS_SOURCE:-none}" != "none" ]; then
-                    printf " (${C_WHITE}%s${C_NC})" "$FORCED_DNS_SOURCE"
-                fi
-                printf ".\n"
-                info_msg "Настройка будет приведена к конфигурации DNS Manager."
-                printf "\n"
-            elif [ "$_state" = 2 ]; then
-                printf "  ${C_YELLOW}Обнаружены другие настройки forced-DNS.${C_NC}\n"
-                info_msg "Текущие отличающиеся настройки будут исправлены."
-                printf "\n"
-            fi
-        fi
-
-        case "$_state" in
-            0) printf "${C_GREEN}Включаю...${C_NC}\n" ;;
-            1) printf "${C_GREEN}Выключаю...${C_NC}\n" ;;
-            2) printf "${C_GREEN}Исправляю...${C_NC}\n" ;;
-            *)
-                err_msg "Не удалось определить состояние настройки."
-                pause
-                return 1
-                ;;
-        esac
-    fi
-
-    if [ "$_module" = luci ]; then
-        case "$_state" in
-            1)
-                luci_companion_remove
-                _rc=$?
-                ;;
-            *)
-                luci_companion_install
-                _rc=$?
-                ;;
-        esac
-        if [ "$_rc" -eq 0 ]; then
-            case "$_state" in
-                1) ok_msg "Нативный интерфейс LuCI DNS Manager удалён. Сам DNS Manager и его DNS-настройки не изменены." ;;
-                *) ok_msg "Нативный интерфейс LuCI DNS Manager установлен: LuCI → Службы → DNS Manager." ;;
-            esac
-        elif [ "$_rc" -eq 2 ]; then
-            warn_msg "Файлы LuCI установлены, но rpcd ещё не зарегистрировал интерфейс. Обновите страницу LuCI после перезагрузки rpcd."
-        else
-            err_msg "Не удалось изменить нативный интерфейс LuCI DNS Manager."
-        fi
-        pause
-        return "$_rc"
-    fi
-
-    _old_force="$FORCE_APPLY_SETTINGS"
-    _old_force_doh="${FORCE_DOH:-0}"
-    _old_dnsmasq_perf="${DNSMASQ_PERF:-0}"
-    case "$_state" in
-        0) _new=1 ;;
-        1) _new=0 ;;
-        2) _new=1; FORCE_APPLY_SETTINGS=1 ;;
-    esac
-
-    case "$_module" in
-        force) FORCE_DOH="$_new" ;;
-        dnsmasq_perf) DNSMASQ_PERF="$_new" ;;
-    esac
-
-    if [ "$_module" = watchdog ] && [ "$_new" = 1 ]; then
-        if [ -z "$SLOT_1$SLOT_2$SLOT_3$SLOT_4$SLOT_5$SLOT_6$SLOT_RU" ]; then
-            err_msg "Сначала настройте хотя бы один DNS-сервер."
-            pause
-            return 1
-        fi
-    fi
-
-    case "$_module" in
-        watchdog)
-            watchdog_apply_toggle "$_new"
-            _rc=$?
-            ;;
-        *)
-            apply_extras_now "$_module"
-            _rc=$?
-            if [ "$_rc" -ne 0 ]; then
-                case "$_module" in
-                esac
-                save_config >/dev/null 2>&1 || true
-            fi
-            ;;
-    esac
-
-    if [ "$_rc" -ne 0 ]; then
-        FORCE_DOH="$_old_force_doh"
-        DNSMASQ_PERF="$_old_dnsmasq_perf"
-    fi
-    FORCE_APPLY_SETTINGS="$_old_force"
-
-    if [ "$_rc" -eq 0 ]; then
-        case "$_state:$_module" in
-            0:force|2:force) ok_msg "Принудительный DNS для устройств настроен." ;;
-            1:force) ok_msg "Принудительный DNS для устройств выключен." ;;
-            0:dnsmasq_perf|2:dnsmasq_perf) ok_msg "Увеличенный кэш DNS настроен." ;;
-            1:dnsmasq_perf) ok_msg "Увеличенный кэш DNS выключен." ;;
-        esac
-    else
-        case "$_module" in
-            force) err_msg "Не удалось изменить принудительный DNS для устройств." ;;
-            dnsmasq_perf) err_msg "Не удалось изменить увеличенный кэш DNS." ;;
-        esac
-    fi
-    pause
-    return "$_rc"
-}
-
-menu_extras() {
-while :; do
-    _state_watchdog="$(check_module_state watchdog)"
-    _state_force="$(check_module_state force)"
-    _state_dnsmasq_perf="$(check_module_state dnsmasq_perf)"
-    menu_header "СЕТЕВОЙ ТЮНИНГ"
-    menu_section "DNS И СЕТЬ"
-    menu_item_action "[1]" "Автопроверка и замена DNS" watchdog "$_state_watchdog"
-    menu_item_action "[2]" "Принудительный DNS для устройств" force "$_state_force"
-    menu_section "ТЮНИНГ DNS"
-    menu_item_action "[3]" "Увеличенный кэш DNS" dnsmasq_perf "$_state_dnsmasq_perf"
-    menu_back
-    menu_prompt
-    safe_read c
-    case "$c" in
-        1) setting_process watchdog "Автопроверка и замена DNS" "Проверяет только выбранные DNS-порты. При повторном подтверждённом сбое автоматически восстанавливает рабочий вариант." "$_state_watchdog" ;;
-        2) setting_process force "Принудительный DNS для устройств" "DNS-запросы устройств на портах 53 направляются на DNS роутера; DoT на 853 блокируется." "$_state_force" ;;
-        3) setting_process dnsmasq_perf "Увеличенный кэш DNS" "Увеличивает только кэш dnsmasq для повторных DNS-запросов." "$_state_dnsmasq_perf" ;;
-        '') return ;;
-        *) warn_msg "Неизвестный пункт."; pause ;;
-    esac
-done
-}
 # ==========================================
 ensure_dependencies(){
 missing=""
@@ -6863,12 +6157,6 @@ fi
 [ "$CA_OK" = yes ] || missing="$missing ca-bundle"
 [ "$HAS_DNSMASQ" = yes ] || missing="$missing dnsmasq"
 printf '%s\n' "$missing"
-}
-prepare_dns_operation(){
-    write_catalogs
-    load_config
-    run_discovery >/dev/null 2>&1 || true
-    return 0
 }
 install_missing_dependencies(){
     _need="$(ensure_dependencies)"
@@ -7450,19 +6738,6 @@ watchdog_enforce_hdp_control() {
     return 1
 }
 
-# Steer can be installed, stopped, or removed after DNS Manager starts.
-# Reconcile forced-DNS ownership on each background-check cycle instead of
-# relying only on the throttled integrity guard.
-watchdog_forced_dns_runtime_guard() {
-    acquire_mutation_lock || return 0
-    if watchdog_enforce_hdp_control; then
-        _wfr_rc=0
-    else
-        _wfr_rc=$?
-    fi
-    release_mutation_lock
-    return "$_wfr_rc"
-}
 
 watchdog_enforce_doh_authority() {
     _expected=0
@@ -8148,29 +7423,6 @@ watchdog_restart_slot_instance() {
     release_mutation_lock
     return 1
 }
-watchdog_embedded_integrity_guard() {
-    _has_slots=0
-    for _guard_slot in 1 2 3 4 5 6 RU; do
-        eval "_guard_id=\${SLOT_${_guard_slot}:-}"
-        [ -n "$_guard_id" ] && _has_slots=1
-    done
-    [ "$_has_slots" = 1 ] || return 0
-    _now="$(date +%s 2>/dev/null)"
-    case "$_now" in ''|*[!0-9]*) return 0;; esac
-    _last="${WD_LAST_GUARD_TS:-0}"
-    case "$_last" in ''|*[!0-9]*) _last=0;; esac
-    [ "$_last" -gt 0 ] && [ $((_now-_last)) -lt "${WATCHDOG_GUARD_INTERVAL:-900}" ] 2>/dev/null && return 0
-    acquire_mutation_lock || return 0
-    WD_LAST_GUARD_TS="$_now"
-    WATCHDOG_RESTART_COUNT=0
-    watchdog_enforce_hdp_control || log_msg "Watchdog: не удалось полностью восстановить контроль над настройками https-dns-proxy."
-    watchdog_enforce_doh_authority || log_msg "Watchdog: не удалось полностью синхронизировать набор DNS Manager."
-    watchdog_hdp_guard || log_msg "Watchdog: проверка экземпляров https-dns-proxy завершилась с ошибкой."
-    watchdog_dns_path_guard || log_msg "Watchdog: проверка пути forced-DNS завершилась с ошибкой."
-    watchdog_dnsmasq_guard || log_msg "Watchdog: проверка конфигурации dnsmasq завершилась с ошибкой."
-    release_mutation_lock
-    return 0
-}
 watchdog_legacy_engine_allowed() {
     _wd_engine_file="${CFG_DIR:-/etc/dns-manager/config}/dnscrypt-engine"
     if [ -e "$_wd_engine_file" ] || [ -L "$_wd_engine_file" ]; then
@@ -8770,14 +8022,6 @@ watchdog_service_file_owned() {
     [ -f "$_wf" ] || return 1
     grep -Fqx -- "$_marker" "$_wf" 2>/dev/null
 }
-watchdog_service_file_matches() {
-    _wf="$1"
-    _marker="$2"
-    _version="$3"
-    watchdog_service_file_owned "$_wf" "$_marker" || return 1
-    grep -Fqx -- "$_version" "$_wf" 2>/dev/null || return 1
-    return 0
-}
 watchdog_service_install_files() {
     cat > /usr/bin/dns-manager-watchdog <<'EOF_WATCHDOG'
 #!/bin/sh
@@ -9265,36 +8509,6 @@ apply_watchdog() {
     return 0
 }
 
-menu_dns() {
-while :; do
-menu_header "НАСТРОЙКА DNS"
-menu_section "ГОТОВЫЕ ПРОФИЛИ"
-menu_item "[1]" "Обход геоблока"
-menu_item "[2]" "Без фильтрации"
-menu_item "[3]" "Защита от угроз"
-menu_item "[4]" "Конфиденциальность"
-menu_item "[5]" "Блокировка рекламы"
-menu_item "[6]" "Выбор по категориям"
-menu_section "РУЧНАЯ НАСТРОЙКА"
-menu_item "[7]" "Серверы DNS"
-menu_item "[8]" "Проверить DNS-серверы"
-menu_back
-menu_prompt
-safe_read c
-[ -z "$c" ] && return
-case "$c" in
-1) apply_profile_now bypass;;
-2) apply_profile_now clean;;
-3) apply_profile_now security;;
-4) apply_profile_now privacy;;
-5) apply_profile_now adblock;;
-6) menu_category_select;;
-7) menu_slots;;
-8) test_dns_catalog; show_tests;;
-*) warn_msg "Неизвестный пункт."; pause;;
-esac
-done
-}
 # ==========================================
 # ==========================================
 expected_managed_slots() {

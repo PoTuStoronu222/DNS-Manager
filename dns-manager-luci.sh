@@ -6420,7 +6420,6 @@ function dmRpc(o){
 }
 var callStatus = dmRpc({ object:'dns_manager', method:'status', params:['detail'], expect:{} });
 var callDohStatus = dmRpc({ object:'dns_manager', method:'doh_status', expect:{} });
-var callMulti = dmRpc({ object:'dns_manager', method:'multi', params:['calls'], expect:{} });
 var callNetworkStatus = dmRpc({ object:'dns_manager', method:'network_status', expect:{} });
 var callLanDevices = dmRpc({ object:'dns_manager', method:'lan_devices', expect:{} });
 var callSetDeviceDns = dmRpc({ object:'dns_manager', method:'set_device_dns', params:['mac','slots'], expect:{} });
@@ -6435,10 +6434,7 @@ var callCatalog = dmRpc({ object:'dns_manager', method:'catalog', params:['categ
 var callUpdateCheck = dmRpc({ object:'dns_manager', method:'update_check', params:['force'], expect:{} });
 var callBackgroundUpdate = dmRpc({ object:'dns_manager', method:'update_background', expect:{} });
 var callCombinedTest = dmRpc({ object:'dns_manager', method:'test_combined', expect:{} });
-var callUpdate = dmRpc({ object:'dns_manager', method:'update', expect:{} });
-var callManagerUpdate = dmRpc({ object:'dns_manager', method:'update_manager', expect:{} });
 var callHdpUpdate = dmRpc({ object:'dns_manager', method:'update_hdp', expect:{} });
-var callUpdateCatalog = dmRpc({ object:'dns_manager', method:'update_catalog', expect:{} });
 var callProfile = dmRpc({ object:'dns_manager', method:'set_profile', params:['profile'], expect:{} });
 var callRegional = dmRpc({ object:'dns_manager', method:'set_regional', params:['enabled'], expect:{} });
 var callResetDns = dmRpc({ object:'dns_manager', method:'reset_dns', params:['mode'], expect:{} });
@@ -6462,9 +6458,7 @@ var callDnscryptCancel = dmRpc({ object:'dns_manager', method:'dnscrypt_cancel',
 var callTestPage = dmRpc({ object:'dns_manager', method:'test_page', params:['ids'], expect:{} });
 var callTestPageCancel = dmRpc({ object:'dns_manager', method:'test_page_cancel', expect:{} });
 var callTestAll = dmRpc({ object:'dns_manager', method:'test_all', expect:{} });
-var callTestCurrent = dmRpc({ object:'dns_manager', method:'test_current', expect:{} });
 var callTestOne = dmRpc({ object:'dns_manager', method:'test_one', params:['id'], expect:{} });
-var callTestSystem = dmRpc({ object:'dns_manager', method:'test_system', expect:{} });
 var callJob = dmRpc({ object:'dns_manager', method:'job_status', params:['id'], expect:{} });
 var callLog = dmRpc({ object:'dns_manager', method:'log', params:['lines','search','grouped'], expect:{} });
 
@@ -6610,19 +6604,6 @@ function stateBadge(status,pingValue){
   return badge('dm-bad','недоступен');
 }
 function settingName(n){ var m={watchdog:'Проверка DNS',watchdog_autoreplace:'Автозамена DNS',force:'Принудительный DNS',browser_dns:'Подсказка браузерам',encrypted_dns:'Не давать устройствам обходить блокировку',dnsmasq_perf:'Увеличенный кэш DNS',hdp_query_log:'Журнал запросов',dc_cache:'Кэш DNSCrypt',dc_cache_size:'Размер кэша DNSCrypt',dc_cache_ttl:'Время хранения DNSCrypt',dc_force_tcp:'Только TCP',dc_block_ipv6:'Блокировать IPv6-ответы',dc_block_unqualified:'Блокировать короткие имена',dc_block_undelegated:'Блокировать локальные домены',dc_query_log:'Журнал запросов'}; return m[n]||n; }
-function settingModuleState(st,key){
-  var raw=st[key+'_state'];
-  if(raw===undefined||raw===null||raw==='')return -1;
-  var n=Number(raw);
-  return n===1?1:n===2?2:0;
-}
-function settingStateView(st,key){
-  var ms=settingModuleState(st,key);
-  if(ms===1)return {kind:'dm-ok',text:'включено'};
-  if(ms===2)return {kind:'dm-bad',text:'другое'};
-  if(ms===0)return {kind:'dm-off',text:'выключено'};
-  return yes(st[key])?{kind:'dm-ok',text:'включено'}:{kind:'dm-off',text:'выключено'};
-}
 function versionState(v,available,latest,checked,okWord,pending,error){
   if(pending)return badge('dm-warn',(v?shortVal(v)+' · ':'')+'проверяется…');
   if(!v)return badge('dm-bad','не установлена');
@@ -7534,7 +7515,6 @@ function renderDoH(root,st){
     state.currentTest.status==='RUNNING'?'Проверка текущих DNS выполняется…':state.currentTest.status==='UNKNOWN'?'Результат проверки пока неизвестен.':state.currentTest.total===0?'Текущих DNS для проверки нет.':'Проверка текущих DNS завершилась с ошибками.'));
 
   var fm=forceMode(st);
-  var forceEnabled=fm==='auto';
   var forceButtons=E('div',{'class':'dm-seg dm-force-seg'},[
     btn('Авто (рекомендуется)',fm==='auto'?'active cbi-button':'cbi-button',function(){setForceMode('auto',root);},{disabled:!!state.busy||!!state.jobRunning||fm==='auto','aria-pressed':fm==='auto'?'true':'false'}),
     btn('Выключено',fm==='off'?'active cbi-button':'cbi-button',function(){setForceMode('off',root);},{disabled:!!state.busy||!!state.jobRunning||fm==='off','aria-pressed':fm==='off'?'true':'false'})
@@ -7685,14 +7665,6 @@ function slotCatalogInfo(slot){
   if(!d||!d.id)return {id:'',port:'',name:'не назначен',status:'',ping:''};
   var ci=checkInfo(d.id,d);
   return {id:String(d.id),port:String(d.port||''),name:d.name||d.id,status:String(ci.status||d.status||''),ping:String(ci.ping||d.ping||'')};
-}
-function slotCatalogOptionLabel(slot){
-  var x=slotCatalogInfo(slot);
-  if(x.name==='не назначен')return slotLabel(slot)+' — не назначен';
-  var s=String(x.status||'').toUpperCase();
-  var avail=(s==='OK')?'доступен':(s==='RUNNING'?'проверяется':'недоступен');
-  var tm=hasPing(x.ping)?' · '+x.ping+' мс':'';
-  return slotLabel(slot)+' — '+x.name+' · '+avail+tm;
 }
 function assignDirect(id,slot,root,nextName,nextUrl){
   if(state.busy||!id||!slot)return;
@@ -8063,7 +8035,6 @@ function renderProfiles(root,st){
   var pj=String(st.profile_job_status||'').toLowerCase();
   var pp=String(st.profile_job_profile||'');
   if(pp.indexOf('server:')===0)pj='';
-  var pr=String(st.profile_job_result||'').toLowerCase();
   var pm=stripAnsi(String(st.profile_job_message||'')).trim();
   var pf=String(st.profile_job_finished||'');
   var localProfileRunning=!!(state.busy&&state.profileProgress);
@@ -8318,26 +8289,6 @@ function renderDeviceDns(root,st){
   e.appendChild(card('Устройства LAN — привязка к DoH',deviceChildren));
 }
 
-function settingCard(root,x,st){
-  var en=yes(st[x[0]]),busy=state.busySetting===x[0],feedback=settingFeedback(x[1],x[0]),sv=settingStateView(st,x[0]);
-  var active=(settingModuleState(st,x[0])===1)||((settingModuleState(st,x[0])===-1)&&en);
-  var actionLabel=sv.text==='другое'?'Исправить':(active?'Выключить':'Включить');
-  var actionEnabled=sv.text==='другое'?1:(active?0:1);
-  var actions=[
-    badge(busy?'dm-warn':sv.kind,busy?'изменение':sv.text),
-    btn(busy?'Сохраняю…':actionLabel,busy?'cbi-button-neutral':(actionEnabled?'cbi-button-add':'cbi-button-remove'),function(){setSetting(x[0],actionEnabled,root);},{disabled:!!state.busy})
-  ];
-  if(feedback)actions.push(feedback);
-  return E('div',{'class':'dm-card dm-setting '+(busy?'dm-setting-saving':'')},[
-    E('div',{'class':'dm-setting-text'},[
-      E('div',{'class':'dm-setting-title'},x[1]),
-      E('div',{'class':'dm-setting-desc'},x[2])
-    ]),
-    E('div',{'class':'dm-setting-controls'},[
-      E('div',{'class':'dm-setting-actions'},actions)
-    ])
-  ]);
-}
 function watchdogSlotResult(st,slot,id){
   if(!slot||!id)return null;
   var records=Array.isArray(st.watchdog_last_records)?st.watchdog_last_records:[];
@@ -8369,8 +8320,6 @@ function watchdogCard(root,st){
   var en=yes(st.watchdog);
   var auto=yes(st.watchdog_autoreplace);
   var busy=state.busySetting==='watchdog' || state.busySetting==='watchdog_autoreplace' || state.busySetting==='watchdog_batch';
-  var service=Number(st.watchdog_service||0)===1;
-  var loop=Number(st.watchdog_loop||0)===1;
   var inputs={};
 
   function minuteValue(seconds,fallback){
@@ -8760,7 +8709,6 @@ function catalogFilteredIds(){
   });}
   return next().then(function(ids){state.catalogCollecting=false;return ids;},function(err){state.catalogCollecting=false;throw err;});
 }
-function catalogPageIds(){var rows=(window.dmCatalog||{}).servers||[], counts={};rows.forEach(function(d){var k=catalogFamilyKey(d);if(k)counts[k]=(counts[k]||0)+1;});return rows.filter(function(d){var k=catalogFamilyKey(d);return !k||counts[k]<2||!!(state.catalogOpenGroups||{})[k];}).map(function(d){return d.id;}).filter(function(id){return /^[A-Za-z0-9_-]+$/.test(id);}).join(',');}
 function stopCatalogCheck(root,crypt){
   state.catalogStopping=true;renderCatalog(root);
   (crypt?callDnscryptCancel():callTestPageCancel()).then(function(r){if(r&&r.ok===false)throw new Error(r.error||'Ошибка остановки');}).catch(function(err){state.catalogStopping=false;state.pageNotice.catalog=withRpcError('Не удалось остановить проверку.',err);}).then(function(){renderCatalog(root);});
@@ -9004,9 +8952,6 @@ function renderLog(root){
   if(log)window.setTimeout(function(){if(e.querySelector('.dm-log')===log)log.scrollTop=follow?log.scrollHeight:oldTop;},0);
 }
 
-function renderJobIdle(root,st){
-  var e=root.querySelector('#dm-job');if(!e)return;e.innerHTML='';
-}
 function render(root,st){
   document.querySelectorAll('a[href*="/dns-manager/slots"]').forEach(function(link){
     link.textContent=st.dnscrypt_engine==='dnscrypt-proxy2'?'DNS-серверы':'DNS по слотам';
@@ -9704,21 +9649,6 @@ function resumeRegional(root){
     renderProfiles(root,window.dmState||{});
     watchRegional('regional',Number(j.enabled),root);
   }).catch(function(){});
-}
-function selectDnscryptServer(id,root){
-  if(state.busy||state.jobRunning||!/^[A-Za-z0-9_-]+$/.test(String(id)))return;
-  state.busy=true;state.dnscryptDiagnostic='Применяю выбранный сервер…';state.dnscryptDiagnosticKind='action';
-  renderDnscryptDiagnostic(root);
-  callProfile(dnscryptGoal('server:'+id,window.dmState||{})).then(function(r){
-    if(!r||!r.ok||r.job!=='profile')throw new Error((r&&r.error)||'Не удалось начать применение сервера.');
-    state.jobRunning=true;
-    pollJob(root,r.job,{mode:'server',origin:'doh'},function(ns,j){
-      var ok=j&&j.status==='done'&&j.result==='ok';
-      if(ok)clearEngineUiState();
-      state.busy=false;state.dnscryptDiagnostic=ok?(j.status_error?'Сервер выбран, но состояние не обновилось. Обновите страницу.':'Сервер выбран.'):(j&&j.unknown?'Результат неизвестен: операция может продолжаться. Проверьте состояние перед повтором.':('Не удалось применить сервер. '+stripAnsi(String(j&&j.output||''))));
-      state.dnscryptDiagnosticKind='action';renderDnscryptDiagnostic(root);
-    });
-  }).catch(function(err){state.busy=false;state.dnscryptDiagnostic=withRpcError('Не удалось применить сервер.',err);renderDnscryptDiagnostic(root);});
 }
 function applyProfile(name,root,confirmed,autoCatalog,catalogToggle){
   if(state.busy)return;

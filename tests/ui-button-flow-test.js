@@ -385,7 +385,7 @@ async function testLogScroll(){
     E:(tag,attrs,text)=>{const node={scrollTop:0,scrollHeight:1000,clientHeight:100,text,addEventListener:()=>{}};if(tag==='input')searchInput=node;return node;},
     btn:(label,cls,fn)=>{let b={label,click:fn};buttons.push(b);return b;},showLog:()=>{refreshes++;},
     card:(name,children)=>({log:children[children.length-1]})};
-  vm.createContext(ctx);vm.runInContext(extract('function renderLog(root){','function renderJobIdle(root,st){'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function renderLog(root){','function render(root,st){'),ctx);
   ctx.renderLog({querySelector:()=>panel});if(current.scrollTop!==1000)throw Error('log did not open at newest entries');
   current.scrollTop=100;ctx.renderLog({querySelector:()=>panel});if(current.scrollTop!==100)throw Error('log refresh disturbed manual scrolling');
   buttons.find(x=>x.label==='События и ошибки').click();if(current.text!=='event error')throw Error('event tab did not show events');
@@ -512,9 +512,9 @@ async function testSettingToggle(){
   if(!button.attrs.disabled||calls.length!==1)throw Error('busy setting toggle invoked RPC');
 }
 async function testDnscryptPoolPresentation(){
-  const changes=[],state={busy:false,jobRunning:false},root={};
+  const state={busy:false,jobRunning:false},root={};
   const ctx={state,window:{sessionStorage:{getItem:()=>null,setItem:()=>{}}},E:(tag,attrs,children)=>({tag,attrs,children}),dnscryptServerName:(st,id)=>id,badge:(kind,label)=>({kind,label}),dateText:()=> '17.11.2026, 12:00:00',
-    btn:(label,cls,click,opts)=>({label,click,opts}),renderSlots:()=>{},selectDnscryptServer:id=>changes.push(id)};
+    btn:(label,cls,click,opts)=>({label,click,opts}),renderSlots:()=>{}};
   vm.createContext(ctx);vm.runInContext(extract('function dnscryptLatencyBadge(st,index){','function renderDoH(root,st){'),ctx);
   const st={dnscrypt_servers:['cloudflare'],dnscrypt_available_servers:['cloudflare','google'],dnscrypt_selected_server:'cloudflare'};
   st.dnscrypt_running=1;st.dnscrypt_server_latency={'manager-1':48};st.dnscrypt_server_latency_times={'manager-1':'17.11.2026,12:00:00'};
