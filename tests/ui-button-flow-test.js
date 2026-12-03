@@ -727,10 +727,12 @@ async function testBrowserDnsControls(){
   if(!network.includes("card('Браузеры и DNS'"))throw Error('browser DNS control missing from network');
   const code=extract('  var browserEnabled=yes(st.browser_dns)',"}\nfunction ntpPresetName(p){");
   for(const engine of ['https-dns-proxy','dnscrypt-proxy2'])for(const enabled of [false,true]){
-    const calls=[],buttons=[],root={},state={busy:false,jobRunning:false};
-    const ctx={root,state,st:{dnscrypt_engine:engine,browser_dns:enabled,browser_dns_loaded:enabled},e:{appendChild(){}},yes:v=>!!v,E:(tag,attrs,children)=>({tag,attrs,children}),card:(title,children)=>({title,children}),badge:(kind,label)=>({kind,label}),settingFeedback:()=>null,setSetting:(name,value)=>calls.push([name,value]),btn:(label,cls,click,attrs)=>{buttons.push({label,click,attrs});return {};}};
+    const calls=[],buttons=[],cards=[],root={},state={busy:false,jobRunning:false};
+    const ctx={root,state,st:{dnscrypt_engine:engine,browser_dns:enabled,browser_dns_loaded:enabled},e:{appendChild(x){cards.push(x)}},yes:v=>!!v,E:(tag,attrs,children)=>({tag,attrs,children}),card:(title,children)=>({title,children}),badge:(kind,label)=>({kind,label}),settingFeedback:()=>null,setSetting:(name,value)=>calls.push([name,value]),btn:(label,cls,click,attrs)=>{buttons.push({label,click,attrs});return {};}};
     vm.createContext(ctx);vm.runInContext(code,ctx);
     if(buttons.length!==2||buttons[0].attrs.disabled!==enabled||buttons[1].attrs.disabled!==!enabled)throw Error('browser DNS state mismatch');
+    const hint=cards[0].children.map(x=>typeof x.children==='string'?x.children:'').join(' ');
+    if(hint.includes('DNSCrypt сам подсказывает Firefox')!==(engine==='dnscrypt-proxy2'))throw Error('browser DNS engine hint mismatch');
     buttons[enabled?1:0].click();if(JSON.stringify(calls)!==JSON.stringify([['browser_dns',enabled?0:1]]))throw Error('browser DNS action mismatch');
   }
 }

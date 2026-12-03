@@ -8513,7 +8513,9 @@ function renderNetwork(root,st){
       btn('Выключено',!browserEnabled?'active cbi-button':'cbi-button',function(){setSetting('browser_dns',0,root);},{disabled:!!state.busy||!!state.jobRunning||!browserEnabled,'aria-pressed':!browserEnabled?'true':'false'})
     ]),
     settingFeedback('','browser_dns'),
-    E('div',{'class':'dm-mini'},'После выключения те же подсказки могут остаться из-за других настроек. Правила Steer и DNS отдельных устройств также могут обрабатывать запросы отдельно.')
+    E('div',{'class':'dm-mini'},st.dnscrypt_engine==='dnscrypt-proxy2'
+      ? 'DNSCrypt сам подсказывает Firefox использовать DNS роутера, даже когда эта настройка выключена. Кнопка управляет дополнительной подсказкой менеджера для Firefox и Частного узла iCloud. Правила Steer и DNS отдельных устройств могут обрабатывать запросы отдельно.'
+      : 'После выключения те же подсказки могут остаться из-за других настроек. Правила Steer и DNS отдельных устройств также могут обрабатывать запросы отдельно.')
   ].filter(Boolean)));
 }
 function ntpPresetName(p){
