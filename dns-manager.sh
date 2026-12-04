@@ -1932,6 +1932,14 @@ steer_restore_proxy_backup() (
     [ "$(uci -q get https-dns-proxy.config.dnsmasq_config_update 2>/dev/null)" = '*' ] || exit 1
     [ -z "$(uci -q changes dhcp 2>/dev/null)" ] || exit 1
     [ -z "$(uci -q changes https-dns-proxy 2>/dev/null)" ] || exit 1
+    # With no selected servers the proxy still owns its stock dnsmasq setup.
+    # Keep that setup under the proxy's control instead of restoring a
+    # DNS Manager profile which does not exist yet.
+    if [ -z "${SLOT_1:-}${SLOT_2:-}${SLOT_3:-}${SLOT_4:-}${SLOT_5:-}${SLOT_6:-}${SLOT_RU:-}" ] &&
+       [ "${STEER_DNS_ACTIVE:-0}" != 1 ]; then
+        sync_hdp_force_contract "$_desired_force"
+        exit $?
+    fi
     _sections="$(uci show dhcp 2>/dev/null | sed -n 's/^dhcp\.\([^.=]*\)=dnsmasq$/\1/p')"
     [ "$(printf '%s\n' "$_sections" | sed '/^$/d' | wc -l | tr -d ' ')" = 1 ] || exit 1
     _sec="$(get_dnsmasq_section)" || exit 1
@@ -3124,7 +3132,10 @@ sync_hdp_force_contract() {
     fi
 
     # Preserve other package options which may have been configured separately.
-    uci set https-dns-proxy.config.dnsmasq_config_update='-' || return 1
+    if [ -n "${SLOT_1:-}${SLOT_2:-}${SLOT_3:-}${SLOT_4:-}${SLOT_5:-}${SLOT_6:-}${SLOT_RU:-}" ] ||
+       [ "$(uci -q get https-dns-proxy.config.dnsmasq_config_update 2>/dev/null)" != '*' ]; then
+        uci set https-dns-proxy.config.dnsmasq_config_update='-' || return 1
+    fi
     uci set https-dns-proxy.config.force_dns="$_want" || return 1
     uci set https-dns-proxy.config.notrack_dns='1' || return 1
     uci set https-dns-proxy.config.procd_trigger_wan6='0' || return 1
@@ -3622,7 +3633,11 @@ sync_dns_manager_canaries() (
     fi
     if [ "$_want" = 1 ]; then
         _sec="$(get_dnsmasq_section)" || exit 1
-        exact_list_has "dhcp.$_sec.confdir" /etc/dnsmasq.d || exit 1
+        if ! exact_list_has "dhcp.$_sec.confdir" /etc/dnsmasq.d; then
+            [ -z "$(uci -q changes dhcp 2>/dev/null)" ] || exit 1
+            uci add_list "dhcp.$_sec.confdir=/etc/dnsmasq.d" && uci commit dhcp || exit 1
+            record_own dnsmasq confdir /etc/dnsmasq.d "section=$_sec"
+        fi
         mkdir -p /etc/dnsmasq.d || exit 1
         _tmp="${_file}.$$"
         printf '%s\n' "$_marker" 'server=/mask.icloud.com/' 'server=/mask-h2.icloud.com/' 'server=/use-application-dns.net/' > "$_tmp" || exit 1
@@ -5700,7 +5715,10 @@ check_module_state() {
                 _ok=1
                 [ "$(uci -q get https-dns-proxy.config.force_dns 2>/dev/null)" = 1 ] || _ok=0
                 [ "$(uci -q get https-dns-proxy.config.notrack_dns 2>/dev/null)" = 1 ] || _ok=0
-                [ "$(uci -q get https-dns-proxy.config.dnsmasq_config_update 2>/dev/null)" = '-' ] || _ok=0
+                _dns_update="$(uci -q get https-dns-proxy.config.dnsmasq_config_update 2>/dev/null)"
+                if [ "$_dns_update" != '-' ]; then
+                    [ "$_dns_update" = '*' ] && [ -z "${SLOT_1:-}${SLOT_2:-}${SLOT_3:-}${SLOT_4:-}${SLOT_5:-}${SLOT_6:-}${SLOT_RU:-}" ] || _ok=0
+                fi
                 [ "$(uci -q get https-dns-proxy.config.procd_trigger_wan6 2>/dev/null)" = 0 ] || _ok=0
                 [ "$(uci -q get https-dns-proxy.config.heartbeat_domain 2>/dev/null)" = heartbeat.mossdef.org ] || _ok=0
                 [ "$(uci -q get https-dns-proxy.config.heartbeat_sleep_timeout 2>/dev/null)" = 10 ] || _ok=0

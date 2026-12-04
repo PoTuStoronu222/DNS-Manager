@@ -1827,6 +1827,14 @@ awk '/^steer_restore_proxy_backup\(\) \(/ { capture=1 } capture { print } captur
     printf '%s' '127.0.0.1#5053' > "$MOCK_DIR/backup"
     printf '%s' '127.0.0.1#5053' > "$MOCK_DIR/current"
     steer_restore_proxy_backup || exit 13
+    # A fresh proxy installation owns dnsmasq before any profile is selected.
+    # Keep that setup in place while changing either independent setting.
+    STEER_DNS_ACTIVE=0
+    : > "$MOCK_DIR/log"
+    steer_restore_proxy_backup 0 || exit 16
+    grep -qx sync "$MOCK_DIR/log" || exit 17
+    [ "$(cat "$MOCK_DIR/want")" = 0 ] || exit 18
+    if grep -qx stop "$MOCK_DIR/log"; then exit 19; fi
 ) || fail "proxy backup recovery or rollback regression"
 ok "proxy backup recovery validates ownership and rolls back failures with or without Steer"
 
