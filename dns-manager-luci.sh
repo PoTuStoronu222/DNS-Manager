@@ -3386,7 +3386,7 @@ force_readback_json() {
     elif [ "${FORCE_RUNTIME_ACTIVE:-0}" = 1 ]; then
         _fr_owner=manager
         _fr_status=manager
-        _fr_source=DNS Manager
+        _fr_source='DNS Manager'
     fi
 
     _fr_manager=0
@@ -3420,7 +3420,7 @@ force_readback_json() {
     printf ',"force_user":'; json_quote "$(uci -q get https-dns-proxy.config.user 2>/dev/null || true)"
     printf ',"force_group":'; json_quote "$(uci -q get https-dns-proxy.config.group 2>/dev/null || true)"
     printf ',"force_listen":'; json_quote "$(uci -q get https-dns-proxy.config.listen_addr 2>/dev/null || true)"
-    printf ',"force_consistent":%s' "$([ "$_fr_manager" = 1 ] && printf 1 || [ "$_fr_owner" = steer ] && [ "$_fr_force" = 1 ] && printf 1 || printf 0)"
+    printf ',"force_consistent":%s' "$(if [ "$_fr_manager" = 1 ] || { [ "$_fr_owner" = steer ] && [ "$_fr_force" = 1 ]; }; then printf 1; else printf 0; fi)"
     printf ',"force_owner_label":'; case "$_fr_owner" in manager) json_quote "DNS Manager";; steer) json_quote "Steer";; external) json_quote "внешний";; *) json_quote "нет";; esac
     printf ',"zapret_running":%s}\n' "$(runtime_zapret_running && printf 1 || printf 0)"
 }
@@ -4299,8 +4299,8 @@ status_json() {
     printf ',"force_heartbeat_wait":'; json_quote "$(uci -q get https-dns-proxy.config.heartbeat_wait_timeout 2>/dev/null || true)"; printf ',"force_user":'; json_quote "$(uci -q get https-dns-proxy.config.user 2>/dev/null || true)"
     printf ',"force_group":'; json_quote "$(uci -q get https-dns-proxy.config.group 2>/dev/null || true)"; printf ',"force_listen":'; json_quote "$(uci -q get https-dns-proxy.config.listen_addr 2>/dev/null || true)"
     printf ',"steer_installed":%s,"steer_running":%s,"steer_dns_active":%s,"steer_dns_source":' "$_steer_installed" "$_steer_running" "${STEER_DNS_ACTIVE:-0}"; json_quote "${STEER_DNS_SOURCE:-none}"
-    printf ',"force_consistent":%s' "$([ "$_force_manager" = 1 ] && printf 1 || [ "$_force_owner" = steer ] && [ "$_force" = 1 ] && printf 1 || printf 0)"
-    printf ',"force_state":%s' "$([ "$_force_manager" = 1 ] && printf 1 || [ "$_force_owner" = steer ] && [ "$_force" = 1 ] && printf 1 || [ "$_force_owner" = steer ] && printf 2 || [ "$_force_external" = 1 ] && printf 2 || printf 0)"
+    printf ',"force_consistent":%s' "$(if [ "$_force_manager" = 1 ] || { [ "$_force_owner" = steer ] && [ "$_force" = 1 ]; }; then printf 1; else printf 0; fi)"
+    printf ',"force_state":%s' "$(if [ "$_force_manager" = 1 ] || { [ "$_force_owner" = steer ] && [ "$_force" = 1 ]; }; then printf 1; elif [ "$_force_owner" = steer ] || [ "$_force_external" = 1 ]; then printf 2; else printf 0; fi)"
     printf ',"force_status":'; json_quote "$_force_status"
     _owner_label=нет; [ "$_force_owner" = manager ] && _owner_label='DNS Manager'; [ "$_force_owner" = steer ] && _owner_label='Steer'; [ "$_force_owner" = external ] && _owner_label=внешний
     printf ',"force_owner_label":'; json_quote "$_owner_label"; printf ',"zapret_running":%s' "$_zapret_running"
