@@ -6086,6 +6086,9 @@ run_action() {
             RPC_SLOT="$(jget slot)"; RPC_ID="$(jget id)"; RPC_EXPECTED="$(jget expected)"
             case "$RPC_SLOT" in 1|2|3|4|5|6|RU) ;; *) json_error "Неверный слот"; return;; esac
             case "$RPC_ID" in *[!A-Za-z0-9_-]*) json_error "Неверный DNS ID"; return;; esac
+            if [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null)" = dnscrypt-proxy2 ] || ! command -v https-dns-proxy >/dev/null 2>&1; then
+                json_error "Сначала установите и выберите HTTPS DNS Proxy"; return
+            fi
             load_manager || { json_error "DNS Manager недоступен"; return; }
             acquire_mutation_lock || { json_error "Другая операция DNS Manager уже выполняется"; return; }
             load_config >/dev/null 2>&1 || { release_mutation_lock; json_error "Не удалось загрузить настройки"; return; }
@@ -6120,6 +6123,15 @@ run_action() {
                 return
             fi
             _cat="$(dns_cat "$RPC_ID" 2>/dev/null || true)"; [ -n "$_cat" ] || { release_mutation_lock; json_error "DNS не найден в каталоге"; return; }
+            _slot_result="$(result_for_id "$RPC_ID" 2>/dev/null || true)"
+            _slot_status="$(printf '%s\n' "$_slot_result" | awk -F'|' '{print $5}')"
+            _slot_checked="$(last_check_for_id "$RPC_ID" 2>/dev/null || true)"
+            _slot_now="$(date +%s 2>/dev/null || true)"
+            _slot_max_age="$(test_results_max_age_for_category "$_cat")"
+            case "$_slot_checked:$_slot_now:$_slot_max_age" in *[!0-9:]*|*::*|:*|*:) _slot_status=;; esac
+            if [ "$_slot_status" != OK ] || [ "$_slot_checked" -gt "$_slot_now" ] 2>/dev/null || [ "$((_slot_now-_slot_checked))" -gt "$_slot_max_age" ] 2>/dev/null; then
+                release_mutation_lock; json_error "Сначала проверьте доступность выбранного DNS"; return
+            fi
             for _check_slot in 1 2 3 4 5 6 RU; do
                 [ "$_check_slot" = "$RPC_SLOT" ] && continue
                 _check_id="$(cfg_get "SLOT_$_check_slot")"
@@ -6139,7 +6151,7 @@ run_action() {
             _rc=0
             if install_missing_dependencies >/dev/null 2>&1; then _rc=0; else _rc=$?; fi
             if [ "$_rc" -eq 0 ]; then
-                if SILENT_APPLY=1 CORE_ONLY=1 SKIP_POST_APPLY_VERIFY=1 DNS_MANAGER_NO_UPDATE=1 _apply_settings_impl >/dev/null 2>&1; then _rc=0; else _rc=$?; fi
+                if SILENT_APPLY=1 CORE_ONLY=1 SKIP_POST_APPLY_VERIFY=1 DNS_MANAGER_NO_UPDATE=1 MANUAL_SLOT_APPLY=1 _apply_settings_impl >/dev/null 2>&1; then _rc=0; else _rc=$?; fi
             fi
             HYBRID_STAGE_SKIP="$_old_hybrid_stage_skip"
             release_mutation_lock
@@ -7704,6 +7716,7 @@ function renderCatalogAssign(d,root){
   var ci=checkInfo(d.id,d);
   var checking=String(ci.status||'').toUpperCase()==='RUNNING';
   var unavailable=!checking&&!resolverAvailable(ci);
+  if(Number((window.dmState||{}).engine_installed)===0)return E('div',{'class':'dm-mini'},'Для назначения сначала установите HTTPS DNS Proxy.');
   return E('div',{'class':'dm-catalog-assign'},unavailable||checking?[]:[
     btn('Выбрать','cbi-button-neutral',function(){
       if(unavailable||checking)return;
@@ -8071,6 +8084,10 @@ function foldSection(key,summary,content,classes){
 
 function renderSlots(root,st){
   var e=root.querySelector('#dm-slots');if(!e)return;e.innerHTML='';
+  if(st.dnscrypt_engine!=='dnscrypt-proxy2'&&Number(st.engine_installed)===0){
+    e.appendChild(card('DNS-серверы',[E('p',{'class':'dm-hint'},'Сначала установите и выберите DNS-движок на вкладке «Защищённый DNS».')]));
+    return;
+  }
   if(st.dnscrypt_engine==='dnscrypt-proxy2'){
     if(Number(st.dnscrypt_auto_catalog)===1){
       e.appendChild(card('DNS-серверы',dnsPoolInfo(st).concat([E('p',{'class':'dm-mini'},'Автоподбор включён в профиле «Без фильтрации». Чтобы выбрать серверы вручную, выключите автоподбор в настройках профиля.')])));

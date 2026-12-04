@@ -675,7 +675,7 @@ async function testCachePresets(){
 async function testCatalogCardActions(){
   let nodes=[],checked=[],selected=[],removed=[];const status={ok:'OK',bad:'FAIL',running:'RUNNING',custom:'OK'},state={busy:false,jobRunning:false,catalogLoading:false,category:'all',offset:0,limit:20},root={querySelector:()=>({innerHTML:'',classList:{add:()=>{},remove:()=>{}},appendChild:()=>{}})};
   const E=(tag,attrs,children)=>{let n={tag,attrs,children:Array.isArray(children)?children:[],appendChild(x){this.children.push(x);},insertBefore(x){this.children.unshift(x);}};Object.defineProperty(n,'firstChild',{get(){return this.children[0];}});nodes.push(n);return n;};
-  const ctx={state,catalogFilterCheckActive:()=>false,E,CATEGORY:[],catalogCountryControls:()=>null,catalogDisplayName:d=>d.name||d.id,checkInfo:id=>({status:status[id]}),resolverAvailable:ci=>ci.status==='OK',stateBadge:()=>({}),catName:x=>x,isUserDnsRecord:d=>d.id==='custom',btn:(text,cls,click,attrs)=>({text,cls,click,attrs}),testOne:id=>checked.push(id),openCatalogSlotPicker:d=>selected.push(d.id),deleteCustomDns:d=>removed.push(d.id),loadCatalog:()=>{}};
+  const ctx={state,window:{dmState:{engine_installed:1}},catalogFilterCheckActive:()=>false,E,CATEGORY:[],catalogCountryControls:()=>null,catalogDisplayName:d=>d.name||d.id,checkInfo:id=>({status:status[id]}),resolverAvailable:ci=>ci.status==='OK',stateBadge:()=>({}),catName:x=>x,isUserDnsRecord:d=>d.id==='custom',btn:(text,cls,click,attrs)=>({text,cls,click,attrs}),testOne:id=>checked.push(id),openCatalogSlotPicker:d=>selected.push(d.id),deleteCustomDns:d=>removed.push(d.id),loadCatalog:()=>{}};
   vm.createContext(ctx);vm.runInContext(extract('function renderCatalogAssign(d,root){','function openCatalogSlotPicker('),ctx);vm.runInContext(extract('var catalogFamilies=','function renderLog('),ctx);
   let grouped=ctx.catalogGroups([{id:'quad9_secure'},{id:'quad9_ecs'},{id:'custom'}],d=>d.id,()=>{});
   if(grouped.length!==2||grouped[0].attrs['aria-expanded']!=='false')throw Error('catalog family was not grouped');
@@ -687,6 +687,8 @@ async function testCatalogCardActions(){
   for(const row of rows)if(!row.children[0].text.startsWith('Провер'))throw Error('catalog check action missing');
   if(rows[0].children[1].text!=='Выбрать'||rows[0].children[1].attrs.disabled||rows[1].children.length!==1||rows[2].children.length!==1)throw Error('catalog availability guard incorrect');
   rows[0].children[0].click();rows[0].children[1].click();rows[3].children[2].click();if(checked.join()!=='ok'||selected.join()!=='ok'||removed.join()!=='custom')throw Error('catalog action routing incorrect');
+  ctx.window.dmState.engine_installed=0;
+  if(ctx.renderCatalogAssign({id:'ok'},root).attrs.class!=='dm-mini')throw Error('catalog allows assignment without engine');
 }
 async function testTestAgePresets(){
   let buttons=[],calls=[],refreshes=0;const state={busy:false,jobRunning:false},root={};

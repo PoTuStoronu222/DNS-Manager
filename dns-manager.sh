@@ -2952,7 +2952,7 @@ validate_selected_slots() {
         [ -n "$_id" ] || continue
         _u="$(normalize_url "$(dns_url "$_id")")"
         [ -n "$_u" ] || { err_msg "Слот $s содержит DNS без URL."; return 1; }
-        if [ "$DNS_PROFILE" = hybrid ]; then
+        if [ "$DNS_PROFILE" = hybrid ] && [ "${MANUAL_SLOT_APPLY:-0}" != 1 ]; then
             _validate_scope=all
             case "${DNS_SELECTION_MODE:-}" in
                 profile)
