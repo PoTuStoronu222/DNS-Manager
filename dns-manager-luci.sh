@@ -10387,8 +10387,8 @@ return baseclass.extend({
     state.statusRefreshAfterRender=cached;
     state.statusError='';
     if(st&&st.__dmCachedRoute){delete st.__dmCachedRoute;delete st.__dmCacheFresh;}
-    root.addEventListener('click',function(ev){if(state.statusFromCache){ev.preventDefault();ev.stopPropagation();}},true);
-    root.addEventListener('keydown',function(ev){if(state.statusFromCache&&(ev.key==='Enter'||ev.key===' '||/^(INPUT|TEXTAREA|SELECT)$/.test(String(ev.target&&ev.target.tagName||'')))){ev.preventDefault();ev.stopPropagation();}},true);
+    root.addEventListener('click',function(ev){if(state.statusFromCache&&!ev.target.closest('.dm-design-nav')){ev.preventDefault();ev.stopPropagation();}},true);
+    root.addEventListener('keydown',function(ev){if(state.statusFromCache&&!ev.target.closest('.dm-design-nav')&&(ev.key==='Enter'||ev.key===' '||/^(INPUT|TEXTAREA|SELECT)$/.test(String(ev.target&&ev.target.tagName||'')))){ev.preventDefault();ev.stopPropagation();}},true);
     root.addEventListener('beforeinput',function(ev){if(state.statusFromCache){ev.preventDefault();ev.stopPropagation();}},true);
     var ids={
       dashboard:['dm-header','dm-overview'],
