@@ -8592,9 +8592,9 @@ function renderTime(root,st){
   body.push(E('div',{'class':'dm-section-title'},'Наборы серверов'));
   presets.forEach(function(x){
     var active=preset===x[0];
-    var locked=!!state.busy||!!state.jobRunning;
+    var locked=state.busySetting==='ntp';
     var attrs={'type':'button','class':'dm-toggle-card'+(active?' is-on':''),'aria-pressed':active?'true':'false','click':function(){
-      if(locked||active)return;
+      if(state.busySetting==='ntp'||active)return;
       state.busy=true;state.busySetting='ntp';state.pageNotice.time='Применяю набор серверов времени…';state.timeNoticeType='info';
       renderTime(root,window.dmState||{});
       callNtp(x[0]).then(awaitSettingResult).then(function(r){
