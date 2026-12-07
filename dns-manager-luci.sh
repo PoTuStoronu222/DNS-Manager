@@ -7240,8 +7240,8 @@ function renderOverview(root,st){
   e.appendChild(E('p',{'class':'dm-overview-subtitle'},'Состояние DNS, настройки и информация о системе.'));
   var dnsOverview=noEngine?card('Начало работы',[E('p',{'class':'dm-hint'},'Выберите DNS-движок, чтобы настроить защищённый DNS.'),btn('Выбрать DNS-движок','cbi-button-action',function(){window.location.href=L.url('admin/services/dns-manager/doh');})]):dnsSlotsCard;
   var statusCard=card('Состояние DNS',[
-    E('div',{'class':'dm-design-status'},[E('span',{'class':'dm-design-status-icon','aria-hidden':'true'},dohState==='ok'?'✓':'•'),E('div',{},[E('strong',{},noEngine?'Движок не выбран':dohState==='ok'?'Защищённый DNS работает':'DNS-служба остановлена'),E('small',{},'Состояние выбранного DNS-движка')]),doh]),
-    E('div',{'class':'dm-design-facts'},[E('div',{},[E('small',{},'Движок'),E('strong',{},noEngine?'Не выбран':isDnscrypt?'DNSCrypt Proxy 2':'HTTPS DNS Proxy')]),E('div',{},[E('small',{},'Профиль'),E('strong',{},activeProfileLabel(st))]),E('div',{},[E('small',{},'Последняя проверка'),E('strong',{},dateText(st.watchdog_last_check||st.last_full_test))])]),
+    E('div',{'class':'dm-design-status'},[E('span',{'class':'dm-design-status-icon','aria-hidden':'true'},dohState==='ok'?'✓':'•'),E('div',{},[E('strong',{},noEngine?'Движок не выбран':dohState==='ok'?'DNS-служба работает':'DNS-служба остановлена'),E('small',{},'Состояние выбранного DNS-движка')]),doh]),
+    E('div',{'class':'dm-design-facts'},[E('div',{},[E('small',{},'Движок'),E('strong',{},noEngine?'Не выбран':isDnscrypt?'DNSCrypt Proxy 2':'HTTPS DNS Proxy')]),E('div',{},[E('small',{},'Профиль'),E('strong',{},activeProfileLabel(st))]),E('div',{},[E('small',{},'Последняя проверка'),E('strong',{},dateText(Math.max(Number(st.watchdog_last_check)||0,Number(st.last_full_test)||0)))])]),
     E('a',{'class':'dm-design-open','href':L.url('admin/services/dns-manager/doh')},'Настроить DNS →')
   ]);
   var poolCard=noEngine?dnsOverview:card('Общий набор',[E('div',{'class':'dm-component-dns-list'},dnsItems),E('a',{'class':'dm-design-open','href':L.url('admin/services/dns-manager/slots')},'Управление серверами →')]);
