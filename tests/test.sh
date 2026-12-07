@@ -969,13 +969,18 @@ cat > "$tmp/add_custom_dns_runner.sh" <<'EOF_CUSTOM_DNS_SAVE'
 set -eu
 CUSTOM_CATALOG_FILE="$2/dns-custom-catalog.conf"
 RUNTIME_DIR="$2/runtime"
-mkdir -p "$RUNTIME_DIR"
-TEST_NAME='CleanBrowsing Security TEST'
-TEST_URL='https://doh.cleanbrowsing.org/doh/security-filter/'
+DNS_MANAGER_DNSCRYPT_HELPERS="${6:-}"
+DNS_MANAGER_DNSCRYPT_CONFIG_DIR="$2/native"
+TEST_NAME="$3"
+TEST_URL="$4"
+TEST_PROTOCOL="${5:-doh}"
+mkdir -p "$RUNTIME_DIR" "$DNS_MANAGER_DNSCRYPT_CONFIG_DIR"
+: > "$DNS_MANAGER_DNSCRYPT_CONFIG_DIR/dnscrypt-native-catalog.conf"
 jget() {
     case "$1" in
         name) printf '%s' "$TEST_NAME" ;;
         url) printf '%s' "$TEST_URL" ;;
+        protocol) printf '%s' "$TEST_PROTOCOL" ;;
         *) return 1 ;;
     esac
 }
@@ -996,8 +1001,16 @@ add_custom_dns_json > "$RUNTIME_DIR/response.json"
 awk -F'|' -v expected="$TEST_URL" '$1=="custom_001" {found=1; if($5!=expected) exit 22} END {if(!found) exit 23}' "$CUSTOM_CATALOG_FILE" || exit 24
 EOF_CUSTOM_DNS_SAVE
 chmod +x "$tmp/add_custom_dns_runner.sh"
-"$tmp/add_custom_dns_runner.sh" "$tmp/add_custom_dns_json_fn.sh" "$tmp/custom-dns-save" || fail "Custom DNS URL was lost when the manager backend reused _url"
+"$tmp/add_custom_dns_runner.sh" "$tmp/add_custom_dns_json_fn.sh" "$tmp/custom-dns-save" 'CleanBrowsing Security TEST' 'https://doh.cleanbrowsing.org/doh/security-filter/' doh || fail "Custom DNS URL was lost when the manager backend reused _url"
 ok "Custom DNS URL survives backend loading and is written to catalog field 5"
+
+_test_dnscrypt_stamp="$(awk -F'|' '$1=="native_quic_best" {print $5; exit}' libexec/dns-manager-dnscrypt-catalog.conf)"
+[ -n "$_test_dnscrypt_stamp" ] || fail "DNSCrypt stamp fixture missing"
+"$tmp/add_custom_dns_runner.sh" "$tmp/add_custom_dns_json_fn.sh" "$tmp/custom-dnscrypt-save" 'My DNSCrypt' "$_test_dnscrypt_stamp" dnscrypt libexec || fail "Custom DNSCrypt stamp was not accepted and stored"
+awk -F'|' -v expected="$_test_dnscrypt_stamp" '$1=="custom_001" {found=1; if($2!="custom"||$3!="dnscrypt"||$4!="My DNSCrypt"||$5!=expected||$7!="USER") exit 22} END {if(!found) exit 23}' "$tmp/custom-dnscrypt-save/dns-custom-catalog.conf" || fail "Custom DNSCrypt record format is incorrect"
+grep -Fq 'DNSCrypt stamp' dns-manager-luci.sh || fail "Custom DNSCrypt entry form missing"
+grep -Fq 'CUSTOM_DNS_CATALOG" ]; then' libexec/backend-dnscrypt.sh || fail "DNSCrypt probe does not include user-defined stamps"
+ok "Custom DNSCrypt stamps validate, persist separately, and enter the native probe path"
 
 # The same complete endpoint is rejected in either catalog; a different path
 # on the same host remains a valid distinct DoH service.

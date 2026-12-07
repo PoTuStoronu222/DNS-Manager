@@ -7,6 +7,7 @@ import tempfile
 
 root = pathlib.Path(__file__).resolve().parent.parent
 source = (root / 'dns-manager-luci.sh').read_text(encoding='utf-8')
+dnscrypt_backend = (root / 'libexec/backend-dnscrypt.sh').read_text(encoding='utf-8')
 start = "cat > \"$RPC_STAGE\" <<'EOF_RPC_WRAPPER'\n"
 body = source.split(start, 1)[1].split('\nEOF_RPC_WRAPPER', 1)[0]
 
@@ -38,6 +39,7 @@ with tempfile.TemporaryDirectory(prefix='engine-rpc-test-') as tmp:
     new.chmod(0o755)
     result = call()
     assert result.returncode == 0 and result.stdout == 'new:call:status\n'
+    assert 'update_background|uninstall|uninstall_status|add_custom_dns|delete_custom_dns)' in dnscrypt_backend
     for invalid in ('', 'invalid', 'dnscrypt-proxy2\nhttps-dns-proxy'):
         marker.write_text(invalid, encoding='utf-8')
         result = call()

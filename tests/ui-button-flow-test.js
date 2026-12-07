@@ -334,16 +334,19 @@ async function testFoldState(){
 }
 async function testCustomDnsFeedback(){
   let reply={ok:false,error:'Этот DoH URL уже есть в каталоге: Пример'};
-  const ctx={awaitSettingResult:r=>Promise.resolve(r),state:{busy:false,pageNotice:{}},window:{},renderCatalog:()=>{},refresh:()=>Promise.resolve(),setAction:()=>{},withRpcError:(s,e)=>s+e.message,callAddCustomDns:()=>Promise.resolve(reply)};
-  vm.createContext(ctx);vm.runInContext(extract('function saveCustomDns(nameInput,urlInput,root){','function isUserDnsRecord(d){'),ctx);
+  let savedArgs=null;
+  const ctx={awaitSettingResult:r=>Promise.resolve(r),state:{busy:false,pageNotice:{}},window:{},renderCatalog:()=>{},refresh:()=>Promise.resolve(),setAction:()=>{},withRpcError:(s,e)=>s+e.message,callAddCustomDns:(...args)=>{savedArgs=args;return Promise.resolve(reply);}};
+  vm.createContext(ctx);vm.runInContext(extract('function saveCustomDns(nameInput,urlInput,root,protocol){','function isUserDnsRecord(d){'),ctx);
   const name={value:'Мой DNS'},url={value:'https://example.org/dns-query'};
   ctx.saveCustomDns(name,url,{});await delay();
   if(ctx.state.customDnsNotice.type!=='error'||!ctx.state.customDnsNotice.text.includes('Пример')||ctx.state.customDnsDraft.url!==url.value||ctx.state.customDnsDraft.name!==name.value)throw Error('duplicate message or input lost');
   ctx.callAddCustomDns=()=>Promise.reject(Error('timeout'));ctx.saveCustomDns(name,url,{});await delay();
   if(ctx.state.customDnsNotice.type!=='error'||!ctx.state.customDnsNotice.text.includes('timeout')||ctx.state.customDnsDraft.url!==url.value)throw Error('RPC failure or input lost');
-  ctx.callAddCustomDns=()=>Promise.resolve(reply);
+  ctx.callAddCustomDns=(...args)=>{savedArgs=args;return Promise.resolve(reply);};
   reply={ok:true,name:'Мой DNS'};ctx.saveCustomDns(name,url,{});await delay();
   if(ctx.state.customDnsNotice.type!=='ok'||ctx.state.customDnsDraft.url||ctx.state.customDnsDraft.name||ctx.state.category!=='custom')throw Error('custom DNS success feedback incorrect');
+  reply={ok:true,name:'Мой DNSCrypt'};const stamp={value:'sdns://valid-stamp'};ctx.saveCustomDns({value:'Мой DNSCrypt'},stamp,{},'dnscrypt');await delay();
+  if(savedArgs[2]!=='dnscrypt'||ctx.state.catalogProtocol!=='native'||ctx.state.customDnscryptNotice.type!=='ok'||ctx.state.customDnscryptDraft.url)throw Error('custom DNSCrypt flow did not select the native catalog or preserve the result');
 }
 async function testBootstrapForm(){
   let sent=null;

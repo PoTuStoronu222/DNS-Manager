@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.37
+# Version: 3.30.38
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.37"
+VERSION="3.30.38"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -926,7 +926,7 @@ printf 'Service did not become ready: %s\n' "$target" >&2
 exit 1
 EOF_DNSCRYPT_ASSET_8
     fetch_installer_source "$_dc_stage/backend-dnscrypt.sh" "$SOURCE_BASE/libexec/backend-dnscrypt.sh"
-    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "46b2b7158695484605a80a8f3ad20e3f039f7f639cc882ad046a588977159316" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
+    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "51012725fc57dbddd242a039159dbd58fdd242dafaa065384c8f7025739b0aa6" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
     cat > "$_dc_stage/dns-manager-device-detach.sh" <<'EOF_DNSCRYPT_ASSET_10'
 #!/bin/sh
 # Detach the Manager-owned per-device redirect before stopping its listeners.
@@ -2266,7 +2266,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.37"
+SELF_VERSION="3.30.38"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -2422,9 +2422,11 @@ add_custom_dns_json() {
     # of its shared underscore-prefixed temporary-variable namespace.
     DNSMGR_ADD_CUSTOM_NAME="$(jget name)"
     DNSMGR_ADD_CUSTOM_URL="$(catalog_url_normalize "$(jget url)")"
+    DNSMGR_ADD_CUSTOM_PROTOCOL="$(jget protocol 2>/dev/null || true)"
+    case "$DNSMGR_ADD_CUSTOM_PROTOCOL" in ''|doh) DNSMGR_ADD_CUSTOM_PROTOCOL=doh;; dnscrypt) ;; *) release_runtime_lock "$RUNTIME_DIR/custom-catalog.lock"; json_error "Выберите DoH или DNSCrypt"; return;; esac
     if [ -z "$DNSMGR_ADD_CUSTOM_NAME" ] || [ -z "$DNSMGR_ADD_CUSTOM_URL" ]; then
         release_runtime_lock "$RUNTIME_DIR/custom-catalog.lock"
-        json_error "Укажите название и HTTPS URL DoH"
+        json_error "Укажите название DNS и адрес или stamp"
         return
     fi
     _name_len="$(printf '%s' "$DNSMGR_ADD_CUSTOM_NAME" | wc -c | tr -d ' ')"
@@ -2436,39 +2438,53 @@ add_custom_dns_json() {
         json_error "Название должно быть до 80 байт, без служебных символов и вертикальной черты"
         return
     fi
-    if [ "$_url_len" -gt 512 ] || ! printf '%s' "$DNSMGR_ADD_CUSTOM_URL" | LC_ALL=C grep -Eq '^https://[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$'; then
+    if [ "$DNSMGR_ADD_CUSTOM_PROTOCOL" = dnscrypt ]; then
+        _stamp_helper="${DNS_MANAGER_DNSCRYPT_HELPERS:-/usr/lib/dns-manager-luci/dnscrypt}/dns-manager-doh-stamp.sh"
+        if [ "$_url_len" -gt 1031 ] || ! sh "$_stamp_helper" "$DNSMGR_ADD_CUSTOM_URL" >/dev/null 2>&1; then
+            release_runtime_lock "$RUNTIME_DIR/custom-catalog.lock"
+            json_error "Укажите корректный DNSCrypt stamp в формате sdns://"
+            return
+        fi
+    elif [ "$_url_len" -gt 512 ] || ! printf '%s' "$DNSMGR_ADD_CUSTOM_URL" | LC_ALL=C grep -Eq '^https://[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$'; then
         release_runtime_lock "$RUNTIME_DIR/custom-catalog.lock"
         json_error "Укажите корректный HTTPS URL DoH без пробелов и служебных символов"
         return
     fi
-    _authority="$(printf '%s' "$DNSMGR_ADD_CUSTOM_URL" | sed -e 's|^https://||' -e 's|[/#?].*$||')"
-    if ! printf '%s' "$_authority" | LC_ALL=C grep -Eq '^([A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)(:[0-9]{1,5})?$'; then
-        release_runtime_lock "$RUNTIME_DIR/custom-catalog.lock"
-        json_error "В HTTPS URL указан некорректный адрес сервера"
-        return
+    if [ "$DNSMGR_ADD_CUSTOM_PROTOCOL" = doh ]; then
+        _authority="$(printf '%s' "$DNSMGR_ADD_CUSTOM_URL" | sed -e 's|^https://||' -e 's|[/#?].*$||')"
+        if ! printf '%s' "$_authority" | LC_ALL=C grep -Eq '^([A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)(:[0-9]{1,5})?$'; then
+            release_runtime_lock "$RUNTIME_DIR/custom-catalog.lock"
+            json_error "В HTTPS URL указан некорректный адрес сервера"
+            return
+        fi
+        case "$_authority" in
+            *:*)
+                _port="$(printf '%s' "$_authority" | sed 's/^.*://')"
+                case "$_port" in ''|*[!0-9]*) _port=0;; esac
+                if [ "$_port" -lt 1 ] 2>/dev/null || [ "$_port" -gt 65535 ] 2>/dev/null; then
+                    release_runtime_lock "$RUNTIME_DIR/custom-catalog.lock"
+                    json_error "Порт в HTTPS URL должен быть от 1 до 65535"
+                    return
+                fi
+                ;;
+        esac
     fi
-    case "$_authority" in
-        *:*)
-            _port="$(printf '%s' "$_authority" | sed 's/^.*://')"
-            case "$_port" in ''|*[!0-9]*) _port=0;; esac
-            if [ "$_port" -lt 1 ] 2>/dev/null || [ "$_port" -gt 65535 ] 2>/dev/null; then
-                release_runtime_lock "$RUNTIME_DIR/custom-catalog.lock"
-                json_error "Порт в HTTPS URL должен быть от 1 до 65535"
-                return
-            fi
-            ;;
-    esac
     load_manager || {
         release_runtime_lock "$RUNTIME_DIR/custom-catalog.lock"
         json_error "DNS Manager недоступен"
         return
     }
     _duplicate="$(catalog_id_for_url "$DNSMGR_ADD_CUSTOM_URL" 2>/dev/null || true)"
+    if [ -z "$_duplicate" ] && [ "$DNSMGR_ADD_CUSTOM_PROTOCOL" = dnscrypt ]; then
+        _native_catalog="${DNS_MANAGER_DNSCRYPT_CONFIG_DIR:-/etc/dns-manager/config}/dnscrypt-native-catalog.conf"
+        [ -r "$_native_catalog" ] || _native_catalog="${DNS_MANAGER_DNSCRYPT_HELPERS:-/usr/lib/dns-manager-luci/dnscrypt}/dns-manager-dnscrypt-catalog.conf"
+        _duplicate="$(awk -F'|' -v stamp="$DNSMGR_ADD_CUSTOM_URL" '$1 !~ /^#/ && $5 == stamp {print $1; exit}' "$_native_catalog" 2>/dev/null || true)"
+    fi
     if [ -n "$_duplicate" ]; then
         _duplicate_name="$(catalog_field "$_duplicate" 4 2>/dev/null || true)"
         [ -n "$_duplicate_name" ] || _duplicate_name="$_duplicate"
         release_runtime_lock "$RUNTIME_DIR/custom-catalog.lock"
-        json_error "Этот DoH URL уже есть в каталоге: $_duplicate_name"
+        json_error "Этот DNS уже есть в каталоге: $_duplicate_name"
         return
     fi
     mkdir -p "$(dirname "$CUSTOM_CATALOG_FILE")" 2>/dev/null || {
@@ -2496,12 +2512,21 @@ add_custom_dns_json() {
         return
     fi
     cat "$CUSTOM_CATALOG_FILE" > "$_tmp" 2>/dev/null || : > "$_tmp"
-    printf '%s|custom|custom|%s|%s|manual|USER\n' "$_id" "$DNSMGR_ADD_CUSTOM_NAME" "$DNSMGR_ADD_CUSTOM_URL" >> "$_tmp" || {
+    if [ "$DNSMGR_ADD_CUSTOM_PROTOCOL" = dnscrypt ]; then
+        printf '%s|custom|dnscrypt|%s|%s|any|USER\n' "$_id" "$DNSMGR_ADD_CUSTOM_NAME" "$DNSMGR_ADD_CUSTOM_URL" >> "$_tmp" || {
+            rm -f "$_tmp" 2>/dev/null || true
+            release_runtime_lock "$RUNTIME_DIR/custom-catalog.lock"
+            json_error "Не удалось записать пользовательский DNSCrypt"
+            return
+        }
+    else
+        printf '%s|custom|custom|%s|%s|manual|USER\n' "$_id" "$DNSMGR_ADD_CUSTOM_NAME" "$DNSMGR_ADD_CUSTOM_URL" >> "$_tmp" || {
         rm -f "$_tmp" 2>/dev/null || true
         release_runtime_lock "$RUNTIME_DIR/custom-catalog.lock"
         json_error "Не удалось записать пользовательский DNS"
         return
-    }
+        }
+    fi
     chmod 600 "$_tmp" 2>/dev/null || true
     mv -f "$_tmp" "$CUSTOM_CATALOG_FILE" || {
         rm -f "$_tmp" 2>/dev/null || true
@@ -2513,6 +2538,7 @@ add_custom_dns_json() {
     printf '{"ok":true,"id":'; json_quote "$_id"
     printf ',"name":'; json_quote "$DNSMGR_ADD_CUSTOM_NAME"
     printf ',"url":'; json_quote "$DNSMGR_ADD_CUSTOM_URL"
+    printf ',"protocol":'; json_quote "$DNSMGR_ADD_CUSTOM_PROTOCOL"
     printf '}'
 }
 
@@ -2543,6 +2569,14 @@ delete_custom_dns_json() {
             return
         fi
     done
+    DNSMGR_DCD_STATE_FILE="${CFG_DIR:-/etc/dns-manager/config}/dnscrypt-profile.state"
+    if grep -Fqx "server=$DNSMGR_DCD_ID|$(catalog_field "$DNSMGR_DCD_ID" 5 2>/dev/null || true)" "$DNSMGR_DCD_STATE_FILE" 2>/dev/null ||
+       grep -Fqx "available=$DNSMGR_DCD_ID|$(catalog_field "$DNSMGR_DCD_ID" 5 2>/dev/null || true)" "$DNSMGR_DCD_STATE_FILE" 2>/dev/null; then
+        release_test_lock
+        release_runtime_lock "$RUNTIME_DIR/custom-catalog.lock"
+        json_error "DNSCrypt-сервер добавлен в активный набор. Сначала уберите его из набора DNSCrypt"
+        return
+    fi
     DNSMGR_DCD_TMP="$(mktemp "$CUSTOM_CATALOG_FILE.delete.XXXXXX" 2>/dev/null || true)"
     if [ -z "$DNSMGR_DCD_TMP" ]; then
         release_test_lock
@@ -6335,7 +6369,7 @@ case "${1:-}" in
     mutation_worker) mutation_worker "$2" "$3" "$4";;
     test_worker) test_worker "$2" "$3";;
     list)
-        printf '{"status":{},"runtime":{},"connectivity":{},"doh_status":{},"network_status":{},"lan_devices":{},"set_device_dns":{"mac":"String","slots":"String"},"set_cache":{"total":0,"ttl":0},"time_status":{},"page_meta":{},"catalog":{"category":"String","offset":0,"limit":0,"only_ok":0},"update_check":{"force":0},"update":{},"update_manager":{},"update_hdp":{},"update_catalog":{},"update_all":{},"update_background":{},"test_combined":{},"switch_engine":{"target_engine":"String"},"dnscrypt_test":{},"dnscrypt_latencies":{"ids":"String"},"dnscrypt_cancel":{},"test_page":{"ids":"String"},"test_page_cancel":{},"dnscrypt_log":{},"system_dns_test":{},"set_profile":{"profile":"String"},"set_regional":{"enabled":0},"reset_dns":{"mode":"String"},"uninstall":{},"uninstall_status":{},"set_slot":{"slot":"String","id":"String","expected":"String"},"set_slot_domains":{"slot":"String","domains":"String"},"add_custom_dns":{"name":"String","url":"String"},"delete_custom_dns":{"id":"String"},"set_setting":{"name":"String","enabled":0},"set_bootstrap":{"mode":"String","addresses":"String","preset_ids":"String","extra_addresses":"String"},"set_watchdog_setting":{"name":"String","value":0},"set_watchdog_settings":{"interval":0,"threshold":0,"repair_cooldown":0,"max_restarts":0,"guard_interval":0},"set_ntp":{"preset":"String"},"set_test_age":{"category":"String","hours":0},"test_all":{},"test_current":{},"test_one":{"id":"String"},"test_system":{},"job":{"id":"String"},"job_status":{"id":"String"},"multi":{"calls":"String"},"log":{"lines":0,"search":"String","grouped":"String"}}\n'
+        printf '{"status":{},"runtime":{},"connectivity":{},"doh_status":{},"network_status":{},"lan_devices":{},"set_device_dns":{"mac":"String","slots":"String"},"set_cache":{"total":0,"ttl":0},"time_status":{},"page_meta":{},"catalog":{"category":"String","offset":0,"limit":0,"only_ok":0},"update_check":{"force":0},"update":{},"update_manager":{},"update_hdp":{},"update_catalog":{},"update_all":{},"update_background":{},"test_combined":{},"switch_engine":{"target_engine":"String"},"dnscrypt_test":{},"dnscrypt_latencies":{"ids":"String"},"dnscrypt_cancel":{},"test_page":{"ids":"String"},"test_page_cancel":{},"dnscrypt_log":{},"system_dns_test":{},"set_profile":{"profile":"String"},"set_regional":{"enabled":0},"reset_dns":{"mode":"String"},"uninstall":{},"uninstall_status":{},"set_slot":{"slot":"String","id":"String","expected":"String"},"set_slot_domains":{"slot":"String","domains":"String"},"add_custom_dns":{"name":"String","url":"String","protocol":"String"},"delete_custom_dns":{"id":"String"},"set_setting":{"name":"String","enabled":0},"set_bootstrap":{"mode":"String","addresses":"String","preset_ids":"String","extra_addresses":"String"},"set_watchdog_setting":{"name":"String","value":0},"set_watchdog_settings":{"interval":0,"threshold":0,"repair_cooldown":0,"max_restarts":0,"guard_interval":0},"set_ntp":{"preset":"String"},"set_test_age":{"category":"String","hours":0},"test_all":{},"test_current":{},"test_one":{"id":"String"},"test_system":{},"job":{"id":"String"},"job_status":{"id":"String"},"multi":{"calls":"String"},"log":{"lines":0,"search":"String","grouped":"String"}}\n'
         ;;
     call)
         case "${2:-}" in
@@ -6414,7 +6448,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.37
+// DNS Manager LuCI common module version: 3.30.38
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -6459,7 +6493,7 @@ var callUninstall = dmRpc({ object:'dns_manager', method:'uninstall', expect:{} 
 var callUninstallStatus = rpc.declare({ object:'dns_manager', method:'uninstall_status', expect:{} });
 var callSlot = dmRpc({ object:'dns_manager', method:'set_slot', params:['slot','id','expected'], expect:{} });
 var callSlotDomains = dmRpc({ object:'dns_manager', method:'set_slot_domains', params:['slot','domains'], expect:{} });
-var callAddCustomDns = dmRpc({ object:'dns_manager', method:'add_custom_dns', params:['name','url'], expect:{} });
+var callAddCustomDns = dmRpc({ object:'dns_manager', method:'add_custom_dns', params:['name','url','protocol'], expect:{} });
 var callDeleteCustomDns = dmRpc({ object:'dns_manager', method:'delete_custom_dns', params:['id'], expect:{} });
 var callSetting = dmRpc({ object:'dns_manager', method:'set_setting', params:['name','enabled'], expect:{} });
 var callBootstrap = dmRpc({ object:'dns_manager', method:'set_bootstrap', params:['mode','addresses','preset_ids','extra_addresses'], expect:{} });
@@ -8621,39 +8655,41 @@ function renderTime(root,st){
   e.appendChild(card('Серверы точного времени',body));
 }
 
-function saveCustomDns(nameInput,urlInput,root){
+function saveCustomDns(nameInput,urlInput,root,protocol){
   if(state.busy||!nameInput||!urlInput)return;
   var name=String(nameInput.value||'').trim();
-  var url=String(urlInput.value||'').trim();
-  state.customDnsDraft={name:name,url:url};
+  var url=String(urlInput.value||'').trim(),crypt=protocol==='dnscrypt';
+  if(crypt)state.customDnscryptDraft={name:name,url:url};else state.customDnsDraft={name:name,url:url};
+  var noticeKey=crypt?'customDnscryptNotice':'customDnsNotice';
   if(!name||!url){
-    state.customDnsNotice={type:'error',text:'Заполните название DNS и HTTPS URL DoH.'};
+    state[noticeKey]={type:'error',text:crypt?'Укажите название и DNSCrypt stamp в формате sdns://.':'Заполните название DNS и HTTPS URL DoH.'};
     renderCatalog(root);
     return;
   }
   state.busy=true;
-  state.customDnsNotice={type:'info',text:'Сохраняю пользовательский DoH…'};
+  state[noticeKey]={type:'info',text:crypt?'Сохраняю пользовательский DNSCrypt…':'Сохраняю пользовательский DoH…'};
   renderCatalog(root);
-  callAddCustomDns(name,url).then(awaitSettingResult).then(function(r){
+  callAddCustomDns(name,url,crypt?'dnscrypt':'doh').then(awaitSettingResult).then(function(r){
     state.busy=false;
     if(r&&r.ok){
       state.category='custom';
+      if(crypt)state.catalogProtocol='native';
       state.offset=0;
       window.dmCatalog=null;
       state.catalogLoaded=false;
-      state.customDnsDraft={name:'',url:''};
-      state.customDnsNotice={type:'ok',text:'DNS «'+(r.name||name)+'» добавлен. Откройте «Мои DNS», проверьте его и назначьте в слот.'};
-      setAction(true,'Пользовательский DoH добавлен.');
+      if(crypt){state.customDnscryptDraft={name:'',url:''};state.customDnscryptNotice={type:'ok',text:'DNSCrypt-сервер добавлен. Проверьте его, затем нажмите «Добавить в набор». Он сохранится отдельно от официального каталога.'};}
+      else {state.customDnsDraft={name:'',url:''};state.customDnsNotice={type:'ok',text:'DNS «'+(r.name||name)+'» добавлен. Откройте «Мои DNS», проверьте его и назначьте в слот.'};}
+      setAction(true,crypt?'Пользовательский DNSCrypt добавлен.':'Пользовательский DoH добавлен.');
       refresh(root,true);
     }else{
-      var msg=(r&&r.error)||'Не удалось сохранить пользовательский DoH.';
-      state.customDnsNotice={type:'error',text:msg};
+      var msg=(r&&r.error)||(crypt?'Не удалось сохранить пользовательский DNSCrypt.':'Не удалось сохранить пользовательский DoH.');
+      state[noticeKey]={type:'error',text:msg};
       renderCatalog(root);
     }
   }).catch(function(err){
     state.busy=false;
-    var msg=withRpcError('Не удалось сохранить пользовательский DoH.',err);
-    state.customDnsNotice={type:'error',text:msg};
+    var msg=withRpcError(crypt?'Не удалось сохранить пользовательский DNSCrypt.':'Не удалось сохранить пользовательский DoH.',err);
+    state[noticeKey]={type:'error',text:msg};
     renderCatalog(root);
   });
 }
@@ -8672,7 +8708,7 @@ function isUserDnsRecord(d){
 }
 function deleteCustomDns(d,root){
   if(state.busy||state.jobRunning||!isUserDnsRecord(d))return;
-  confirmAction('Удалить пользовательский DNS?',[['Название',d.name||d.id],['URL DoH',d.url||'—'],['Важно','Удалится только эта пользовательская запись. Встроенные DNS не затрагиваются.']],function(){
+  confirmAction('Удалить пользовательский DNS?',[['Название',d.name||d.id],[/^sdns:\/\//.test(String(d.url||''))?'DNSCrypt stamp':'URL DoH',d.url||'—'],['Важно','Удалится только эта пользовательская запись. Встроенные DNS не затрагиваются.']],function(){
     state.busy=true;
     state.pageNotice.catalog='Удаляю пользовательский DNS…';
     renderCatalog(root);
@@ -8769,11 +8805,30 @@ function resumeDnscryptCatalogLatency(root){
     }).catch(function(err){state.busy=false;state.dnscryptCatalogChecking=false;state.pageNotice.catalog=(err&&err.message)||'Не удалось получить результат проверки.';renderCatalog(root);});
   }).catch(function(){});
 }
+function customDnscryptForm(root){
+  var draft=state.customDnscryptDraft||{};
+  var name=E('input',{'class':'dm-input','type':'text','maxlength':'80','placeholder':'Например, Мой DNSCrypt'});
+  var stamp=E('input',{'class':'dm-input','type':'text','maxlength':'1031','placeholder':'sdns://…','autocomplete':'off','spellcheck':'false'});
+  name.value=draft.name||'';stamp.value=draft.url||'';
+  function remember(){state.customDnscryptDraft={name:name.value,url:stamp.value};}
+  name.addEventListener('input',remember);stamp.addEventListener('input',remember);
+  return card('Добавить свой DNSCrypt',[foldSection('custom-dnscrypt','Форма добавления',E('div',{'class':'dm-custom-dns-content'},[
+    E('div',{'class':'dm-mini'},'Вставь DNSCrypt stamp sdns:// из настроек своего провайдера. Запись хранится отдельно от официального каталога и сохраняется при его обновлении.'),
+    E('div',{'class':'dm-custom-dns-form'},[
+      E('div',{},[E('div',{'class':'dm-setting-title'},'Название'),name]),
+      E('div',{},[E('div',{'class':'dm-setting-title'},'DNSCrypt stamp'),stamp]),
+      btn(state.busy?'Сохраняю…':'Добавить DNSCrypt','cbi-button-action',function(){saveCustomDns(name,stamp,root,'dnscrypt');},{disabled:!!state.busy||!!state.jobRunning})
+    ]),
+    state.customDnscryptNotice?E('div',{'class':'dm-inline-msg '+state.customDnscryptNotice.type},state.customDnscryptNotice.text):null,
+    E('div',{'class':'dm-mini'},'После добавления выбери DNSCrypt → «Мои DNS», проверь сервер и добавь его в общий набор.')
+  ].filter(Boolean)))]);
+}
 function renderCatalog(root){
   var e=root.querySelector('#dm-catalog');if(!e)return;e.innerHTML='';
   if((window.dmState||{}).dnscrypt_engine==='dnscrypt-proxy2'){
     var data=window.dmCatalog||{}, controls=E('div',{'class':'dm-seg'});
     if(catalogFilterCheckActive())e.classList.add('dm-catalog-checking');else e.classList.remove('dm-catalog-checking');
+    e.appendChild(customDnscryptForm(root));
     e.appendChild(E('div',{'class':'dm-actions'},[state.dnscryptCatalogChecking?btn(state.catalogStopping?'Останавливаю…':'Остановить','cbi-button-neutral',function(){stopCatalogCheck(root,true);},{disabled:!!state.catalogStopping||!!state.catalogCollecting}):btn('Проверить DNS по фильтрам','cbi-button-action',function(){refreshDnscryptCatalogLatency(root);},{disabled:!!state.busy||!!state.jobRunning||!Number((window.dmCatalog||{}).server_total||0)})]));
     if((state.dnscryptCatalogChecking&&!state.dnscryptCatalogId)||state.dnscryptCatalogResult){
       var progress=state.dnscryptCatalogProgress||{}, done=progress.done||0, total=progress.total||0;
@@ -8833,11 +8888,13 @@ function renderCatalog(root){
         E('div',{'class':'dm-setting-title'},'URL DoH'),
         customUrl
       ]),
-      btn(state.busy?'Сохраняю…':'Добавить DNS','cbi-button-action',function(){saveCustomDns(customName,customUrl,root);},{disabled:!!state.busy||!!state.jobRunning})
+      btn(state.busy?'Сохраняю…':'Добавить DNS','cbi-button-action',function(){saveCustomDns(customName,customUrl,root,'doh');},{disabled:!!state.busy||!!state.jobRunning})
     ]),
     state.customDnsNotice?E('div',{'class':'dm-inline-msg '+state.customDnsNotice.type},state.customDnsNotice.text):null,
     E('div',{'class':'dm-mini'},'После добавления выбери «Мои DNS», нажми «Проверить», затем назначь сервер в слот DNS 1–6.')
   ].filter(Boolean)))]));
+
+  e.appendChild(customDnscryptForm(root));
 
   if(state.fullTest&&state.fullTest.origin==='catalog'&&state.catalogProgress){
     var p=state.catalogProgress;
@@ -10382,7 +10439,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.37
+// DNS Manager LuCI version: 3.30.38
 return view.extend({
   load: DM.load,
   render: DM.render,
