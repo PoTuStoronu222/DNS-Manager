@@ -15,7 +15,7 @@ sort() {
 }
 TMP_DIR="$tmp"
 SLOT_1=one PORT_1=5053 SLOT_1_DOMAINS=example.com
-SLOT_2= PORT_2= SLOT_3= PORT_3= SLOT_4= PORT_4= SLOT_5= PORT_5= SLOT_6= PORT_6=
+SLOT_2=general PORT_2=5054 SLOT_3= PORT_3= SLOT_4= PORT_4= SLOT_5= PORT_5= SLOT_6= PORT_6=
 SLOT_RU= PORT_RU= TLD_RU_ENABLED=0 BALANCER_ENABLED=1
 state="$tmp/server"
 uci() {
@@ -34,6 +34,7 @@ uci() {
 get_dnsmasq_section() { echo main; }
 exact_list_has() { [ "$1" = dhcp.main.server ] && grep -Fxq "$2" "$state"; }
 record_own() { :; }
+err_msg() { :; }
 for REGIONAL_MODE in doh yandex isp legacy; do
     SLOT_RU= PORT_RU= TLD_RU_ENABLED=0
     REGIONAL_ISP_IPS='94.230.128.3 10.255.0.2'
@@ -42,7 +43,8 @@ for REGIONAL_MODE in doh yandex isp legacy; do
     expected="$(watchdog_expected_servers)"
     sort -u "$state" > "$tmp/actual"
     cmp -s "$tmp/actual" "$expected" || { echo "FAIL: inconsistent expected routes for $REGIONAL_MODE" >&2; exit 1; }
-    grep -Fxq '127.0.0.1#5053' "$state"
+    grep -Fxq '127.0.0.1#5054' "$state"
+    if grep -Fxq '127.0.0.1#5053' "$state"; then exit 1; fi
     grep -Fxq '/example.com/127.0.0.1#5053' "$state"
     for _extra in by kz avito.st wbcontent.net wbstatic.net ozonusercontent.com ae-pic-a1.aliexpress-media.com yastatic.net; do
         case "$REGIONAL_MODE" in
@@ -59,6 +61,12 @@ for REGIONAL_MODE in doh yandex isp legacy; do
         legacy) grep -Fxq '/ru/127.0.0.1#5059' "$state"; if grep -Fxq '127.0.0.1#5059' "$state"; then exit 1; fi ;;
     esac
 done
+# The existing configuration must survive if no general DNS remains.
+cp "$state" "$tmp/before-no-general"
+SLOT_2_DOMAINS=other.example
+if reconcile_dnsmasq; then echo 'FAIL: accepted domain-only DNS without a general server' >&2; exit 1; fi
+cmp -s "$state" "$tmp/before-no-general"
+SLOT_2_DOMAINS=
 # Explicit slot routes win for identical domains; more specific routes coexist.
 SLOT_1_DOMAINS='avito.st images.wbstatic.net ae-pic-a1.aliexpress-media.com YASTATIC.NET' REGIONAL_MODE=yandex
 reconcile_dnsmasq

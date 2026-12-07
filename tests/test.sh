@@ -173,9 +173,9 @@ cat > "$tmp/watchdog_expected_domains_runner.sh" <<'EOF_WATCHDOG_DOMAIN_EXPECTED
 set -eu
 TMP_DIR="$1"
 mkdir -p "$TMP_DIR"
-SLOT_1=resolver1; PORT_1=5053; SLOT_1_DOMAINS='youtube.com googlevideo.com'
+SLOT_1=resolver1; PORT_1=5053; SLOT_1_DOMAINS=''
 SLOT_2=resolver2; PORT_2=5054; SLOT_2_DOMAINS='netflix.com'
-SLOT_3=; PORT_3=; SLOT_3_DOMAINS=
+SLOT_3=resolver3; PORT_3=5055; SLOT_3_DOMAINS='youtube.com googlevideo.com'
 SLOT_4=; PORT_4=; SLOT_4_DOMAINS=
 SLOT_5=; PORT_5=; SLOT_5_DOMAINS=
 SLOT_6=; PORT_6=; SLOT_6_DOMAINS=
@@ -184,11 +184,12 @@ TLD_RU_ENABLED=1; SLOT_RU=regional; PORT_RU=5059
 . "$3"
 expected="$(watchdog_expected_servers)"
 grep -Fqx '127.0.0.1#5053' "$expected" || exit 61
-grep -Fqx '/youtube.com/127.0.0.1#5053' "$expected" || exit 62
-grep -Fqx '/googlevideo.com/127.0.0.1#5053' "$expected" || exit 63
+grep -Fqx '/youtube.com/127.0.0.1#5055' "$expected" || exit 62
+grep -Fqx '/googlevideo.com/127.0.0.1#5055' "$expected" || exit 63
 grep -Fqx '/netflix.com/127.0.0.1#5054' "$expected" || exit 64
 grep -Fqx '/ru/127.0.0.1#5059' "$expected" || exit 65
 if grep -Fqx '/youtube.com/127.0.0.1#5054' "$expected"; then exit 66; fi
+if grep -Fqx '127.0.0.1#5054' "$expected" || grep -Fqx '127.0.0.1#5055' "$expected"; then exit 67; fi
 EOF_WATCHDOG_DOMAIN_EXPECTED
 chmod +x "$tmp/watchdog_expected_domains_runner.sh"
 "$tmp/watchdog_expected_domains_runner.sh" "$tmp/watchdog-domain-state" "$tmp/slot_domains_get.sh" "$tmp/watchdog_expected_servers.sh" || fail "Watchdog expected-domain rules"

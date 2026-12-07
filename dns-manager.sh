@@ -2315,7 +2315,7 @@ slot_domains_set() {
     esac
 }
 slot_domains_apply() {
-    local _sd_slot _sd_raw _sd_new _sd_old _sd_id _sd_port _sd_other _sd_other_domains _sd_domain
+    local _sd_slot _sd_raw _sd_new _sd_old _sd_id _sd_port _sd_other _sd_other_domains _sd_domain _sd_has_general _sd_other_id _sd_other_port
     _sd_slot="$1"
     _sd_raw="${2:-}"
     SLOT_DOMAINS_ERROR=""
@@ -2359,6 +2359,18 @@ slot_domains_apply() {
                 esac
             done
         done
+        _sd_has_general=0
+        for _sd_other in 1 2 3 4 5 6; do
+            [ "$_sd_other" = "$_sd_slot" ] && continue
+            eval '_sd_other_id=${SLOT_'"$_sd_other"':-} _sd_other_port=${PORT_'"$_sd_other"':-}'
+            [ -n "$_sd_other_id" ] && [ -n "$_sd_other_port" ] || continue
+            [ -n "$(slot_domains_get "$_sd_other")" ] || _sd_has_general=1
+        done
+        if [ "$_sd_has_general" = 0 ]; then
+            SLOT_DOMAINS_ERROR="Оставьте хотя бы один DNS без списка доменов для остальных запросов."
+            release_mutation_lock
+            return 1
+        fi
     fi
     [ "$_sd_old" = "$_sd_new" ] && { release_mutation_lock; return 0; }
     slot_domains_set "$_sd_slot" "$_sd_new" || {
@@ -3335,6 +3347,17 @@ dnsmasq_manager_server_owned() {
 reconcile_dnsmasq() {
     sec="$(get_dnsmasq_section)"
     uci -q get "dhcp.$sec" >/dev/null 2>&1 || return 1
+    _rd_any=0; _rd_general=0
+    for _rd_slot in 1 2 3 4 5 6; do
+        eval '_rd_id=${SLOT_'"$_rd_slot"':-} _rd_port=${PORT_'"$_rd_slot"':-}'
+        [ -n "$_rd_id" ] && [ -n "$_rd_port" ] || continue
+        _rd_any=1
+        [ -n "$(slot_domains_get "$_rd_slot")" ] || _rd_general=1
+    done
+    if [ "$_rd_any" = 1 ] && [ "$_rd_general" = 0 ]; then
+        err_msg "Оставьте хотя бы один DNS без списка доменов для остальных запросов."
+        return 1
+    fi
     # On a clean OpenWrt baseline DNS Manager is authoritative for upstream DNS.
     # Rebuild the server list from scratch so stale entries from an earlier apply
     # cannot survive. Full rollback is handled by the baseline snapshot.
@@ -3343,12 +3366,14 @@ reconcile_dnsmasq() {
     for s in 1 2 3 4 5 6; do
         eval "id=\${SLOT_$s}"; eval "p=\${PORT_$s}"
         [ -n "$id" ] && [ -n "$p" ] || continue
-        val="127.0.0.1#$p"
-        exact_list_has "dhcp.$sec.server" "$val" || {
-            uci add_list "dhcp.$sec.server=$val" || return 1
-        }
-        record_own "dnsmasq" "server" "$val" "section=$sec"
         _slot_domains="$(slot_domains_get "$s")" || return 1
+        if [ -z "$_slot_domains" ]; then
+            val="127.0.0.1#$p"
+            exact_list_has "dhcp.$sec.server" "$val" || {
+                uci add_list "dhcp.$sec.server=$val" || return 1
+            }
+            record_own "dnsmasq" "server" "$val" "section=$sec"
+        fi
         if [ -n "$_slot_domains" ]; then
             _slot_domains="$(normalize_slot_domains "$_slot_domains")" || return 1
             _regional_custom_domains="$_regional_custom_domains $_slot_domains"
@@ -6787,8 +6812,8 @@ watchdog_expected_servers() {
         case "$_ws" in 1) _wid="${SLOT_1:-}"; _wp="${PORT_1:-}";; 2) _wid="${SLOT_2:-}"; _wp="${PORT_2:-}";; 3) _wid="${SLOT_3:-}"; _wp="${PORT_3:-}";; 4) _wid="${SLOT_4:-}"; _wp="${PORT_4:-}";; 5) _wid="${SLOT_5:-}"; _wp="${PORT_5:-}";; 6) _wid="${SLOT_6:-}"; _wp="${PORT_6:-}";; esac
         [ -n "$_wid" ] || continue
         [ -n "$_wp" ] || continue
-        printf '127.0.0.1#%s\n' "$_wp" >> "$_out"
         _ws_domains="$(slot_domains_get "$_ws")" || return 1
+        [ -n "$_ws_domains" ] || printf '127.0.0.1#%s\n' "$_wp" >> "$_out"
         if [ -n "$_ws_domains" ]; then
             _ws_domains="$(normalize_slot_domains "$_ws_domains")" || return 1
             _regional_custom_domains="$_regional_custom_domains $_ws_domains"

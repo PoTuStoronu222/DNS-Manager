@@ -8173,7 +8173,7 @@ function renderSlots(root,st){
       domainInput.addEventListener('input',function(){state.slotDomainDrafts=state.slotDomainDrafts||{};state.slotDomainDrafts[String(d.slot)]=domainInput.value;});
       children.push(foldSection('slot-'+d.slot,'Домены только через '+slotLabel(d.slot),E('div',{'class':'dm-slot-domain-panel'},[
         E('div',{'class':'dm-slot-domains-help'},assigned
-          ? 'Один домен на строку. Поддомены тоже пойдут через этот DNS; остальные запросы останутся в общей схеме. Для доменов на кириллице используйте Punycode.'
+          ? 'Один домен на строку. Этот DNS будет использоваться только для указанных доменов и их поддоменов. Для остальных запросов нужен другой DNS без списка доменов. Для кириллицы используйте Punycode.'
           : 'Чтобы привязать сайты к этому DNS, сначала нажмите «Выбрать» и назначьте резолвер в слот.'),
         E('div',{'class':'dm-slot-domain-controls'},[
           domainInput,
@@ -8185,7 +8185,7 @@ function renderSlots(root,st){
   });
   if(!rows.length)rows.push(E('div',{'class':'dm-hint'},'DNS пока не настроены.'));
   var sch=[
-    E('div',{'class':'dm-mini'},'DNS 1–6 — общие слоты; указанные ниже домены и их поддомены пойдут через соответствующий слот. RU — отдельный региональный слот: в него выбирается DNS из категории «Региональные DNS».'),
+    E('div',{'class':'dm-mini'},'DNS 1–6 без списка доменов используются для обычных запросов. Если указать домены, DNS этого слота будет использоваться только для них и их поддоменов. RU — отдельный региональный слот: в него выбирается DNS из категории «Региональные DNS».'),
     E('div',{'class':'dm-slot-table'},rows)
   ];
   if(state.pageNotice.slots)sch.push(E('div',{'class':'dm-inline-msg info'},state.pageNotice.slots));
