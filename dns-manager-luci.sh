@@ -6715,6 +6715,7 @@ function injectStyle(root){
   '.dm-wrap .dm-card>h3{display:flex;align-items:center;gap:8px;margin:0 0 14px;padding:0 0 11px;border-bottom:1px solid rgba(110,118,129,.16);font-size:14px;line-height:1.4;font-weight:750;letter-spacing:-.012em}'+
   '.dm-wrap .dm-card>h3:before{content:"";display:inline-block;flex:0 0 3px;width:3px;height:15px;border-radius:99px;background:var(--primary-color,#238636)}'+
   '.dm-wrap .dm-grid2,.dm-wrap .dm-grid3,.dm-wrap .dm-grid4{gap:12px}'+
+  '.dm-wrap #dm-overview .dm-overview-heading{margin:2px 0 2px;font-size:20px;line-height:1.25;font-weight:700;letter-spacing:-.035em}.dm-wrap #dm-overview .dm-overview-subtitle{margin:0 0 13px;opacity:.7;font-size:12.5px}.dm-wrap #dm-overview .dm-overview-main,.dm-wrap #dm-overview .dm-overview-system{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}.dm-wrap #dm-overview .dm-overview-section{margin:22px 0 10px;font-size:14px;font-weight:700;letter-spacing:-.01em}.dm-wrap #dm-overview .dm-card{border-radius:12px;box-shadow:0 3px 16px rgba(15,23,42,.04)}.dm-wrap #dm-overview .dm-card:hover{box-shadow:0 3px 16px rgba(15,23,42,.04)}.dm-wrap #dm-overview .dm-card>h3{letter-spacing:-.015em}.dm-wrap #dm-overview .dm-component-dns{border-radius:8px}.dm-wrap #dm-overview .dm-version-line{padding:3px 0}@media(max-width:850px){.dm-wrap #dm-overview .dm-overview-main,.dm-wrap #dm-overview .dm-overview-system{grid-template-columns:minmax(0,1fr)}}'+
   '.dm-wrap .dm-row{gap:12px;margin:0;padding:9px 0;border-bottom:1px solid rgba(110,118,129,.12);line-height:1.45}'+
   '.dm-wrap .dm-label{font-size:12px;font-weight:650;opacity:.67}'+
   '.dm-wrap .dm-row-value{font-weight:550;min-width:0}'+
@@ -7223,10 +7224,12 @@ function renderOverview(root,st){
   ].filter(Boolean));
 
   var sysCard=buildSystemCard(st);
-  e.appendChild(E('div',{'class':'dm-grid2'},[sysCard,verCard]));
-  if(noEngine)e.appendChild(card('Начало работы',[E('p',{'class':'dm-hint'},'Выберите DNS-движок, чтобы настроить защищённый DNS.'),btn('Выбрать DNS-движок','cbi-button-action',function(){window.location.href=L.url('admin/services/dns-manager/doh');})]));
-  else e.appendChild(dnsSlotsCard);
-  e.appendChild(components);
+  e.appendChild(E('h2',{'class':'dm-overview-heading'},'Обзор'));
+  e.appendChild(E('p',{'class':'dm-overview-subtitle'},'Состояние DNS, настройки и информация о системе.'));
+  var dnsOverview=noEngine?card('Начало работы',[E('p',{'class':'dm-hint'},'Выберите DNS-движок, чтобы настроить защищённый DNS.'),btn('Выбрать DNS-движок','cbi-button-action',function(){window.location.href=L.url('admin/services/dns-manager/doh');})]):dnsSlotsCard;
+  e.appendChild(E('div',{'class':'dm-overview-main'},[dnsOverview,components]));
+  e.appendChild(E('h2',{'class':'dm-overview-section'},'Система и обновления'));
+  e.appendChild(E('div',{'class':'dm-overview-system'},[sysCard,verCard]));
 
 
   var fullState='';
