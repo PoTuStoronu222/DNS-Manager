@@ -146,7 +146,7 @@ async function testInitialStatusDuringJob(){
     const last=drawn.pop();if(!last||last[0].dnscrypt_engine!==engine||last[1]!==tab)throw Error('initial status blocked on '+engine+'/'+tab);
   }
   ctx.scheduleBackgroundStatus(root,false);timer();await delay();if(drawn.length)throw Error('background refresh interrupted an active action');
-  ctx.window.dmSoftSwitch=true;route='dashboard';ctx.scheduleBackgroundStatus(root,true);if(delayMs!==600)throw Error('rapid navigation not deferred');const before=requests;route='time';timer();await delay();if(requests!==before)throw Error('left page still fetched status');
+  ctx.window.dmSoftSwitch=true;route='dashboard';ctx.scheduleBackgroundStatus(root,true);if(delayMs!==0)throw Error('page status not requested immediately');const before=requests;route='time';timer();await delay();if(requests!==before)throw Error('left page still fetched status');
 }
 async function testAdditionalRouteCache(){
   const store={};let failDevices=false,failCatalog=false,failLog=false;
