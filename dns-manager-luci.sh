@@ -230,8 +230,9 @@ publish_versioned_assets() {
         for _asset_page in dashboard doh slots devices network time catalog log; do
             _template_tmp="$_template_dir/${_asset_page}.ut.new.$$"
             cat > "$_template_tmp" <<'EOF_DM_HEADER'
-{% include('header', { css: 'body>header,body>footer,#tabmenu{display:none!important}body{background:#f6f7f8;color:#202831}html[data-darkmode="true"] body{background:#101318;color:#edf0f5}#maincontent{width:auto;max-width:none;margin:0;padding:0}#maincontent>.alert-message{margin:12px 24px 12px 254px}@media(max-width:740px){#maincontent>.alert-message{margin:10px 16px}}' }) %}
-<div id="view"><div class="spinning">{{ _('Loading view…') }}</div>
+{% include('header', { css: 'body>header,body>footer,#tabmenu{display:none!important}body{background:#f6f7f8;color:#202831}html[data-darkmode="true"] body{background:#101318;color:#edf0f5}#maincontent{width:auto;max-width:none;margin:0;padding:0}#maincontent>.alert-message{box-sizing:border-box;max-width:1160px;margin:12px 36px 0 266px;padding:12px 14px;border:1px solid #e8cc8b;border-radius:10px;background:#fff8e6;color:#60460c}#maincontent>.alert-message h4{margin:0 0 4px;font-size:13px}#maincontent>.alert-message p{margin:0;font-size:12px}#maincontent>.alert-message .right{float:none;margin-top:8px}html[data-darkmode="true"] #maincontent>.alert-message{background:#302817;color:#f2dda7;border-color:#695524}@media(max-width:740px){#maincontent>.alert-message{margin:10px 16px 0}}' }) %}
+<style>#view>.dm-view-loading{box-sizing:border-box;max-width:1160px;margin:24px 36px 0 266px;padding:20px;border:1px solid #e0e4e8;border-radius:12px;background:#fff;color:#5d6874}html[data-darkmode="true"] #view>.dm-view-loading{background:#191e25;border-color:#303640;color:#aab3bf}@media(max-width:740px){ #view>.dm-view-loading{margin:16px} }</style>
+<div id="view"><div class="dm-view-loading" role="status"><span class="spinning">Загружаю страницу…</span></div>
 <script>L.require('ui').then(function(ui) {
 EOF_DM_HEADER
             printf "ui.instantiateView('dns-manager/%s/%s');\n" "$_asset_id" "$_asset_page" >> "$_template_tmp" || return 1
@@ -6884,6 +6885,7 @@ function injectStyle(root){
   '.dm-dashboard .dm-design-brand{display:flex;align-items:center;gap:10px;padding:0 9px 28px}.dm-dashboard .dm-design-brand-mark{display:grid;place-items:center;flex:none;width:32px;height:32px;border:1px solid #75c99b;border-radius:10px;color:#168451;font-size:18px}html[data-darkmode="true"] .dm-dashboard .dm-design-brand-mark{color:#65d494}.dm-dashboard .dm-design-nav{display:flex;flex-direction:column}.dm-dashboard .dm-design-caption{margin-top:auto;padding-top:16px}.dm-dashboard .dm-design-links{margin-bottom:20px}@media(max-width:740px){.dm-dashboard .dm-design-nav{display:none}}'+
   '.dm-dashboard section .dm-toggle-card{background:transparent;border-color:var(--design-line);border-radius:10px}.dm-dashboard section .dm-toggle-card.is-on{background:rgba(35,134,54,.07);border-color:rgba(35,134,54,.55)}.dm-dashboard section .dm-toggle-card:hover:not(:disabled){border-color:rgba(110,118,129,.55)}.dm-dashboard section .dm-input,.dm-dashboard section input:not([type=checkbox]):not([type=radio]),.dm-dashboard section select,.dm-dashboard section textarea{border-color:var(--design-line);border-radius:8px}.dm-dashboard section .cbi-button:focus-visible,.dm-dashboard section input:focus-visible,.dm-dashboard section select:focus-visible,.dm-dashboard section textarea:focus-visible{outline:2px solid #2ca564;outline-offset:2px}.dm-dashboard section .dm-hint{border-radius:8px}.dm-dashboard section .dm-seg .cbi-button{border-radius:8px!important}.dm-dashboard section .dm-setting-desc{line-height:1.5}@media(prefers-reduced-motion:reduce){.dm-dashboard section .dm-toggle-card,.dm-dashboard section .cbi-button{transition:none}}'+
   '@keyframes dm-page-enter{from{opacity:.72;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}.dm-dashboard.dm-enter>section:not(#dm-header){animation:dm-page-enter .22s ease-out}.dm-dashboard .dm-design-link,.dm-dashboard .dm-mobile-link{transition:background-color .15s ease,color .15s ease}.dm-dashboard .cbi-button:active:not(:disabled),.dm-dashboard .dm-toggle-card:active:not(:disabled){transform:scale(.99)}@media(prefers-reduced-motion:reduce){.dm-dashboard.dm-enter>section:not(#dm-header){animation:none}.dm-dashboard .dm-design-link,.dm-dashboard .dm-mobile-link{transition:none}.dm-dashboard .cbi-button:active:not(:disabled),.dm-dashboard .dm-toggle-card:active:not(:disabled){transform:none}}'+
+  '.dm-dashboard #dm-initial-loading{padding-top:14px}.dm-dashboard #dm-initial-loading[hidden]{display:none}.dm-dashboard .dm-loading-card{padding:20px;border:1px solid var(--design-line);border-radius:12px;background:var(--design-card)}.dm-dashboard .dm-loading-card span{display:block;height:10px;width:70%;margin:12px 0;border-radius:5px;background:rgba(127,127,127,.13)}.dm-dashboard .dm-loading-card span:first-child{width:32%;height:13px;margin-top:0}.dm-dashboard .dm-loading-card span:last-child{width:48%;margin-bottom:0}'+
   '@media(max-width:480px){.dm-dashboard section .dm-toggle-card{flex-wrap:wrap}.dm-dashboard section .dm-toggle-main{flex-basis:100%}.dm-dashboard section .dm-toggle-side{width:100%;flex-direction:row;align-items:center;justify-content:space-between}}'+
   '@media(max-width:850px){.dm-wrap .dm-custom-dns-form{grid-template-columns:repeat(2,minmax(0,1fr))}.dm-wrap .dm-custom-dns-form>.cbi-button{grid-column:1/-1}.dm-wrap .dm-doh-row{grid-template-columns:minmax(0,1fr) max-content}.dm-wrap .dm-doh-slot{grid-column:1;grid-row:1}.dm-wrap .dm-doh-name{grid-column:1;grid-row:2;max-width:none}.dm-wrap .dm-doh-state{grid-column:2;grid-row:2;justify-self:end}.dm-wrap .dm-doh-actions{grid-column:1/-1;grid-row:3;justify-content:flex-start}.dm-wrap .dm-slot-row{grid-template-columns:40px minmax(0,1fr) auto}.dm-wrap .dm-slot-endpoint{display:none}.dm-wrap .dm-slot-state{grid-column:2/4;grid-row:2;display:block}.dm-wrap .dm-inline{grid-column:2/4;grid-row:3;justify-content:flex-start}}'+
   '@media(max-width:560px){.dm-wrap{gap:11px}.dm-wrap .dm-header{padding:11px 12px;border-radius:11px}.dm-wrap .dm-header h2{font-size:16px}.dm-wrap .dm-card{padding:13px;border-radius:12px}.dm-wrap .dm-card>h3{margin-bottom:11px;padding-bottom:9px;font-size:13.5px}.dm-wrap .dm-card>h3:before{height:14px}.dm-wrap .dm-grid2,.dm-wrap .dm-grid3,.dm-wrap .dm-grid4{gap:9px}.dm-wrap .dm-row{align-items:flex-start;gap:7px}.dm-wrap .dm-hint{padding:9px 10px}.dm-wrap .dm-doh-row{gap:7px;padding:9px}.dm-wrap .dm-catalog{grid-template-columns:minmax(0,1fr);gap:9px}.dm-wrap .dm-catalog-item{padding:12px}.dm-wrap .dm-custom-dns-form{grid-template-columns:minmax(0,1fr)}.dm-wrap .dm-custom-dns-form>.cbi-button{grid-column:auto;width:100%}.dm-wrap .dm-setting-line{align-items:flex-start}.dm-wrap .dm-setting-controls{justify-content:flex-start}.dm-wrap .dm-watchdog-row{grid-template-columns:minmax(0,1fr) 82px auto;gap:7px}.dm-wrap .dm-watchdog-row .dm-input{width:82px!important}.dm-wrap .dm-picker-item{align-items:flex-start;flex-direction:column}.dm-wrap .dm-picker-actions{width:100%}.dm-wrap .dm-picker-actions .cbi-button{flex:1 1 auto}.dm-wrap .dm-page-tabs{gap:3px}.dm-wrap .dm-page-tab{padding:7px 9px!important;font-size:11.5px!important}.dm-wrap .dm-page-nav{top:0}.dm-wrap .dm-page{margin-top:10px}}';
@@ -6905,11 +6907,7 @@ function renderHeader(root,st){
   var testKind=useWatchdog?(dnscryptCheck?'Автопроверка DNSCrypt':'Автопроверка слотов'):(scope==='all'?'Проверка всего каталога':'Проверка категории');
   var dnscryptResult=st.watchdog_dnscrypt_status==='OK'?' · отвечает':st.watchdog_dnscrypt_status==='FAIL'?' · нет ответа':' · нет данных';
   var testText=lastTest==='—'?'Проверка DNS: не выполнялась':testKind+': '+lastTest+(dnscryptCheck?dnscryptResult:(scope==='all'&&!useWatchdog?'':' · '+scopeLabel));
-  var items=[
-    E('h2',{},'DNS Manager LUCI'),
-    E('span',{'class':'dm-header-by'},'by PoTuStoronu222')
-  ];
-  if(st.luci_version)items.push(E('span',{'class':'dm-header-by'},'v'+shortVal(st.luci_version)));
+  var items=[];
   var loading=notice==='Загружаю данные…'||notice==='Обновляю данные…';
   items.push(E('span',{'class':'dm-header-by'+(loading?' dm-pending':''),'role':loading?'status':null},notice||'· '+testText));
   if(state.nativeCatalogNotice)items.push(E('span',{'class':'dm-header-by'+(state.nativeCatalogNotice==='running'?' dm-pending':''),'role':'status'},state.nativeCatalogNotice==='running'?'Загружается каталог DNSCrypt…':'Не удалось загрузить каталог DNSCrypt; используется сохранённый набор.'));
@@ -9337,7 +9335,7 @@ function scheduleBackgroundStatus(root,initial){
       state.statusError=withRpcError('Не удалось загрузить состояние DNS Manager.',err);
       if(initial){
         var loading=root.querySelector('#dm-initial-loading');
-        if(loading){renderHeader(root,cachedHeaderStatus(),state.statusError);root.querySelector('#dm-header .dm-header').appendChild(btn('Повторить','cbi-button-neutral',function(){renderHeader(root,cachedHeaderStatus(),'Загружаю данные…');scheduleBackgroundStatus(root,true);}));}
+        if(loading){loading.hidden=true;renderHeader(root,cachedHeaderStatus(),state.statusError);root.querySelector('#dm-header .dm-header').appendChild(btn('Повторить','cbi-button-neutral',function(){loading.hidden=false;renderHeader(root,cachedHeaderStatus(),'Загружаю данные…');scheduleBackgroundStatus(root,true);}));}
       }else render(root,window.dmState||{});
     });
   },0);
@@ -10463,7 +10461,7 @@ return baseclass.extend({
     injectStyle(root);window.dmState=st||{};state.activeTab=route;window.dmCurrentRoot=root;setupTabPrefetch(root);
     if(st&&st.__dmLoading){
       renderHeader(root,cachedHeaderStatus(),'Загружаю данные…');
-      var loading=E('div',{'id':'dm-initial-loading'});
+      var loading=E('div',{'id':'dm-initial-loading','aria-hidden':'true'},[E('div',{'class':'dm-loading-card'},[E('span',{}),E('span',{}),E('span',{})])]);
       root.appendChild(loading);
       scheduleBackgroundStatus(root,true);
     }else render(root,st||{});
