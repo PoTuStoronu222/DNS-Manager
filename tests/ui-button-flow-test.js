@@ -411,6 +411,10 @@ async function testHeaderCheckKind(){
   if(!text({watchdog_last_check:200,watchdog_last_category:'dnscrypt',watchdog_dnscrypt_status:'OK'}).includes('Автопроверка DNSCrypt: 200 · отвечает'))throw Error('DNSCrypt success label missing');
   if(!text({watchdog_last_check:200,watchdog_last_category:'dnscrypt',watchdog_dnscrypt_status:'FAIL'}).includes('Автопроверка DNSCrypt: 200 · нет ответа'))throw Error('DNSCrypt failure label missing');
   if(!text({}).includes('Проверка DNS: не выполнялась'))throw Error('empty check label missing');
+  children=[];ctx.renderHeader({__dmRoute:'network',querySelector:()=>header},{last_full_test:100});
+  if(children.length)throw Error('old check status appeared on an inner page');
+  ctx.renderHeader({__dmRoute:'network',querySelector:()=>header},{},'Ошибка загрузки');
+  if(!children.map(x=>x.children).join(' ').includes('Ошибка загрузки'))throw Error('inner page error was hidden');
 }
 async function testDnscryptAutoBadge(){
   const ctx={badge:(kind,label)=>({kind,label}),E:(tag,attrs,children)=>({tag,attrs,children})};

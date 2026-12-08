@@ -231,8 +231,8 @@ publish_versioned_assets() {
             _template_tmp="$_template_dir/${_asset_page}.ut.new.$$"
             cat > "$_template_tmp" <<'EOF_DM_HEADER'
 {% include('header', { css: 'body>header,body>footer,#tabmenu{display:none!important}body{background:#f6f7f8;color:#202831}html[data-darkmode="true"] body{background:#101318;color:#edf0f5}#maincontent{width:auto;max-width:none;margin:0;padding:0}#maincontent>.alert-message{box-sizing:border-box;max-width:1160px;margin:12px 36px 0 266px;padding:12px 14px;border:1px solid #e8cc8b;border-radius:10px;background:#fff8e6;color:#60460c}#maincontent>.alert-message h4{margin:0 0 4px;font-size:13px}#maincontent>.alert-message p{margin:0;font-size:12px}#maincontent>.alert-message .right{float:none;margin-top:8px}html[data-darkmode="true"] #maincontent>.alert-message{background:#302817;color:#f2dda7;border-color:#695524}@media(max-width:740px){#maincontent>.alert-message{margin:10px 16px 0}}' }) %}
-<style>#view>.dm-view-loading{box-sizing:border-box;max-width:1160px;margin:24px 36px 0 266px;padding:20px;border:1px solid #e0e4e8;border-radius:12px;background:#fff;color:#5d6874}html[data-darkmode="true"] #view>.dm-view-loading{background:#191e25;border-color:#303640;color:#aab3bf}@media(max-width:740px){ #view>.dm-view-loading{margin:16px} }</style>
-<div id="view"><div class="dm-view-loading" role="status"><span class="spinning">Загружаю страницу…</span></div>
+<style>#view>.dm-view-loading{box-sizing:border-box;max-width:1160px;margin:24px 36px 0 266px;padding:20px;border:1px solid #e0e4e8;border-radius:12px;background:#fff;color:#5d6874}html[data-darkmode="true"] #view>.dm-view-loading{background:#191e25;border-color:#303640;color:#aab3bf}#view>.dm-view-loading i{display:block;width:70%;height:10px;margin:12px 0;border-radius:5px;background:rgba(127,127,127,.13)}#view>.dm-view-loading i:last-child{width:48%;margin-bottom:0}@media(max-width:740px){ #view>.dm-view-loading{margin:16px} }</style>
+<div id="view"><div class="dm-view-loading" role="status"><span class="spinning">Загружаю данные…</span><i></i><i></i></div>
 <script>L.require('ui').then(function(ui) {
 EOF_DM_HEADER
             printf "ui.instantiateView('dns-manager/%s/%s');\n" "$_asset_id" "$_asset_page" >> "$_template_tmp" || return 1
@@ -6909,8 +6909,9 @@ function renderHeader(root,st){
   var testText=lastTest==='—'?'Проверка DNS: не выполнялась':testKind+': '+lastTest+(dnscryptCheck?dnscryptResult:(scope==='all'&&!useWatchdog?'':' · '+scopeLabel));
   var items=[];
   var loading=notice==='Загружаю данные…'||notice==='Обновляю данные…';
-  items.push(E('span',{'class':'dm-header-by'+(loading?' dm-pending':''),'role':loading?'status':null},notice||'· '+testText));
+  if((root.__dmRoute||'dashboard')==='dashboard'||(notice&&!loading))items.push(E('span',{'class':'dm-header-by'+(loading?' dm-pending':''),'role':loading?'status':null},notice||'· '+testText));
   if(state.nativeCatalogNotice)items.push(E('span',{'class':'dm-header-by'+(state.nativeCatalogNotice==='running'?' dm-pending':''),'role':'status'},state.nativeCatalogNotice==='running'?'Загружается каталог DNSCrypt…':'Не удалось загрузить каталог DNSCrypt; используется сохранённый набор.'));
+  if(!items.length)return;
   e.appendChild(E('div',{'class':'dm-header'},items));
 }
 function setActiveTab(root,name){
@@ -10461,7 +10462,7 @@ return baseclass.extend({
     injectStyle(root);window.dmState=st||{};state.activeTab=route;window.dmCurrentRoot=root;setupTabPrefetch(root);
     if(st&&st.__dmLoading){
       renderHeader(root,cachedHeaderStatus(),'Загружаю данные…');
-      var loading=E('div',{'id':'dm-initial-loading','aria-hidden':'true'},[E('div',{'class':'dm-loading-card'},[E('span',{}),E('span',{}),E('span',{})])]);
+      var loading=E('div',{'id':'dm-initial-loading'},[E('div',{'class':'dm-loading-card'},[E('div',{'class':'dm-pending','role':'status'},'Загружаю данные…'),E('span',{'aria-hidden':'true'}),E('span',{'aria-hidden':'true'})])]);
       root.appendChild(loading);
       scheduleBackgroundStatus(root,true);
     }else render(root,st||{});
