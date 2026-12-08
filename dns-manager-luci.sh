@@ -224,12 +224,34 @@ publish_versioned_assets() {
         grep -Fq "'require dns-manager.${_asset_id}.common as DM';" "$_asset_tmp" || return 1
         chmod 0644 "$_asset_tmp" && mv -f "$_asset_tmp" "$VIEW_DIR/$_asset_id/${_asset_page}.js" || return 1
     done
+    _template_dir="/usr/share/ucode/luci/template/dns-manager/$_asset_id"
+    if [ -f /usr/share/ucode/luci/template/view.ut ]; then
+        mkdir -p "$_template_dir" || return 1
+        for _asset_page in dashboard doh slots devices network time catalog log; do
+            _template_tmp="$_template_dir/${_asset_page}.ut.new.$$"
+            cat > "$_template_tmp" <<'EOF_DM_HEADER'
+{% include('header', { css: 'body>header,body>footer,#tabmenu{display:none!important}body{background:#f6f7f8;color:#202831}html[data-darkmode="true"] body{background:#101318;color:#edf0f5}#maincontent{width:auto;max-width:none;margin:0;padding:0}#maincontent>.alert-message{margin:12px 24px 12px 254px}@media(max-width:740px){#maincontent>.alert-message{margin:10px 16px}}' }) %}
+<div id="view"><div class="spinning">{{ _('Loading view…') }}</div>
+<script>L.require('ui').then(function(ui) {
+EOF_DM_HEADER
+            printf "ui.instantiateView('dns-manager/%s/%s');\n" "$_asset_id" "$_asset_page" >> "$_template_tmp" || return 1
+            cat >> "$_template_tmp" <<'EOF_DM_FOOTER'
+ });</script></div>
+{% include('footer') %}
+EOF_DM_FOOTER
+            chmod 0644 "$_template_tmp" && mv -f "$_template_tmp" "$_template_dir/${_asset_page}.ut" || return 1
+        done
+    fi
     _menu_versioned="${_menu_stage}.versioned"
     sed "s|\"path\": \"dns-manager/|\"path\": \"dns-manager/${_asset_id}/|g" "$_menu_stage" > "$_menu_versioned" || return 1
     [ "$(grep -c "\"path\": \"dns-manager/${_asset_id}/" "$_menu_versioned")" = 8 ] || return 1
+    if [ -f /usr/share/ucode/luci/template/view.ut ]; then
+        sed 's/"type": "view", "path": "dns-manager\//"type": "template", "path": "dns-manager\//g' "$_menu_versioned" > "${_menu_versioned}.tmp" || return 1
+        mv -f "${_menu_versioned}.tmp" "$_menu_versioned" || return 1
+    fi
     chmod 0644 "$_menu_versioned" && mv -f "$_menu_versioned" "$MENU_FILE" || return 1
     rm -f "$_menu_stage" 2>/dev/null || true
-    for _asset_dir in "$RESOURCE_DIR"/v* "$VIEW_DIR"/v*; do
+    for _asset_dir in "$RESOURCE_DIR"/v* "$VIEW_DIR"/v* /usr/share/ucode/luci/template/dns-manager/v*; do
         [ -d "$_asset_dir" ] || continue
         _asset_name="${_asset_dir##*/}"
         case "${_asset_name#v}" in ''|*[!0-9a-f_]*) continue;; esac
@@ -10590,7 +10612,7 @@ uninstall_files() {
     rm -rf /etc/dns-manager/device-dns 2>/dev/null || true
     /etc/init.d/firewall reload >/dev/null 2>&1 || return 1
     rm -f "$RPC_PLUGIN" "$BACKEND_FILE" "$ACL_FILE" "$MENU_FILE" "$VIEW_FILE" 2>/dev/null || true
-    rm -rf "$VIEW_DIR" "$RESOURCE_DIR" "$RUNTIME_DIR" "$BACKUP_DIR" 2>/dev/null || true
+    rm -rf "$VIEW_DIR" "$RESOURCE_DIR" "$RUNTIME_DIR" "$BACKUP_DIR" /usr/share/ucode/luci/template/dns-manager 2>/dev/null || true
     rm -f "$STATE_FILE" 2>/dev/null || true
     # the former dns_manager Lua controller. Remove only that DNS Manager-owned
     # controller so an old CBI/redirect route cannot shadow the native view.
