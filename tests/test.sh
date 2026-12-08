@@ -1870,6 +1870,7 @@ if grep -A2 -F '    wait' "$tmp/catalog_test.sh" | grep -q '^    test_progress$'
 fi
 ok "catalog progress omits the duplicate final intermediate result"
 sh tests/catalog-run-count-test.sh || fail "full DNS check miscounts a changed catalog"
+sh tests/catalog-output-test.sh || fail "catalog output loses test results or timestamps"
 
 # Ready-made profiles must not fall through into the generic Hybrid/Max
 # Bypass selector after auto_fill_slots().

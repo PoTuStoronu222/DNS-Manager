@@ -4027,15 +4027,23 @@ doh_status_json() {
     printf ',"doh_instances":[%s],"slots":[' "$_doh_instances"
     _first=1
     for _s in 1 2 3 4 5 6 RU; do
-        _id="$(cfg_get SLOT_"$_s")"; _cat="$(catalog_field "$_id" 2>/dev/null || true)"; _port="$(cfg_get PORT_"$_s")"; _domains="$(cfg_get "SLOT_${_s}_DOMAINS")"
-        [ -n "$_cat" ] || [ -z "$_id" ] || _cat="$(cfg_get SLOT_"$_s"_CAT)"
-        _name="$(catalog_field "$_id" 4 2>/dev/null || true)"; [ -n "$_name" ] || _name='Не задан'
-        _r="$(result_for_id "$_id" 2>/dev/null || true)"
-        _ms="$(printf '%s' "$_r" | awk -F'|' 'NF>=5 {print $4;exit}')"
-        _rawst="$(printf '%s' "$_r" | awk -F'|' 'NF>=5 {print $5;exit}')"
+        _id="$(cfg_get SLOT_"$_s")"; _port="$(cfg_get PORT_"$_s")"; _domains="$(cfg_get "SLOT_${_s}_DOMAINS")"
+        _cat=''; _name=''; _ms=''; _rawst=''; _last_check=''
+        if [ -n "$_id" ]; then
+            _cat="$(catalog_field "$_id" 2>/dev/null || true)"
+            [ -n "$_cat" ] || _cat="$(cfg_get SLOT_"$_s"_CAT)"
+            _name="$(catalog_field "$_id" 4 2>/dev/null || true)"
+            _r="$(result_for_id "$_id" 2>/dev/null || true)"
+            if [ -n "$_r" ]; then
+                _ms="$(printf '%s' "$_r" | awk -F'|' 'NF>=5 {print $4;exit}')"
+                _rawst="$(printf '%s' "$_r" | awk -F'|' 'NF>=5 {print $5;exit}')"
+                _last_check="$(last_check_for_id "$_id")"
+            fi
+        fi
+        [ -n "$_name" ] || _name='Не задан'
         _st=""; case "$_rawst" in OK) _st=OK;; RUNNING) _st=RUNNING;; '') ;; *) _st=FAIL;; esac
         [ "$_first" = 1 ] || printf ','; _first=0
-        printf '{"slot":'; json_quote "$_s"; printf ',"id":'; json_quote "$_id"; printf ',"name":'; json_quote "$_name"; printf ',"category":'; json_quote "$_cat"; printf ',"port":'; json_quote "$_port"; printf ',"ping":'; json_quote "$_ms"; printf ',"status":'; json_quote "$_st"; printf ',"last_check":'; json_quote "$(last_check_for_id "$_id")"; printf ',"domains":'; json_quote "$_domains"; printf '}'
+        printf '{"slot":'; json_quote "$_s"; printf ',"id":'; json_quote "$_id"; printf ',"name":'; json_quote "$_name"; printf ',"category":'; json_quote "$_cat"; printf ',"port":'; json_quote "$_port"; printf ',"ping":'; json_quote "$_ms"; printf ',"status":'; json_quote "$_st"; printf ',"last_check":'; json_quote "$_last_check"; printf ',"domains":'; json_quote "$_domains"; printf '}'
     done
     printf '],"system_dns_count":%s' "$_system_dns_total"
     printf ',"profile_job_status":'; json_quote "$_pjs"; printf ',"profile_job_result":'; json_quote "$_pjr"; printf ',"profile_job_profile":'; json_quote "$_pjp"; printf ',"profile_job_started":'; json_quote "$_pjsd"; printf ',"profile_job_finished":'; json_quote "$_pjf"; printf ',"profile_job_message":'; json_quote "$_pjm"
@@ -5782,15 +5790,43 @@ catalog_json() {
           }
         ' "$_paged"
     else
-    _first=1
-    while IFS='|' read -r _id _cat _prof _name _url _region _status; do
-        [ -n "$_id" ] || continue; [ "$_first" = 1 ] || printf ','; _first=0
-        _ms=''; _st=''; _last=''
-        if [ "$_grouped" != 1 ] || [ -z "$_native_catalog" ]; then
-            _r="$(result_for_id "$_id" 2>/dev/null || true)"; _ms="$(printf '%s' "$_r" | awk -F'|' 'NF>=5 {print $4;exit}')"; _st="$(printf '%s' "$_r" | awk -F'|' 'NF>=5 {print $5;exit}')"; _last="$(last_check_for_id "$_id")"
-        fi
-        printf '{"id":'; json_quote "$_id"; printf ',"category":'; json_quote "$_cat"; printf ',"name":'; json_quote "$_name"; printf ',"url":'; json_quote "$_url"; printf ',"region":'; json_quote "$_region"; printf ',"catalog_status":'; json_quote "$_status"; printf ',"ping":'; json_quote "$_ms"; printf ',"status":'; json_quote "$_st"; printf ',"last_check":'; json_quote "$_last"; printf '}'
-    done < "$_paged"
+    _results="$STATE_DIR/dns-test-results.conf"
+    [ -s "$_results" ] || _results="$PERSIST_STATE_DIR/dns-test-results.conf"
+    _meta="$STATE_DIR/dns-test-results.meta"
+    [ -r "$_meta" ] || _meta="$PERSIST_STATE_DIR/dns-test-results.meta"
+    awk -F'|' -v results="$_results" -v meta="$_meta" -v checks="$CHECK_DIR" '
+      function quote(s, i,c,out) {
+        out="\""
+        for (i=1; i<=length(s); i++) {
+          c=substr(s,i,1)
+          if (c=="\\" || c=="\"") out=out "\\" c
+          else if (c=="\t") out=out "\\t"
+          else if (c=="\r") out=out " "
+          else out=out c
+        }
+        return out "\""
+      }
+      BEGIN {
+        while ((getline line < results)>0) {
+          n=split(line, fields, "|"); id=fields[1]
+          if (!(id in found)) { found[id]=1; if(n>=5){ping[id]=fields[4]; status[id]=fields[5]} }
+        }
+        close(results)
+        while ((getline line < meta)>0) if (index(line,"timestamp=")==1) { ts=substr(line,11); break }
+        close(meta); if (ts !~ /^[0-9]+$/) ts=""
+      }
+      $1 != "" {
+        last=""; check=""; file=checks "/" $1
+        if ($1 in found) {
+          if ((getline check < file)<=0 || check !~ /^[0-9]+$/) check=""
+          close(file)
+          if (check!="" && ts!="") last=(ts+0>check+0 ? ts : check)
+          else last=(check!="" ? check : ts)
+        }
+        if (first++) printf ","
+        printf "{\"id\":%s,\"category\":%s,\"name\":%s,\"url\":%s,\"region\":%s,\"catalog_status\":%s,\"ping\":%s,\"status\":%s,\"last_check\":%s}", quote($1),quote($2),quote($4),quote($5),quote($6),quote($7),quote(ping[$1]),quote(status[$1]),quote(last)
+      }
+    ' "$_paged"
     fi
     printf ']}'; rm -f "$_filtered" "$_paged" "$_regions" 2>/dev/null || true
 }
