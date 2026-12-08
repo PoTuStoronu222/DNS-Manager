@@ -5758,7 +5758,8 @@ catalog_json() {
     fi
     printf '{"ok":true,"regions":['; _first_region=1
     for _region_item in $(sort -u "$_regions"); do [ "$_first_region" = 1 ] || printf ','; _first_region=0; json_quote "$_region_item"; done
-    printf '],"version":'; json_quote "$(catalog_version)"; printf ',"category":'; json_quote "$_category"; printf ',"offset":%s,"limit":%s,"total":%s,"server_total":%s,"servers":[' "$_offset" "$_limit" "$_total" "$_server_total"
+    _catalog_max_age="$(load_manager >/dev/null 2>&1 && test_results_max_age_for_category "$_category")"; _catalog_now="$(date +%s)"
+    printf '],"version":'; json_quote "$(catalog_version)"; printf ',"category":'; json_quote "$_category"; printf ',"server_time":'; json_quote "$_catalog_now"; printf ',"result_max_age":'; json_quote "$_catalog_max_age"; printf ',"offset":%s,"limit":%s,"total":%s,"server_total":%s,"servers":[' "$_offset" "$_limit" "$_total" "$_server_total"
     if [ "$_grouped" = 1 ] && [ -n "$_native_catalog" ]; then
         # A grouped page can contain hundreds of variants. Encode the page in
         # one awk process instead of starting sed and awk for every field.
@@ -7894,7 +7895,9 @@ function openSlotPicker(slot,root,requestedCategory,requestedOffset,preserveScro
         var ci=checkInfo(x.id,x);
         var pickerChecking=!!(state.slotPickerCheck&&String(state.slotPickerCheck.id)===String(x.id)&&String(state.slotPickerCheck.slot)===String(slot));
         var checking=pickerChecking||String(ci.status||'').toUpperCase()==='RUNNING';
-        var status=checking?badge('dm-warn','проверяется…'):stateBadge(ci.status,ci.ping);
+        var checked=Number(x.last_check), now=Number(d.server_time), maxAge=Number(d.result_max_age);
+        var stale=String(ci.status||'').toUpperCase()==='OK'&&(!checked||!now||d.result_max_age===''||d.result_max_age==null||!isFinite(maxAge)||maxAge<0||checked>now||now-checked>maxAge);
+        var status=checking?badge('dm-warn','проверяется…'):(stale?badge('dm-warn','проверка устарела'):stateBadge(ci.status,ci.ping));
         var currentMark=x.name===cur?badge('dm-ok','выбран'):null;
         var assignedSlot='',assignedPort='';
         (st.slots||[]).forEach(function(sd){
@@ -7907,14 +7910,14 @@ function openSlotPicker(slot,root,requestedCategory,requestedOffset,preserveScro
         var occupiedMark=elsewhere
           ? badge('dm-warn','занят в '+slotLabel(assignedSlot)+(assignedPort?' · 127.0.0.1:'+assignedPort:''))
           : null;
-        var unavailable=!checking&&!resolverAvailable(ci);
+        var unavailable=!checking&&(stale||!resolverAvailable(ci));
         var actionLabel=elsewhere?('Уже в '+slotLabel(assignedSlot)):((x.name===cur)?'Выбран':(checking?'Проверяется…':(unavailable?'Недоступен':'Выбрать')));
         var action=btn(actionLabel,'cbi-button-neutral',function(){
           if(elsewhere||unavailable||checking)return;
           if(x.name===cur){ui.hideModal();return;}
           ui.hideModal();
           assign(x.id,slot,root,x.name);
-        },{disabled:!!state.busy||!!state.jobRunning||!!elsewhere||checking||(unavailable&&x.name!==cur),title:unavailable?'DNS не прошёл проверку или нет результатов. Нажмите «Проверить» перед назначением.':''});
+        },{disabled:!!state.busy||!!state.jobRunning||!!elsewhere||checking||(unavailable&&x.name!==cur),title:unavailable?(stale?'Результат устарел. Нажмите «Проверить» перед назначением.':'DNS не прошёл проверку или нет результатов. Нажмите «Проверить» перед назначением.'):''});
         var check=btn(checking?'Проверяется…':'Проверить','cbi-button-neutral',function(){
           if(state.jobRunning||state.busy)return;
           state.slotPickerCheck={id:String(x.id),slot:String(slot)};
