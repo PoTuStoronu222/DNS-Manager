@@ -420,6 +420,7 @@ awk '
 node --check "$tmp/common.js" >/dev/null 2>&1 || fail "embedded JS: node --check"
 ok "embedded LuCI JS syntax"
 node tests/ui-button-flow-test.js "$tmp/common.js" || fail "button result and error display"
+node tests/navigation-test.js "$tmp/common.js" || fail "navigation and busy fallback"
 node tests/dnscrypt-luci-state-test.js || fail "device DNS and DNSCrypt LuCI state"
 node tests/version-check-display-test.js "$tmp/common.js" || fail "version check display"
 node tests/loading-indicator-test.js "$tmp/common.js" || fail "loading indicators"
@@ -560,7 +561,7 @@ if grep -q 'path": "dns-manager/overview"' dns-manager-luci.sh; then
 fi
 grep -q 'for _page in dashboard doh slots devices network time catalog log; do' dns-manager-luci.sh || fail "separate LuCI page generation loop missing"
 grep -q "'require baseclass';" "$tmp/common.js" || fail "LuCI common module does not use baseclass"
-grep -q "return baseclass.extend({" "$tmp/common.js" || fail "LuCI common module does not return a baseclass constructor"
+grep -q "var managerView=baseclass.extend({" "$tmp/common.js" && grep -q "return managerView;" "$tmp/common.js" || fail "LuCI common module does not return a baseclass constructor"
 for _rpc in doh_status network_status lan_devices time_status page_meta; do
     grep -q "\"${_rpc}\":{}" dns-manager-luci.sh || fail "fast LuCI RPC is missing from rpcd list: $_rpc"
 done

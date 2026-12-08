@@ -6884,7 +6884,7 @@ function injectStyle(root){
   'body:has(.dm-dashboard)>header,body:has(.dm-dashboard)>footer{display:none}body:has(.dm-dashboard){background:#f6f7f8;color:#202831}html[data-darkmode="true"] body:has(.dm-dashboard){background:#101318;color:#edf0f5}body:has(.dm-dashboard) #maincontent{width:auto;max-width:none;margin:0;padding:0}body:has(.dm-dashboard) #maincontent>.alert-message{margin:12px 24px 12px 254px}body:has(.dm-dashboard) #view{margin:0}.dm-wrap.dm-dashboard{display:block;padding:0 36px 64px 266px;max-width:none;min-height:100vh;box-sizing:border-box}.dm-dashboard .dm-design-nav{position:fixed;inset:0 auto 0 0;width:230px;box-sizing:border-box;border:0;border-right:1px solid var(--design-line);border-radius:0;padding:24px 14px;overflow-y:auto;z-index:20}.dm-dashboard>section,.dm-dashboard>#dm-initial-loading{max-width:1160px;margin-left:auto;margin-right:auto}.dm-dashboard #dm-page-title{padding:26px 0 12px}.dm-dashboard #dm-page-title h1{font-size:26px;letter-spacing:-.045em;line-height:1.2;margin:0 0 7px}.dm-dashboard #dm-page-title p{font-size:13px;opacity:.7;margin:0}.dm-dashboard section .dm-card:hover{border-color:var(--design-line);box-shadow:var(--design-shadow)}@media(max-width:740px){body:has(.dm-dashboard) #maincontent>.alert-message{margin:10px 16px}.dm-wrap.dm-dashboard{display:block;padding:0 16px 86px}.dm-dashboard #dm-page-title{padding:20px 0 10px}.dm-dashboard #dm-page-title h1{font-size:23px}}'+
   '.dm-dashboard .dm-design-brand{display:flex;align-items:center;gap:10px;padding:0 9px 28px}.dm-dashboard .dm-design-brand-mark{display:grid;place-items:center;flex:none;width:32px;height:32px;border:1px solid #75c99b;border-radius:10px;color:#168451;font-size:18px}html[data-darkmode="true"] .dm-dashboard .dm-design-brand-mark{color:#65d494}.dm-dashboard .dm-design-nav{display:flex;flex-direction:column}.dm-dashboard .dm-design-caption{margin-top:auto;padding-top:16px}.dm-dashboard .dm-design-links{margin-bottom:20px}@media(max-width:740px){.dm-dashboard .dm-design-nav{display:none}}'+
   '.dm-dashboard section .dm-toggle-card{background:transparent;border-color:var(--design-line);border-radius:10px}.dm-dashboard section .dm-toggle-card.is-on{background:rgba(35,134,54,.07);border-color:rgba(35,134,54,.55)}.dm-dashboard section .dm-toggle-card:hover:not(:disabled){border-color:rgba(110,118,129,.55)}.dm-dashboard section .dm-input,.dm-dashboard section input:not([type=checkbox]):not([type=radio]),.dm-dashboard section select,.dm-dashboard section textarea{border-color:var(--design-line);border-radius:8px}.dm-dashboard section .cbi-button:focus-visible,.dm-dashboard section input:focus-visible,.dm-dashboard section select:focus-visible,.dm-dashboard section textarea:focus-visible{outline:2px solid #2ca564;outline-offset:2px}.dm-dashboard section .dm-hint{border-radius:8px}.dm-dashboard section .dm-seg .cbi-button{border-radius:8px!important}.dm-dashboard section .dm-setting-desc{line-height:1.5}@media(prefers-reduced-motion:reduce){.dm-dashboard section .dm-toggle-card,.dm-dashboard section .cbi-button{transition:none}}'+
-  '@keyframes dm-page-enter{from{opacity:.72;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}.dm-dashboard.dm-enter>section:not(#dm-header){animation:dm-page-enter .22s ease-out}.dm-dashboard .dm-design-link,.dm-dashboard .dm-mobile-link{transition:background-color .15s ease,color .15s ease}.dm-dashboard .cbi-button:active:not(:disabled),.dm-dashboard .dm-toggle-card:active:not(:disabled){transform:scale(.99)}@media(prefers-reduced-motion:reduce){.dm-dashboard.dm-enter>section:not(#dm-header){animation:none}.dm-dashboard .dm-design-link,.dm-dashboard .dm-mobile-link{transition:none}.dm-dashboard .cbi-button:active:not(:disabled),.dm-dashboard .dm-toggle-card:active:not(:disabled){transform:none}}'+
+  '@keyframes dm-page-enter{from{opacity:.6;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}.dm-dashboard.dm-enter>section:not(#dm-header){animation:dm-page-enter .24s cubic-bezier(.16,1,.3,1)}.dm-dashboard .dm-design-link,.dm-dashboard .dm-mobile-link{transition:background-color .15s ease,color .15s ease}.dm-dashboard .cbi-button:active:not(:disabled),.dm-dashboard .dm-toggle-card:active:not(:disabled){transform:scale(.99)}@media(prefers-reduced-motion:reduce){.dm-dashboard.dm-enter>section:not(#dm-header){animation:none}.dm-dashboard .dm-design-link,.dm-dashboard .dm-mobile-link{transition:none}.dm-dashboard .cbi-button:active:not(:disabled),.dm-dashboard .dm-toggle-card:active:not(:disabled){transform:none}}'+
   '.dm-dashboard #dm-initial-loading{padding-top:14px}.dm-dashboard #dm-initial-loading[hidden]{display:none}.dm-dashboard .dm-loading-card{padding:20px;border:1px solid var(--design-line);border-radius:12px;background:var(--design-card)}.dm-dashboard .dm-loading-card span{display:block;height:10px;width:70%;margin:12px 0;border-radius:5px;background:rgba(127,127,127,.13)}.dm-dashboard .dm-loading-card span:first-child{width:32%;height:13px;margin-top:0}.dm-dashboard .dm-loading-card span:last-child{width:48%;margin-bottom:0}'+
   '@media(max-width:480px){.dm-dashboard section .dm-toggle-card{flex-wrap:wrap}.dm-dashboard section .dm-toggle-main{flex-basis:100%}.dm-dashboard section .dm-toggle-side{width:100%;flex-direction:row;align-items:center;justify-content:space-between}}'+
   '@media(max-width:850px){.dm-wrap .dm-custom-dns-form{grid-template-columns:repeat(2,minmax(0,1fr))}.dm-wrap .dm-custom-dns-form>.cbi-button{grid-column:1/-1}.dm-wrap .dm-doh-row{grid-template-columns:minmax(0,1fr) max-content}.dm-wrap .dm-doh-slot{grid-column:1;grid-row:1}.dm-wrap .dm-doh-name{grid-column:1;grid-row:2;max-width:none}.dm-wrap .dm-doh-state{grid-column:2;grid-row:2;justify-self:end}.dm-wrap .dm-doh-actions{grid-column:1/-1;grid-row:3;justify-content:flex-start}.dm-wrap .dm-slot-row{grid-template-columns:40px minmax(0,1fr) auto}.dm-wrap .dm-slot-endpoint{display:none}.dm-wrap .dm-slot-state{grid-column:2/4;grid-row:2;display:block}.dm-wrap .dm-inline{grid-column:2/4;grid-row:3;justify-content:flex-start}}'+
@@ -9325,12 +9325,13 @@ function watchNativeCatalog(root){
 }
 function scheduleBackgroundStatus(root,initial){
   var route=currentRoute();
+  var softSwitch=!!window.dmSoftSwitch;
   if(window.dmStatusRefreshTimer)window.clearTimeout(window.dmStatusRefreshTimer);
   window.dmStatusRefreshTimer=window.setTimeout(function(){
     window.dmStatusRefreshTimer=null;
     if(!rootAlive(root)||window.dmCurrentRoot!==root||currentRoute()!==route)return;
     ensureStatusPromise(route).then(function(st){
-      if(window.dmCurrentRoot===root&&(initial||(!state.busy&&!state.jobRunning&&!state.catalogLoading&&!(root.contains(document.activeElement)&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))))){applyStatusToCurrentRoot(st,route);if(initial)scheduleRouteWarmup(root);}
+      if(window.dmCurrentRoot===root&&(initial||(!state.busy&&!state.jobRunning&&!state.catalogLoading&&!(root.contains(document.activeElement)&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))))){applyStatusToCurrentRoot(st,route);if(initial&&!softSwitch)scheduleRouteWarmup(root);}
     }).catch(function(err){
       if(!rootAlive(root)||window.dmCurrentRoot!==root||currentRoute()!==route)return;
       state.statusError=withRpcError('Не удалось загрузить состояние DNS Manager.',err);
@@ -9339,7 +9340,7 @@ function scheduleBackgroundStatus(root,initial){
         if(loading){loading.hidden=true;renderHeader(root,cachedHeaderStatus(),state.statusError);root.querySelector('#dm-header .dm-header').appendChild(btn('Повторить','cbi-button-neutral',function(){loading.hidden=false;renderHeader(root,cachedHeaderStatus(),'Загружаю данные…');scheduleBackgroundStatus(root,true);}));}
       }else render(root,window.dmState||{});
     });
-  },0);
+  },softSwitch?150:0);
 }
 // Warm one read-only request at a time, only while this page is idle.
 function warmupFetch(route,allowed){
@@ -10416,7 +10417,45 @@ function startAutoStatus(root){
     }
   },1000);
 }
-return baseclass.extend({
+function setupPageNavigation(root){
+  function navigate(url,addHistory){
+    var match=String(url.pathname||'').match(/\/admin\/services\/dns-manager\/(dashboard|doh|slots|devices|network|time|catalog|log)$/);
+    if(!match||!rootAlive(root)||state.busy||state.jobRunning||state.updatingAll||state.updatingEngine||state.managerUpdating||state.hdpUpdating||state.catalogLoading||state.logLoading||state.lanDevicesLoading)return false;
+    if(addHistory&&url.pathname===window.location.pathname)return true;
+    if(addHistory)window.history.pushState(null,'',url.pathname+url.search+url.hash);
+    var next;
+    try{
+      window.dmSoftSwitch=true;
+      next=managerView.prototype.render(cachedRouteStatus(match[1])||{__dmLoading:true});
+      ['.dm-design-nav','.dm-mobile-nav'].forEach(function(selector){
+        var oldNav=root.querySelector(selector),newNav=next.querySelector(selector);
+        if(!oldNav||!newNav)return;
+        oldNav.querySelectorAll('a[href*="/dns-manager/"]').forEach(function(link){
+          var active=String(link.getAttribute('href')||'').split('?')[0]===url.pathname;
+          link.classList.toggle('active',active);
+          if(active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
+        });
+        var more=oldNav.querySelector('details');if(more)more.open=false;
+        newNav.replaceWith(oldNav);
+      });
+      root.replaceWith(next);
+      window.scrollTo(0,0);
+      return true;
+    }catch(err){window.location.assign(url.href);return true;}
+    finally{window.dmSoftSwitch=false;}
+  }
+  root.addEventListener('click',function(ev){
+    if(ev.defaultPrevented||ev.button!==0||ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return;
+    var link=ev.target&&ev.target.closest&&ev.target.closest('a[href]');
+    if(!link||link.target||link.hasAttribute('download'))return;
+    var url=new URL(link.href,window.location.href);
+    if(url.origin===window.location.origin&&navigate(url,true))ev.preventDefault();
+  });
+  if(window.dmPagePopstate)window.removeEventListener('popstate',window.dmPagePopstate);
+  window.dmPagePopstate=function(){if(!navigate(new URL(window.location.href),false))window.location.reload();};
+  window.addEventListener('popstate',window.dmPagePopstate);
+}
+var managerView=baseclass.extend({
   load:function(){
     var route=currentRoute(),cached=cachedRouteStatus(route);
     return Promise.resolve(cached||{__dmLoading:true});
@@ -10460,6 +10499,7 @@ return baseclass.extend({
     var pageInfo={doh:['Защищённый DNS','Настройки движка и профилей DNS.'],slots:['DNS-серверы','Выбор и настройка DNS-серверов.'],devices:['Устройства','DNS для устройств вашей сети.'],network:['Сеть','Проверка DNS, журнал и сетевые настройки.'],time:['Время','Серверы точного времени роутера.'],catalog:['Каталог DNS','Выбор и проверка DNS-серверов.'],log:['Журнал','DNS-запросы, события и ошибки.']}[route];
     ids.forEach(function(id){root.appendChild(E('section',{'id':id}));if(id==='dm-header'&&pageInfo)root.appendChild(E('section',{'id':'dm-page-title'},[E('h1',{},pageInfo[0]),E('p',{},pageInfo[1])]));});
     injectStyle(root);window.dmState=st||{};state.activeTab=route;window.dmCurrentRoot=root;setupTabPrefetch(root);
+    setupPageNavigation(root);
     if(st&&st.__dmLoading){
       renderHeader(root,cachedHeaderStatus(),'Загружаю данные…');
       var loading=E('div',{'id':'dm-initial-loading'},[E('div',{'class':'dm-loading-card'},[E('div',{'class':'dm-pending','role':'status'},'Загружаю данные…'),E('span',{'aria-hidden':'true'}),E('span',{'aria-hidden':'true'})])]);
@@ -10467,17 +10507,21 @@ return baseclass.extend({
       scheduleBackgroundStatus(root,true);
     }else render(root,st||{});
     removeLegacyCbiActions();if(window.setTimeout)window.setTimeout(removeLegacyCbiActions,0);
-    if(route==='dashboard'||route==='doh')startAutoStatus(root);else stopAutoStatus();
+    if(route==='dashboard'||route==='doh'){
+      if(window.dmSoftSwitch)window.setTimeout(function(){if(rootAlive(root)&&window.dmCurrentRoot===root)startAutoStatus(root);},0);
+      else startAutoStatus(root);
+    }else stopAutoStatus();
     if(state.statusRefreshAfterRender){
       state.statusRefreshAfterRender=false;
       scheduleBackgroundStatus(root);
     }
-    if(!(st&&st.__dmLoading))scheduleRouteWarmup(root);
-    window.setTimeout(function(){if(rootAlive(root))showRecentJob(root);},0);
-    if(route==='dashboard'||route==='doh'||route==='catalog')window.setTimeout(function(){watchNativeCatalog(root);},0);
-    if(route==='dashboard')window.setTimeout(function(){watchBackground(root,'update');resumeVersionCheck(root);},0);
-    if(route==='doh')window.setTimeout(function(){watchBackground(root,'combined');},0);
-    if(route==='catalog')window.setTimeout(function(){resumeCatalogTest(root);resumeDnscryptCatalogLatency(root);},0);
+    if(!(st&&st.__dmLoading)&&!window.dmSoftSwitch)scheduleRouteWarmup(root);
+    var routeDelay=window.dmSoftSwitch?250:0;
+    window.setTimeout(function(){if(rootAlive(root)&&window.dmCurrentRoot===root)showRecentJob(root);},routeDelay);
+    if(route==='dashboard'||route==='doh'||route==='catalog')window.setTimeout(function(){if(rootAlive(root))watchNativeCatalog(root);},routeDelay);
+    if(route==='dashboard')window.setTimeout(function(){if(rootAlive(root)){watchBackground(root,'update');resumeVersionCheck(root);}},routeDelay);
+    if(route==='doh')window.setTimeout(function(){if(rootAlive(root))watchBackground(root,'combined');},routeDelay);
+    if(route==='catalog')window.setTimeout(function(){if(rootAlive(root)){resumeCatalogTest(root);resumeDnscryptCatalogLatency(root);}},routeDelay);
     if(!state.profileResumeStarted&&route==='doh')window.setTimeout(function(){
       if(rootAlive(root))resumeRunningProfile(root);
     },0);
@@ -10492,8 +10536,9 @@ return baseclass.extend({
     },0);
     return root;
   },
-  remove:function(){stopAutoStatus();if(window.dmTabPrefetchCleanup)window.dmTabPrefetchCleanup();}
+  remove:function(){stopAutoStatus();if(window.dmTabPrefetchCleanup)window.dmTabPrefetchCleanup();if(window.dmPagePopstate){window.removeEventListener('popstate',window.dmPagePopstate);window.dmPagePopstate=null;}}
 });
+return managerView;
 EOF_COMMON
     chmod 0644 "$COMMON_STAGE"
     mv -f "$COMMON_STAGE" "$COMMON_FILE" || {
