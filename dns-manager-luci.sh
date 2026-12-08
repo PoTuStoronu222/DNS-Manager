@@ -9340,7 +9340,7 @@ function scheduleBackgroundStatus(root,initial){
         if(loading){loading.hidden=true;renderHeader(root,cachedHeaderStatus(),state.statusError);root.querySelector('#dm-header .dm-header').appendChild(btn('Повторить','cbi-button-neutral',function(){loading.hidden=false;renderHeader(root,cachedHeaderStatus(),'Загружаю данные…');scheduleBackgroundStatus(root,true);}));}
       }else render(root,window.dmState||{});
     });
-  },softSwitch?150:0);
+  },softSwitch?600:0);
 }
 function checkUpdate(root,force){
   if(state.updatingAll||(state.versionCheck&&state.versionCheck.running))return;
@@ -10416,15 +10416,15 @@ var managerView=baseclass.extend({
       scheduleBackgroundStatus(root,true);
     }else render(root,st||{});
     removeLegacyCbiActions();if(window.setTimeout)window.setTimeout(removeLegacyCbiActions,0);
+    var routeDelay=window.dmSoftSwitch?600:0;
     if(route==='dashboard'||route==='doh'){
-      if(window.dmSoftSwitch)window.setTimeout(function(){if(rootAlive(root)&&window.dmCurrentRoot===root)startAutoStatus(root);},0);
+      if(window.dmSoftSwitch)window.setTimeout(function(){if(rootAlive(root)&&window.dmCurrentRoot===root)startAutoStatus(root);},routeDelay);
       else startAutoStatus(root);
     }else stopAutoStatus();
     if(state.statusRefreshAfterRender){
       state.statusRefreshAfterRender=false;
       scheduleBackgroundStatus(root);
     }
-    var routeDelay=window.dmSoftSwitch?250:0;
     window.setTimeout(function(){if(rootAlive(root)&&window.dmCurrentRoot===root)showRecentJob(root);},routeDelay);
     if(route==='dashboard'||route==='doh'||route==='catalog')window.setTimeout(function(){if(rootAlive(root))watchNativeCatalog(root);},routeDelay);
     if(route==='dashboard')window.setTimeout(function(){if(rootAlive(root)){watchBackground(root,'update');resumeVersionCheck(root);}},routeDelay);
@@ -10432,16 +10432,16 @@ var managerView=baseclass.extend({
     if(route==='catalog')window.setTimeout(function(){if(rootAlive(root)){resumeCatalogTest(root);resumeDnscryptCatalogLatency(root);}},routeDelay);
     if(!state.profileResumeStarted&&route==='doh')window.setTimeout(function(){
       if(rootAlive(root))resumeRunningProfile(root);
-    },0);
+    },routeDelay);
     if(!state.regionalResumeStarted&&route==='doh')window.setTimeout(function(){
       if(rootAlive(root))resumeRegional(root);
-    },0);
+    },routeDelay);
     if(!state.settingResumeStarted&&(route==='doh'||route==='network'))window.setTimeout(function(){
       if(rootAlive(root))resumeSetting(root);
-    },0);
+    },routeDelay);
     if(!state.actionResumeStarted)window.setTimeout(function(){
       if(rootAlive(root))resumeAction(root);
-    },0);
+    },routeDelay);
     return root;
   },
   remove:function(){stopAutoStatus();if(window.dmPagePopstate){window.removeEventListener('popstate',window.dmPagePopstate);window.dmPagePopstate=null;}}

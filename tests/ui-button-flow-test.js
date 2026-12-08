@@ -135,9 +135,9 @@ async function testCachedReadOnly(){
   if(controls.some(x=>!x.disabled)||!messages.includes('Обновляю данные…'))throw Error('cached state was not marked read-only');
 }
 async function testInitialStatusDuringJob(){
-  let route='dashboard',timer,drawn=[];
-  const root={},ctx={window:{dmCurrentRoot:root,setTimeout:fn=>{timer=fn;return 1;},clearTimeout:()=>{}},state:{busy:true,jobRunning:true,catalogLoading:true},document:{activeElement:{tagName:'INPUT'}},
-    rootAlive:()=>true,currentRoute:()=>route,ensureStatusPromise:r=>Promise.resolve({ok:true,route:r,dnscrypt_engine:ctx.engine}),
+  let route='dashboard',timer,delayMs,drawn=[],requests=0;
+  const root={},ctx={window:{dmCurrentRoot:root,setTimeout:(fn,ms)=>{timer=fn;delayMs=ms;return 1;},clearTimeout:()=>{}},state:{busy:true,jobRunning:true,catalogLoading:true},document:{activeElement:{tagName:'INPUT'}},
+    rootAlive:()=>true,currentRoute:()=>route,ensureStatusPromise:r=>{requests++;return Promise.resolve({ok:true,route:r,dnscrypt_engine:ctx.engine});},
     applyStatusToCurrentRoot:(st,r)=>drawn.push([st,r]),scheduleRouteWarmup:()=>{}};
   root.contains=()=>true;
   vm.createContext(ctx);vm.runInContext(extract('function scheduleBackgroundStatus(root,initial){','function checkUpdate(root,force){'),ctx);
@@ -146,6 +146,7 @@ async function testInitialStatusDuringJob(){
     const last=drawn.pop();if(!last||last[0].dnscrypt_engine!==engine||last[1]!==tab)throw Error('initial status blocked on '+engine+'/'+tab);
   }
   ctx.scheduleBackgroundStatus(root,false);timer();await delay();if(drawn.length)throw Error('background refresh interrupted an active action');
+  ctx.window.dmSoftSwitch=true;route='dashboard';ctx.scheduleBackgroundStatus(root,true);if(delayMs!==600)throw Error('rapid navigation not deferred');const before=requests;route='time';timer();await delay();if(requests!==before)throw Error('left page still fetched status');
 }
 async function testAdditionalRouteCache(){
   const store={};let failDevices=false,failCatalog=false,failLog=false;
