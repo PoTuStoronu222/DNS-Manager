@@ -128,7 +128,7 @@ async function testRouteCache(){
 }
 async function testCachedReadOnly(){
   const controls=[{disabled:false},{disabled:false}],messages=[];
-  const root={querySelector:()=>({appendChild:x=>messages.push(x)}),querySelectorAll:()=>controls};
+  const root={classList:{contains:()=>false,add:()=>{}},querySelector:()=>({appendChild:x=>messages.push(x)}),querySelectorAll:()=>controls};
   const ctx={document:{querySelectorAll:()=>[]},state:{statusFromCache:true,statusError:'',activeTab:'dashboard'},currentRoute:()=> 'dashboard',renderHeader:(root,st,notice)=>messages.push(notice),renderOverview:()=>{},setActiveTab:()=>{},E:(tag,attrs,text)=>({tag,attrs,text})};
   vm.createContext(ctx);vm.runInContext(extract('function render(root,st){','function routeStatusCall(){'),ctx);
   ctx.render(root,{ok:true});
