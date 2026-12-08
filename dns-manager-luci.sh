@@ -9331,7 +9331,7 @@ function scheduleBackgroundStatus(root,initial){
     window.dmStatusRefreshTimer=null;
     if(!rootAlive(root)||window.dmCurrentRoot!==root||currentRoute()!==route)return;
     ensureStatusPromise(route).then(function(st){
-      if(window.dmCurrentRoot===root&&(initial||(!state.busy&&!state.jobRunning&&!state.catalogLoading&&!(root.contains(document.activeElement)&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))))){applyStatusToCurrentRoot(st,route);if(initial&&!softSwitch)scheduleRouteWarmup(root);}
+      if(window.dmCurrentRoot===root&&(initial||(!state.busy&&!state.jobRunning&&!state.catalogLoading&&!(root.contains(document.activeElement)&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))))){applyStatusToCurrentRoot(st,route);}
     }).catch(function(err){
       if(!rootAlive(root)||window.dmCurrentRoot!==root||currentRoute()!==route)return;
       state.statusError=withRpcError('Не удалось загрузить состояние DNS Manager.',err);
@@ -9341,97 +9341,6 @@ function scheduleBackgroundStatus(root,initial){
       }else render(root,window.dmState||{});
     });
   },softSwitch?150:0);
-}
-// Warm one read-only request at a time, only while this page is idle.
-function warmupFetch(route,allowed){
-  function get(fn){if(!allowed())return Promise.reject(new Error('warmup stopped'));return fn();}
-  if(route==='dashboard')return get(function(){return callStatus(0);}).then(function(st){return {data:st,aux:null};});
-  if(route==='doh')return get(callDohStatus).then(function(st){return {data:st,aux:null};});
-  if(route==='network')return get(callNetworkStatus).then(function(st){return {data:st,aux:null};});
-  if(route==='time')return get(callTimeStatus).then(function(st){return {data:st,aux:null};});
-  if(route==='log')return get(function(){return callLog(160,state.querySearch||'',state.queryGroup===false?'0':'1');}).then(function(log){
-    if(!log||log.ok!==true)throw new Error('log unavailable');
-    var st=Object.assign({},log);delete st.log;delete st.query_log;delete st.query_status;
-    return {data:st,aux:{log:stripAnsi(String(log.log||'')).slice(-131072),queryLog:stripAnsi(String(log.query_log||'')).slice(-131072),queryStatus:log.query_status||'unsupported'}};
-  });
-  if(route==='devices')return get(callDohStatus).then(function(st){
-    return get(callLanDevices).then(function(devices){
-      if(!devices||devices.ok!==true||!Array.isArray(devices.devices))throw new Error('devices unavailable');
-      return {data:st,aux:{devices:devices}};
-    });
-  });
-  if(route==='catalog')return get(callDohStatus).then(function(st){
-    if(!st||st.ok!==true)throw new Error('catalog status unavailable');
-    var selector='grouped:'+(st.dnscrypt_engine==='dnscrypt-proxy2'?'native:':'')+'all';
-    return get(function(){return callCatalog(selector,0,18,0);}).then(function(catalog){
-      if(!catalog||catalog.ok!==true||!Array.isArray(catalog.servers))throw new Error('catalog unavailable');
-      return get(callPageMeta).then(function(meta){
-        if(!meta||meta.ok!==true)throw new Error('catalog status unavailable');
-        return {data:Object.assign({},st,meta),aux:{catalog:catalog,limit:18,selector:selector}};
-      });
-    });
-  });
-  return Promise.reject(new Error('unsupported warmup'));
-}
-function setupTabPrefetch(root){
-  if(window.dmTabPrefetchCleanup)window.dmTabPrefetchCleanup();
-  var timer=null,pending=false,generation=window.dmCacheGeneration||0;
-  function allowed(){
-    return generation===(window.dmCacheGeneration||0)&&rootAlive(root)&&window.dmCurrentRoot===root&&!document.hidden&&
-      !state.statusFromCache&&!state.busy&&!state.jobRunning&&!state.catalogLoading&&!state.logLoading&&!state.lanDevicesLoading&&
-      !state.updatingAll&&!state.managerUpdating&&!state.hdpUpdating&&!(state.versionCheck&&state.versionCheck.running)&&
-      !Object.keys(window.dmStatusPromises||{}).length;
-  }
-  function prefetch(ev){
-    var link=ev.target&&ev.target.closest&&ev.target.closest('a[href*="/dns-manager/"]');
-    var match=link&&String(link.getAttribute('href')||'').match(/\/dns-manager\/(dashboard|doh|slots|devices|network|time|catalog|log)(?:[?#]|$)/);
-    if(!match||match[1]===currentRoute()||pending||window.dmWarmupBusy)return;
-    var route=match[1]==='slots'?'doh':match[1],key=statusCacheKey(route);
-    if(routeCacheEntry(key)||!allowed())return;
-    if(timer)window.clearTimeout(timer);
-    timer=window.setTimeout(function(){
-      timer=null;if(!allowed()||routeCacheEntry(key)||window.dmWarmupBusy)return;
-      pending=true;window.dmWarmupBusy=true;
-      callRuntime().then(function(rt){
-        if(!allowed()||!rt||rt.ok!==true||rt.memory_available_kb==null||!isFinite(Number(rt.memory_available_kb))||Number(rt.memory_available_kb)<32768||
-           rt.cpu_load==null||!isFinite(Number(rt.cpu_load))||Number(rt.cpu_load)>75)return null;
-        return warmupFetch(route,allowed);
-      }).then(function(v){
-        if(allowed()&&v&&v.data&&v.data.ok===true&&!routeCacheEntry(key))saveRouteCache(key,v.data,v.aux);
-      }).catch(function(){}).then(function(){pending=false;window.dmWarmupBusy=false;});
-    },100);
-  }
-  ['mouseover','focusin','touchstart'].forEach(function(name){document.addEventListener(name,prefetch,true);});
-  window.dmTabPrefetchCleanup=function(){
-    if(timer)window.clearTimeout(timer);
-    ['mouseover','focusin','touchstart'].forEach(function(name){document.removeEventListener(name,prefetch,true);});
-    window.dmTabPrefetchCleanup=null;
-  };
-}
-function scheduleRouteWarmup(root){
-  var routes=['doh','network','time','dashboard','devices','catalog','log'],index=0;
-  var originalRoute=currentRoute(),generation=window.dmCacheGeneration||0;
-  function allowed(){
-    return generation===(window.dmCacheGeneration||0)&&rootAlive(root)&&window.dmCurrentRoot===root&&currentRoute()===originalRoute&&!document.hidden&&
-      !state.statusFromCache&&!state.busy&&!state.jobRunning&&!state.catalogLoading&&!state.logLoading&&!state.lanDevicesLoading&&
-      !state.updatingAll&&!state.managerUpdating&&!state.hdpUpdating&&!(state.versionCheck&&state.versionCheck.running)&&
-      !Object.keys(window.dmStatusPromises||{}).length;
-  }
-  function next(){
-    if(generation!==(window.dmCacheGeneration||0)||!rootAlive(root)||window.dmCurrentRoot!==root||currentRoute()!==originalRoute||index>=routes.length)return;
-    if(!allowed()||window.dmWarmupBusy){window.setTimeout(next,10000);return;}
-    var route=routes[index++],key=statusCacheKey(route);
-    if(routeCacheEntry(key)){window.setTimeout(next,1000);return;}
-    window.dmWarmupBusy=true;
-    callRuntime().then(function(rt){
-      if(!allowed()||!rt||rt.ok!==true||rt.memory_available_kb==null||!isFinite(Number(rt.memory_available_kb))||Number(rt.memory_available_kb)<32768||
-         rt.cpu_load==null||!isFinite(Number(rt.cpu_load))||Number(rt.cpu_load)>75)return null;
-      return warmupFetch(route,allowed);
-    }).then(function(v){
-      if(allowed()&&v&&v.data&&v.data.ok===true&&!routeCacheEntry(key))saveRouteCache(key,v.data,v.aux);
-    }).catch(function(){}).then(function(){window.dmWarmupBusy=false;window.setTimeout(next,3000);});
-  }
-  window.setTimeout(next,3000);
 }
 function checkUpdate(root,force){
   if(state.updatingAll||(state.versionCheck&&state.versionCheck.running))return;
@@ -10498,7 +10407,7 @@ var managerView=baseclass.extend({
     root.appendChild(E('nav',{'class':'dm-mobile-nav','aria-label':'Разделы DNS Manager'},mobileItems.map(mobileLink).concat([E('details',{'class':'dm-mobile-more'},[E('summary',{},[E('span',{'class':'dm-mobile-icon','aria-hidden':'true'},'⋯'),E('span',{},'Ещё')]),E('div',{'class':'dm-mobile-menu'},moreItems.map(mobileLink).concat([E('a',{'class':'dm-mobile-link','href':L.url('admin/status/overview')},'← Вернуться в LuCI')]))])])));
     var pageInfo={doh:['Защищённый DNS','Настройки движка и профилей DNS.'],slots:['DNS-серверы','Выбор и настройка DNS-серверов.'],devices:['Устройства','DNS для устройств вашей сети.'],network:['Сеть','Проверка DNS, журнал и сетевые настройки.'],time:['Время','Серверы точного времени роутера.'],catalog:['Каталог DNS','Выбор и проверка DNS-серверов.'],log:['Журнал','DNS-запросы, события и ошибки.']}[route];
     ids.forEach(function(id){root.appendChild(E('section',{'id':id}));if(id==='dm-header'&&pageInfo)root.appendChild(E('section',{'id':'dm-page-title'},[E('h1',{},pageInfo[0]),E('p',{},pageInfo[1])]));});
-    injectStyle(root);window.dmState=st||{};state.activeTab=route;window.dmCurrentRoot=root;setupTabPrefetch(root);
+    injectStyle(root);window.dmState=st||{};state.activeTab=route;window.dmCurrentRoot=root;
     setupPageNavigation(root);
     if(st&&st.__dmLoading){
       renderHeader(root,cachedHeaderStatus(),'Загружаю данные…');
@@ -10515,7 +10424,6 @@ var managerView=baseclass.extend({
       state.statusRefreshAfterRender=false;
       scheduleBackgroundStatus(root);
     }
-    if(!(st&&st.__dmLoading)&&!window.dmSoftSwitch)scheduleRouteWarmup(root);
     var routeDelay=window.dmSoftSwitch?250:0;
     window.setTimeout(function(){if(rootAlive(root)&&window.dmCurrentRoot===root)showRecentJob(root);},routeDelay);
     if(route==='dashboard'||route==='doh'||route==='catalog')window.setTimeout(function(){if(rootAlive(root))watchNativeCatalog(root);},routeDelay);
@@ -10536,7 +10444,7 @@ var managerView=baseclass.extend({
     },0);
     return root;
   },
-  remove:function(){stopAutoStatus();if(window.dmTabPrefetchCleanup)window.dmTabPrefetchCleanup();if(window.dmPagePopstate){window.removeEventListener('popstate',window.dmPagePopstate);window.dmPagePopstate=null;}}
+  remove:function(){stopAutoStatus();if(window.dmPagePopstate){window.removeEventListener('popstate',window.dmPagePopstate);window.dmPagePopstate=null;}}
 });
 return managerView;
 EOF_COMMON

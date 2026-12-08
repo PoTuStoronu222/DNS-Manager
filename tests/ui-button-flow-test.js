@@ -140,7 +140,7 @@ async function testInitialStatusDuringJob(){
     rootAlive:()=>true,currentRoute:()=>route,ensureStatusPromise:r=>Promise.resolve({ok:true,route:r,dnscrypt_engine:ctx.engine}),
     applyStatusToCurrentRoot:(st,r)=>drawn.push([st,r]),scheduleRouteWarmup:()=>{}};
   root.contains=()=>true;
-  vm.createContext(ctx);vm.runInContext(extract('function scheduleBackgroundStatus(root,initial){','// Warm one read-only request'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function scheduleBackgroundStatus(root,initial){','function checkUpdate(root,force){'),ctx);
   for(const engine of ['https-dns-proxy','dnscrypt-proxy2'])for(const tab of ['dashboard','doh','slots','devices','network','time','catalog','log']){
     ctx.engine=engine;route=tab;ctx.scheduleBackgroundStatus(root,true);timer();await delay();
     const last=drawn.pop();if(!last||last[0].dnscrypt_engine!==engine||last[1]!==tab)throw Error('initial status blocked on '+engine+'/'+tab);
@@ -166,43 +166,6 @@ async function testAdditionalRouteCache(){
   failDevices=true;failCatalog=true;failLog=true;
   const previous={...store};for(const route of ['devices','catalog','log'])await ctx.ensureStatusPromise(route);
   for(const route of ['devices','catalog','log'])if(store['dns-manager-route-2.78-'+route]!==previous['dns-manager-route-2.78-'+route])throw Error('failed '+route+' replaced good cache');
-}
-async function testSequentialWarmup(){
-  let active=0,max=0,calls=[],allowed=true;
-  const rpc=(name,result)=>()=>{calls.push(name);active++;max=Math.max(max,active);return Promise.resolve().then(()=>{active--;return result;});};
-  const ctx={window:{},state:{},Date,JSON,Promise,Object,Array,Error,stripAnsi:s=>s,
-    callStatus:rpc('status',{ok:true}),callDohStatus:rpc('doh',{ok:true}),callNetworkStatus:rpc('network',{ok:true}),callTimeStatus:rpc('time',{ok:true}),
-    callLanDevices:rpc('devices',{ok:true,devices:[]}),callCatalog:rpc('catalog',{ok:true,servers:[]}),callPageMeta:rpc('meta',{ok:true}),callLog:rpc('log',{ok:true,log:'x',luci_version:'2.26',watchdog_last_check:200})};
-  vm.createContext(ctx);vm.runInContext(extract('function routeStatusCall(){','function checkUpdate(root,force){'),ctx);
-  const catalog=await ctx.warmupFetch('catalog',()=>allowed),devices=await ctx.warmupFetch('devices',()=>allowed);
-  if(max!==1||calls.join(',')!=='doh,catalog,meta,doh,devices'||!catalog.aux.catalog||!devices.aux.devices)throw Error('warmup was not sequential');
-  const log=await ctx.warmupFetch('log',()=>allowed);
-  if(log.data.luci_version!=='2.26'||log.data.watchdog_last_check!==200||log.data.log!==undefined||log.aux.log!=='x')throw Error('log warmup lost header metadata');
-  let blocked=false;allowed=false;await ctx.warmupFetch('log',()=>allowed).catch(()=>{blocked=true;});if(!blocked||calls.filter(x=>x==='log').length!==1)throw Error('warmup ignored idle guard');
-}
-async function testWarmupResourceGuard(){
-  let timers=[],reads=0,runtimeCalls=0,ram=20000,cpu=0,hidden=false;
-  const root={},ctx={window:{dmCurrentRoot:null,setTimeout:f=>{timers.push(f);}},document:{get hidden(){return hidden;}},state:{},Date,JSON,Promise,Object,Array,Error,
-    currentRoute:()=> 'dashboard',rootAlive:()=>true,callRuntime:()=>{runtimeCalls++;return Promise.resolve({ok:true,memory_available_kb:ram,cpu_load:cpu});},
-    callDohStatus:()=>{reads++;return Promise.resolve({ok:true});}};
-  ctx.window.dmCurrentRoot=root;
-  vm.createContext(ctx);vm.runInContext(extract('function routeStatusCall(){','function checkUpdate(root,force){'),ctx);
-  ctx.scheduleRouteWarmup(root);timers.shift()();await delay();
-  if(reads)throw Error('warmup ran with low available memory');
-  ram=100000;cpu=90;timers.shift()();await delay();
-  if(reads)throw Error('warmup ran with high CPU');
-  cpu=0;hidden=true;timers.shift()();await delay();
-  if(reads||runtimeCalls!==2)throw Error('warmup ran in hidden tab');
-  hidden=false;ctx.state.busy=true;timers.shift()();await delay();
-  if(reads||runtimeCalls!==2)throw Error('warmup ran during action');
-  ctx.state.busy=false;
-  for(const flag of ['updatingAll','managerUpdating','hdpUpdating','lanDevicesLoading']){
-    ctx.state[flag]=true;timers.shift()();await delay();
-    if(reads||runtimeCalls!==2)throw Error('warmup ran during '+flag);
-    ctx.state[flag]=false;
-  }
-  ctx.state.versionCheck={running:true};timers.shift()();await delay();
-  if(reads||runtimeCalls!==2)throw Error('warmup ran during update check');
 }
 async function testResumeCache(){
   let resolveJob, feedback=[];
@@ -830,4 +793,4 @@ async function testCatalogProtocolOnFirstOpen(){
   await ctx.routeStatusCall('catalog');
   if(selectors.join()!=='grouped:native:all,grouped:all'||state.catalogCacheSelector!=='grouped:all')throw Error('catalog did not recover from engine change');
 }
-Promise.all([testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testAdditionalRouteCache(),testSequentialWarmup(),testWarmupResourceGuard(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});
+Promise.all([testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testAdditionalRouteCache(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});
