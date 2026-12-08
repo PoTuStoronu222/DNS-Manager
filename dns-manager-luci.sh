@@ -8680,6 +8680,8 @@ function renderTime(root,st){
   presets.forEach(function(x){
     var active=preset===x[0];
     var locked=state.busySetting==='ntp';
+    var addresses=ntpPresetServers(x[0]).split(', '), addressNodes=[x[2]+' · '];
+    addresses.forEach(function(ip,i){if(i)addressNodes.push(' ');addressNodes.push(E('span',{'style':'white-space:nowrap'},ip+(i<addresses.length-1?',':'')));});
     var attrs={'type':'button','class':'dm-toggle-card'+(active?' is-on':''),'aria-pressed':active?'true':'false','click':function(){
       if(state.busySetting==='ntp'||active)return;
       state.busy=true;state.busySetting='ntp';state.pageNotice.time='Применяю набор серверов времени…';state.timeNoticeType='info';
@@ -8700,7 +8702,7 @@ function renderTime(root,st){
     }};
     if(locked)attrs.disabled=true;
     body.push(E('div',{'style':'margin-bottom:8px'},[E('button',attrs,[
-      E('span',{'class':'dm-toggle-main'},[E('span',{'class':'dm-setting-title'},x[1]),E('span',{'class':'dm-setting-desc'},x[2]+' · '+ntpPresetServers(x[0]))]),
+      E('span',{'class':'dm-toggle-main'},[E('span',{'class':'dm-setting-title'},x[1]),E('span',{'class':'dm-setting-desc'},addressNodes)]),
       E('span',{'class':'dm-toggle-side'},[badge(active?'dm-ok':'dm-muted',active?'выбрано':'выбрать')])
     ])]));
   });
