@@ -2555,11 +2555,12 @@ awk '/^dnsmasq_restart_checked\(\) \{/,/^}$/ { print }' dns-manager.sh > "$tmp/d
 [ -s "$tmp/dnsmasq_restart_checked.sh" ] || fail "dnsmasq restart helper extraction"
 sh -n "$tmp/dnsmasq_diagnostics.sh" || fail "dnsmasq diagnostics helper syntax"
 sh -n "$tmp/dnsmasq_restart_checked.sh" || fail "dnsmasq restart helper syntax"
-# Preserve real restart failures while describing the successful DHCP check.
+# Suppress the expected DHCP probe only on a successful restart.
 sed "s|/etc/init.d/dnsmasq|$tmp/mock-dnsmasq|" "$tmp/dnsmasq_restart_checked.sh" > "$tmp/dnsmasq_restart_mock.sh"
 cat > "$tmp/mock-dnsmasq" <<'EOF_DNSMASQ_MOCK'
 #!/bin/sh
-printf '%s\n' 'udhcpc: no lease, failing'
+printf '%s\n' 'udhcpc: started, v1.37.0' 'udhcpc: broadcasting discover' 'udhcpc: no lease, failing'
+[ -z "${MOCK_WARNING:-}" ] || printf '%s\n' "$MOCK_WARNING"
 exit "${MOCK_RESTART_RC:-0}"
 EOF_DNSMASQ_MOCK
 chmod +x "$tmp/mock-dnsmasq"
@@ -2572,8 +2573,12 @@ chmod +x "$tmp/mock-dnsmasq"
     dnsmasq_failure_diagnostics() { :; }
     : > "$tmp/dnsmasq-test.log"
     MOCK_RESTART_RC=0; export MOCK_RESTART_RC
+    dnsmasq_restart_checked > "$tmp/dnsmasq-test.out" || exit 1
+    [ ! -s "$tmp/dnsmasq-test.log" ] && [ ! -s "$tmp/dnsmasq-test.out" ] || exit 1
+    MOCK_WARNING='warning: unexpected dnsmasq issue'; export MOCK_WARNING
     dnsmasq_restart_checked > /dev/null || exit 1
-    grep -Fq 'аренда не получена; команда запуска завершилась успешно' "$tmp/dnsmasq-test.log" || exit 1
+    grep -Fq "$MOCK_WARNING" "$tmp/dnsmasq-test.log" || exit 1
+    unset MOCK_WARNING
     : > "$tmp/dnsmasq-test.log"
     MOCK_RESTART_RC=1; export MOCK_RESTART_RC
     if dnsmasq_restart_checked > /dev/null; then exit 1; fi

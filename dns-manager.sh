@@ -4251,7 +4251,8 @@ EOF_DNSMASQ_DIAG
 }
 
 dnsmasq_restart_checked() {
-    local _dnsmasq_output _dnsmasq_rc _dnsmasq_line
+    local _dnsmasq_output _dnsmasq_rc _dnsmasq_line _dnsmasq_reported
+    _dnsmasq_reported=0
     _dnsmasq_output="$TMP_DIR/dnsmasq-restart-$"
     : > "$_dnsmasq_output" || {
         err_msg "Не удалось подготовить запись вывода перезапуска dnsmasq."
@@ -4262,12 +4263,18 @@ dnsmasq_restart_checked() {
     _dnsmasq_rc=$?
 
     if [ -s "$_dnsmasq_output" ]; then
-        apply_progress "Вывод перезапуска dnsmasq. udhcpc может проверять наличие другого DHCP-сервера; результат оценивается вместе с кодом запуска:"
         while IFS= read -r _dnsmasq_line; do
             [ -n "$_dnsmasq_line" ] || continue
-            if [ "$_dnsmasq_rc" -eq 0 ] && [ "$_dnsmasq_line" = 'udhcpc: no lease, failing' ]; then
-                log_msg 'Проверка DHCP при запуске dnsmasq: аренда не получена; команда запуска завершилась успешно.'
-            elif [ "$_dnsmasq_rc" -ne 0 ] || printf '%s\n' "$_dnsmasq_line" | grep -Eiq 'fail|error|warn|ошибк'; then
+            if [ "$_dnsmasq_rc" -eq 0 ]; then
+                case "$_dnsmasq_line" in
+                    'udhcpc: started, v'*|'udhcpc: broadcasting discover'|'udhcpc: no lease, failing') continue ;;
+                esac
+            fi
+            if [ "$_dnsmasq_reported" -eq 0 ]; then
+                apply_progress "Вывод перезапуска dnsmasq:"
+                _dnsmasq_reported=1
+            fi
+            if [ "$_dnsmasq_rc" -ne 0 ] || printf '%s\n' "$_dnsmasq_line" | grep -Eiq 'fail|error|warn|ошибк'; then
                 log_msg "Перезапуск dnsmasq: $_dnsmasq_line"
             fi
             [ "${APPLY_OUTPUT_QUIET:-0}" = 1 ] || printf "    %s\n" "$_dnsmasq_line"
