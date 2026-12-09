@@ -3382,9 +3382,9 @@ detect_runtime_force_state() {
     done
     if command -v nft >/dev/null 2>&1 && nft list table inet fw4 >/dev/null 2>&1; then
         _rt="$(nft -a list ruleset 2>/dev/null || true)"
-        _nft_ports="$(printf '%s\n' "$_rt" | awk -v ld="$_lan_dev" -v li="$_lan_if" -v steer="${STEER_DNS_ACTIVE:-0}" '
-            /^table / { steer_table=($2=="inet" && $3=="steer") }
-            steer==1 && steer_table { next }
+        _nft_ports="$(printf '%s\n' "$_rt" | awk -v ld="$_lan_dev" -v li="$_lan_if" -v steer="${STEER_DNS_ACTIVE:-0}" -v manager="$_manager_force" '
+            /^table / { steer_table=($2=="inet" && $3=="steer"); manager_table=($2=="inet" && $3=="fw4") }
+            (steer==1 && steer_table) || (manager==1 && manager_table) { next }
             /iifname[[:space:]]+"[^"]+"/ && /dport[[:space:]]+53/ && /(redirect[[:space:]]+to[[:space:]]+:[0-9]+|dnat[[:space:]]+to[[:space:]]+[^[:space:]]+:[0-9]+)/ {
                 ok=0
                 if ($0 ~ /iifname[[:space:]]+"br-lan"/) ok=1
@@ -3400,7 +3400,7 @@ detect_runtime_force_state() {
         if [ -n "$_nft_ports" ]; then
             FORCE_RUNTIME_ACTIVE=1
             for _p in $_nft_ports; do FORCE_RUNTIME_TARGETS="$FORCE_RUNTIME_TARGETS $_p"; done
-            [ "$_manager_force" = 1 ] || _external=1
+            _external=1
         fi
     elif command -v iptables-save >/dev/null 2>&1; then
         _rt="$(iptables-save -t nat 2>/dev/null || true)"
@@ -3912,23 +3912,10 @@ doh_status_json() {
     STEER_DNS_ACTIVE=0; STEER_DNS_SOURCE=none
     detect_steer_dns_runtime >/dev/null 2>&1 || true
 
-    _force_external=0; _force_source=none
-    _fw_secs="$(uci show firewall 2>/dev/null | sed -n 's/^firewall\.\([^.=]*\)=redirect$/\1/p')"
-    for _sec in $_fw_secs; do
-        [ "$(uci -q get firewall.$_sec.disabled 2>/dev/null)" = 1 ] && continue
-        runtime_lan_input_match "$(uci -q get firewall.$_sec.src 2>/dev/null || true)" || continue
-        _sd="$(uci -q get firewall.$_sec.src_dport 2>/dev/null || true)"
-        printf '%s\n' "$_sd" | tr ' ' '\n' | grep -qxF 53 2>/dev/null || continue
-        _target="$(uci -q get firewall.$_sec.target 2>/dev/null || true)"
-        case "$_target" in DNAT|dnat|REDIRECT|redirect) ;; *) continue;; esac
-        _dp="$(uci -q get firewall.$_sec.dest_port 2>/dev/null || true)"
-        [ -n "$_dp" ] || continue
-        case "$_dp" in 53|53-53) continue;; esac
-        if [ "$_force_manager" != 1 ] && { [ "$STEER_DNS_ACTIVE" != 1 ] || [ "$_dp" != 5300 ]; }; then
-            _force_external=1
-            _force_source="$_dp"
-        fi
-    done
+    # Use the same live-rule check as the toggle readback. Run it in a
+    # subshell so its temporary variables cannot change this status response.
+    _force_external="$(detect_runtime_force_state; printf '%s' "$FORCE_RUNTIME_EXTERNAL")"
+    _force_source=none
     _zapret_running=0
     ps w 2>/dev/null | grep -Eq '[z]ms([[:space:]]|/)|[z]apret([[:space:]]|/)|[z]apret2([[:space:]]|/)|[z]aproxy2([[:space:]]|/)' && _zapret_running=1
 
@@ -4125,24 +4112,10 @@ status_json() {
     steer_service_running && _steer_running=1 || true
     detect_steer_dns_runtime >/dev/null 2>&1 || true
 
-    _force_external=0
-    _force_targets=""
-    _fw_secs="$(uci show firewall 2>/dev/null | sed -n 's/^firewall\.\([^.=]*\)=redirect$/\1/p')"
-    for _sec in $_fw_secs; do
-        [ "$(uci -q get "firewall.$_sec.disabled" 2>/dev/null)" = 1 ] && continue
-        runtime_lan_input_match "$(uci -q get "firewall.$_sec.src" 2>/dev/null || true)" || continue
-        _sd="$(uci -q get "firewall.$_sec.src_dport" 2>/dev/null || true)"
-        printf '%s\n' "$_sd" | tr ' ' '\n' | grep -qxF 53 2>/dev/null || continue
-        _target="$(uci -q get "firewall.$_sec.target" 2>/dev/null || true)"
-        case "$_target" in DNAT|dnat|REDIRECT|redirect) ;; *) continue;; esac
-        _dp="$(uci -q get "firewall.$_sec.dest_port" 2>/dev/null || true)"
-        [ -n "$_dp" ] || continue
-        case "$_dp" in 53|53-53) continue;; esac
-        if [ "$_force_manager" != 1 ] && { [ "${STEER_DNS_ACTIVE:-0}" != 1 ] || [ "$_dp" != 5300 ]; }; then
-            _force_external=1
-            _force_targets="$_force_targets $_dp"
-        fi
-    done
+    # Live nftables rules can exist without a corresponding UCI redirect.
+    _runtime_force="$(detect_runtime_force_state; printf '%s|%s' "$FORCE_RUNTIME_EXTERNAL" "$FORCE_RUNTIME_TARGETS")"
+    _force_external="${_runtime_force%%|*}"
+    _force_targets="${_runtime_force#*|}"
 
     _zapret_running=0
     ps w 2>/dev/null | grep -Eq '[z]ms([[:space:]]|/)|[z]apret([[:space:]]|/)|[z]apret2([[:space:]]|/)|[z]aproxy2([[:space:]]|/)' && _zapret_running=1
@@ -7046,6 +7019,7 @@ function forceComponentItem(st){
   if(st.dnscrypt_engine==='dnscrypt-proxy2'){
     var dnscryptForce=Number(st.dnscrypt_forced_dns)===1;
     var steerActive=Number(st.steer_dns_active)===1;
+    if(st.force_owner==='external'||yes(st.force_external))return componentItem('Принудительный DNS для устройств',badge('dm-warn','внешний перехват'));
     return componentItem('Принудительный DNS для устройств',badge(dnscryptForce?'dm-ok':steerActive?'dm-off':'dm-muted',dnscryptForce?'DNS Manager':steerActive?'перехват Steer':'выключен'));
   }
   st=st||{};

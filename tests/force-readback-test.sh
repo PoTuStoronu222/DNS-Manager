@@ -28,15 +28,20 @@ cat > "$tmp/runtime-run.sh" <<'EOF_RUNTIME'
 #!/bin/sh
 . "$1/runtime.sh"
 scenario="$2"
-cfg_get() { printf 0; }
-uci() { return 1; }
+cfg_get() { [ "$scenario" = manager_external ] && printf 1 || printf 0; }
+uci() {
+    if [ "$scenario" = manager_external ]; then
+        case "$*" in *https-dns-proxy.config.force_dns|*https-dns-proxy.config.notrack_dns) printf 1; return 0;; esac
+    fi
+    return 1
+}
 runtime_zapret_running() { return 1; }
 nft() {
     case "$*" in
         'list table inet fw4') return 0 ;;
         '-a list ruleset')
             printf '%s\n' 'table inet steer {' ' chain prerouting_dns {' '  iifname "br-lan" udp dport 53 redirect to :5300' ' }' '}'
-            if [ "$scenario" = external ]; then
+            if [ "$scenario" = external ] || [ "$scenario" = manager_external ]; then
                 printf '%s\n' 'table inet custom {' ' chain dns {' '  iifname "br-lan" udp dport 53 redirect to :5353' ' }' '}'
             fi ;;
     esac
@@ -47,4 +52,5 @@ detect_runtime_force_state
 EOF_RUNTIME
 sh "$tmp/runtime-run.sh" "$tmp" steer 0 || { echo 'FAIL: Steer rule misidentified as external' >&2; exit 1; }
 sh "$tmp/runtime-run.sh" "$tmp" external 1 || { echo 'FAIL: external rule not detected alongside Steer' >&2; exit 1; }
+sh "$tmp/runtime-run.sh" "$tmp" manager_external 1 || { echo 'FAIL: external rule not detected alongside Manager' >&2; exit 1; }
 printf '%s\n' 'OK: forced DNS readback returns valid state for every owner'

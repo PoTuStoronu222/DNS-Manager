@@ -478,7 +478,7 @@ NODE
 awk '/^status_json\(\) \{/,/^}/' dns-manager-luci.sh > "$tmp/full_status.sh"
 grep -Fq '"force_owner"' "$tmp/full_status.sh" || fail "status lacks force owner"
 grep -Fq '"steer_dns_active"' "$tmp/full_status.sh" || fail "status lacks Steer DNS state"
-grep -Fq "sed -n 's/^firewall\.\\([^.=]*\\)=redirect$/\\1/p'" "$tmp/full_status.sh" || fail "status does not detect external DNS redirects"
+grep -Fq "detect_runtime_force_state" "$tmp/full_status.sh" || fail "status does not detect live external DNS redirects"
 ok "dashboard uses one complete status RPC and preserves DNS ownership"
 
 # Selected slot assignments must remain visible even when live DoH-instance
