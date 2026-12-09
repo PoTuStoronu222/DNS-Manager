@@ -2327,9 +2327,21 @@ json_update_state() {
     esac
 }
 json_quote() {
-    _s="$1"
-    _s=$(printf '%s' "$_s" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\r/ /g; s/\t/\\t/g' | awk 'NR>1 {printf "\\n"} {printf "%s", $0}')
-    printf '"%s"' "$_s"
+    printf '"'
+    printf '%s' "$1" | awk '
+        NR > 1 { printf "\\n" }
+        {
+            for (i = 1; i <= length($0); i++) {
+                c = substr($0, i, 1)
+                if (c == "\\") printf "\\\\"
+                else if (c == "\"") printf "\\\""
+                else if (c == "\t") printf "\\t"
+                else if (c == "\r") printf " "
+                else printf "%s", c
+            }
+        }
+    '
+    printf '"'
 }
 json_error() { printf '{"ok":false,"error":'; json_quote "$1"; printf '}'; }
 json_ok() { printf '{"ok":true}'; }
@@ -5579,6 +5591,26 @@ job_execute_test_one() {
     job_record_pid "$DNSMGR_SINGLE_TEST_JOB_ID" "$DNSMGR_SINGLE_TEST_PID"
     printf '{"ok":true,"job":'; json_quote "$DNSMGR_SINGLE_TEST_JOB_ID"; printf '}'
 }
+recent_job_json() {
+    set --
+    for _recent_id in profile regional action setting engine update version test_all test_current test_one test_system; do
+        [ ! -r "$JOB_DIR/$_recent_id/state" ] || set -- "$@" "$JOB_DIR/$_recent_id/state"
+    done
+    [ "$#" -gt 0 ] || { json_error "Задача не найдена"; return; }
+    _recent_id="$(awk '
+        function finish() {
+            if ((status == "running" || status == "done" || status == "failed") && (!found || started + 0 > best)) {
+                found = 1; best = started + 0; best_id = id
+            }
+        }
+        FNR == 1 { if (NR > 1) finish(); n = split(FILENAME, path, "/"); id = path[n-1]; status = ""; started = "" }
+        /^started=/ && started == "" { started = substr($0, 9) }
+        /^status=/ { status = substr($0, 8) }
+        END { finish(); if (found) print best_id }
+    ' "$@")"
+    [ -n "$_recent_id" ] || { json_error "Задача не найдена"; return; }
+    job_json "$_recent_id"
+}
 job_json() {
     _jid="$1"; case "$_jid" in ''|*[!A-Za-z0-9_-]*) json_error "Неверный job ID"; return;; esac
     _d="$JOB_DIR/$_jid"; [ -d "$_d" ] || { json_error "Задача не найдена"; return; }
@@ -6449,7 +6481,7 @@ case "${1:-}" in
             uninstall_status) uninstall_status_json;;
             test_page_cancel) cat >/dev/null; if job_active test_page; then : > "$JOB_DIR/test_page/cancel"; fi; printf '{"ok":true}\n';;
             test_all|test_page|test_current|test_one|test_system) INPUT="$(cat 2>/dev/null || true)"; RPC_METHOD="$2"; test_json;;
-            job|job_status) INPUT="$(cat 2>/dev/null || true)"; job_json "$(jget id)";;
+            job|job_status) INPUT="$(cat 2>/dev/null || true)"; _id="$(jget id)"; if [ "$_id" = recent ]; then recent_job_json; else job_json "$_id"; fi;;
             multi) INPUT="$(cat 2>/dev/null || true)"; multi_json;;
             log) INPUT="$(cat 2>/dev/null || true)"; log_json "$(jget lines)" "$(jget search)" "$(jget grouped)";;
             *) json_error "Недопустимый метод";;
@@ -9367,6 +9399,7 @@ function scheduleBackgroundStatus(root,initial){
     if(!rootAlive(root)||window.dmCurrentRoot!==root||currentRoute()!==route)return;
     ensureStatusPromise(route).then(function(st){
       if(window.dmCurrentRoot===root&&(initial||(!state.busy&&!state.jobRunning&&!state.catalogLoading&&!(root.contains(document.activeElement)&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))))){applyStatusToCurrentRoot(st,route);}
+      startPageBackgroundTasks(root,route);
     }).catch(function(err){
       if(!rootAlive(root)||window.dmCurrentRoot!==root||currentRoute()!==route)return;
       state.statusError=withRpcError('Не удалось загрузить состояние DNS Manager.',err);
@@ -9374,6 +9407,7 @@ function scheduleBackgroundStatus(root,initial){
         var loading=root.querySelector('#dm-initial-loading');
         if(loading){loading.hidden=true;renderHeader(root,cachedHeaderStatus(),state.statusError);root.querySelector('#dm-header .dm-header').appendChild(btn('Повторить','cbi-button-neutral',function(){loading.hidden=false;renderHeader(root,cachedHeaderStatus(),'Загружаю данные…');scheduleBackgroundStatus(root,true);}));}
       }else render(root,window.dmState||{});
+      startPageBackgroundTasks(root,route);
     });
   },0);
 }
@@ -10170,7 +10204,6 @@ function pollJob(root,job,meta,done){
 
 // Recover the most recent operation when a page is opened again.
 function showRecentJob(root){
-  var ids=['profile','regional','action','setting','engine','update','version','test_all','test_current','test_one','test_system'];
   var labels={profile:'Применение профиля',regional:'Региональный DNS',action:'Изменение настроек',setting:'Изменение настройки',engine:'Смена DNS-движка',update:'Обновление',version:'Проверка версий',test_all:'Проверка каталога DNS',test_current:'Проверка выбранных DNS',test_one:'Проверка DNS',test_system:'Проверка системных DNS'};
   function read(id){return callJob(id).catch(function(){return null;});}
   function display(j){
@@ -10196,11 +10229,7 @@ function showRecentJob(root){
       window.setTimeout(function(){if(box.parentNode)box.remove();},8000);
     }
   }
-  Promise.all(ids.map(read)).then(function(jobs){
-    var recent=jobs.filter(function(j){return j&&j.ok&&(j.status==='running'||j.status==='done'||j.status==='failed');});
-    recent.sort(function(a,b){return Number(b.started||0)-Number(a.started||0);});
-    if(recent.length)display(recent[0]);
-  });
+  read('recent').then(function(j){if(j&&j.ok)display(j);});
 }
 
 function resumeRunningProfile(root){
@@ -10361,6 +10390,20 @@ function startAutoStatus(root){
     }
   },1000);
 }
+function startPageBackgroundTasks(root,route){
+  if(!rootAlive(root)||window.dmCurrentRoot!==root||currentRoute()!==route||root.__dmBackgroundStarted)return;
+  root.__dmBackgroundStarted=true;
+  if(route==='dashboard'||route==='doh')startAutoStatus(root);
+  showRecentJob(root);
+  if(route==='dashboard'||route==='doh'||route==='catalog')watchNativeCatalog(root);
+  if(route==='dashboard'){watchBackground(root,'update');resumeVersionCheck(root);}
+  if(route==='doh')watchBackground(root,'combined');
+  if(route==='catalog'){resumeCatalogTest(root);resumeDnscryptCatalogLatency(root);}
+  if(!state.profileResumeStarted&&route==='doh')resumeRunningProfile(root);
+  if(!state.regionalResumeStarted&&route==='doh')resumeRegional(root);
+  if(!state.settingResumeStarted&&(route==='doh'||route==='network'))resumeSetting(root);
+  if(!state.actionResumeStarted)resumeAction(root);
+}
 function setupPageNavigation(root){
   function navigate(url,addHistory){
     var match=String(url.pathname||'').match(/\/admin\/services\/dns-manager\/(dashboard|doh|slots|devices|network|time|catalog|log)$/);
@@ -10451,31 +10494,13 @@ var managerView=baseclass.extend({
       scheduleBackgroundStatus(root,true);
     }else render(root,st||{});
     removeLegacyCbiActions();if(window.setTimeout)window.setTimeout(removeLegacyCbiActions,0);
-    if(route==='dashboard'||route==='doh'){
-      if(window.dmSoftSwitch)window.setTimeout(function(){if(rootAlive(root)&&window.dmCurrentRoot===root)startAutoStatus(root);},0);
-      else startAutoStatus(root);
-    }else stopAutoStatus();
+    stopAutoStatus();
     if(state.statusRefreshAfterRender){
       state.statusRefreshAfterRender=false;
       scheduleBackgroundStatus(root);
+    }else if(!st||!st.__dmLoading){
+      window.setTimeout(function(){startPageBackgroundTasks(root,route);},0);
     }
-    window.setTimeout(function(){if(rootAlive(root)&&window.dmCurrentRoot===root)showRecentJob(root);},0);
-    if(route==='dashboard'||route==='doh'||route==='catalog')window.setTimeout(function(){if(rootAlive(root))watchNativeCatalog(root);},0);
-    if(route==='dashboard')window.setTimeout(function(){if(rootAlive(root)){watchBackground(root,'update');resumeVersionCheck(root);}},0);
-    if(route==='doh')window.setTimeout(function(){if(rootAlive(root))watchBackground(root,'combined');},0);
-    if(route==='catalog')window.setTimeout(function(){if(rootAlive(root)){resumeCatalogTest(root);resumeDnscryptCatalogLatency(root);}},0);
-    if(!state.profileResumeStarted&&route==='doh')window.setTimeout(function(){
-      if(rootAlive(root))resumeRunningProfile(root);
-    },0);
-    if(!state.regionalResumeStarted&&route==='doh')window.setTimeout(function(){
-      if(rootAlive(root))resumeRegional(root);
-    },0);
-    if(!state.settingResumeStarted&&(route==='doh'||route==='network'))window.setTimeout(function(){
-      if(rootAlive(root))resumeSetting(root);
-    },0);
-    if(!state.actionResumeStarted)window.setTimeout(function(){
-      if(rootAlive(root))resumeAction(root);
-    },0);
     return root;
   },
   remove:function(){stopAutoStatus();if(window.dmPagePopstate){window.removeEventListener('popstate',window.dmPagePopstate);window.dmPagePopstate=null;}}

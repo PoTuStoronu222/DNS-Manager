@@ -328,6 +328,7 @@ awk '/^catalog_cached_update_available\(\) \{/,/^}/' "$tmp/backend.sh" > "$tmp/c
 grep -Fq '_catalog_avail="$(catalog_cached_update_available ' "$tmp/backend.sh" || fail "status does not reconcile the cached catalog flag"
 ok "cached catalog status follows the installed version, revision and count"
 ok "embedded backend syntax"
+node tests/json-quote-test.js "$tmp/backend.sh" || fail "backend JSON quoting"
 
 # The journal uses the same header data as the other pages, including the
 # newest automatic check. Test the actual RPC JSON with and without its files.
