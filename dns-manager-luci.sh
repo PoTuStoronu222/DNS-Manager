@@ -3382,7 +3382,9 @@ detect_runtime_force_state() {
     done
     if command -v nft >/dev/null 2>&1 && nft list table inet fw4 >/dev/null 2>&1; then
         _rt="$(nft -a list ruleset 2>/dev/null || true)"
-        _nft_ports="$(printf '%s\n' "$_rt" | awk -v ld="$_lan_dev" -v li="$_lan_if" '
+        _nft_ports="$(printf '%s\n' "$_rt" | awk -v ld="$_lan_dev" -v li="$_lan_if" -v steer="${STEER_DNS_ACTIVE:-0}" '
+            /^table / { steer_table=($2=="inet" && $3=="steer") }
+            steer==1 && steer_table { next }
             /iifname[[:space:]]+"[^"]+"/ && /dport[[:space:]]+53/ && /(redirect[[:space:]]+to[[:space:]]+:[0-9]+|dnat[[:space:]]+to[[:space:]]+[^[:space:]]+:[0-9]+)/ {
                 ok=0
                 if ($0 ~ /iifname[[:space:]]+"br-lan"/) ok=1
@@ -3435,8 +3437,8 @@ detect_runtime_force_state() {
 }
 
 force_readback_json() {
-    detect_runtime_force_state
     detect_steer_dns_runtime >/dev/null 2>&1 || true
+    detect_runtime_force_state
 
     _fr_force="$(cfg_get FORCE_DOH)"; [ -n "$_fr_force" ] || _fr_force=0
     _fr_external="${FORCE_RUNTIME_EXTERNAL:-0}"
@@ -7044,25 +7046,34 @@ function forceComponentItem(st){
   if(st.dnscrypt_engine==='dnscrypt-proxy2'){
     var dnscryptForce=Number(st.dnscrypt_forced_dns)===1;
     var steerActive=Number(st.steer_dns_active)===1;
-    return componentItem('Принудительный DNS для устройств',badge(dnscryptForce||steerActive?'dm-ok':'dm-muted',dnscryptForce?'DNS Manager':steerActive?'Steer':'выключен'));
+    return componentItem('Принудительный DNS для устройств',badge(dnscryptForce?'dm-ok':steerActive?'dm-off':'dm-muted',dnscryptForce?'DNS Manager':steerActive?'перехват Steer':'выключен'));
   }
   st=st||{};
   var busy=!!state.busy;
-  var mode=String(st.force_status||'off');
-  var owner=String(st.force_owner||'none');
-  var both=yes(st.force_both);
-  var active=(mode==='manager'||mode==='steer');
-  var unavailable=st.dnscrypt_engine==='dnscrypt-proxy2'&&!active&&!both&&owner==='none'&&mode==='off';
-  var stateKind=unavailable?'dm-muted':active?'dm-ok':(both||mode==='external'||owner==='external'||mode==='other'?'dm-bad':'dm-off');
-  var stateText=unavailable?'недоступен в DNSCrypt':both?'DNS Manager + внешний'
-    :owner==='external'?'внешний сервис'
-    :owner==='steer'&&mode==='other'?'ДРУГОЕ • Steer'
-    :owner==='steer'&&mode==='steer'?'включён • Steer'
-    :owner==='manager'?'DNS Manager'
-    :'выключен';
+  var display=forceDisplay(st);
   return componentItem('Принудительный DNS для устройств',
-    badge(busy?'dm-warn':stateKind,busy?'изменение':stateText)
+    badge(busy?'dm-warn':display.kind,busy?'изменение':display.text)
   );
+}
+function forceDisplay(st){
+  st=st||{};
+  if(yes(st.force_both))return {kind:'dm-warn',text:'DNS Manager и внешний перехват'};
+  if(st.force_owner==='external')return {kind:'dm-warn',text:'внешний перехват'};
+  if(st.force_owner==='steer')return {kind:'dm-off',text:'перехват Steer'};
+  if(st.force_owner==='manager'||st.force_status==='manager')return {kind:'dm-ok',text:'DNS Manager'};
+  if(st.force_status==='other')return {kind:'dm-warn',text:'другой перехват'};
+  return {kind:'dm-off',text:'выключен'};
+}
+function forceSettingNotice(enabled,r){
+  if(enabled){
+    if(r.force_owner==='external'||yes(r.force_external))return 'Настройка сохранена. Обнаружен внешний перехват DNS; его источник и влияние на DNS Manager нужно проверить.';
+    if(r.force_owner==='steer'||r.force_status==='steer')return 'Настройка сохранена. DNS-запросы перехватывает Steer.';
+    if(r.force_status==='manager')return 'Принудительный DNS включён.';
+    return 'Настройка сохранена, но перехват DNS не обнаружен. Проверьте службу DNS и правила сети.';
+  }
+  if(r.force_owner==='steer')return 'Настройка DNS Manager выключена; перехват Steer продолжает работать.';
+  if(r.force_owner==='external'||yes(r.force_external))return 'Настройка DNS Manager выключена; внешний перехват может продолжать работать.';
+  return 'Настройка принудительного DNS Manager выключена.';
 }
 function dnscryptAutoCheckBadge(st){
   var status=st.watchdog_last_category==='dnscrypt'?String(st.watchdog_dnscrypt_status||''):'';
@@ -7230,12 +7241,8 @@ function renderOverview(root,st){
       ? badge('dm-bad','не работает')
       : badge('dm-off','не проверено');
 
-  var force=yes(st.force_both)?badge('dm-bad','DNS Manager + внешний')
-    :st.force_owner==='external'?badge('dm-bad','внешний сервис')
-    :st.force_owner==='steer'&&st.force_status==='other'?badge('dm-bad','ДРУГОЕ • Steer')
-    :st.force_owner==='steer'&&st.force_status==='steer'?badge('dm-ok','включён • Steer')
-    :yes(st.force_manager)?badge('dm-ok','DNS Manager')
-    :badge('dm-off','выключен');
+  var forceState=forceDisplay(st);
+  var force=badge(forceState.kind,forceState.text);
 
   var watchdogEnabled=yes(st.watchdog);
   var watchdogService=Number(st.watchdog_service||0)===1;
@@ -7696,7 +7703,7 @@ function renderDoH(root,st){
   ch.push(E('div',{'style':'margin-top:9px'},[
     E('div',{'class':'dm-row'},[
       E('span',{'class':'dm-label'},'Принудительный DNS'),
-      badge(st.force_status==='external'||st.force_status==='other'?'dm-bad':(st.force_status==='manager'||st.force_status==='steer')?'dm-ok':'dm-off',st.force_status==='external'?'внешний':st.force_status==='other'?'другое':st.force_status==='steer'?'включён • Steer':st.force_status==='manager'?'включён':'выключен')
+      badge(forceDisplay(st).kind,forceDisplay(st).text)
     ]),
     E('p',{'class':'dm-hint'},'Направляет обычные DNS-запросы устройств на DNS роутера. В конфигурации https-dns-proxy задействованы порты 53 и 853.'),
     forceButtons
@@ -7714,7 +7721,7 @@ function renderDoH(root,st){
   if(st.force_both){
     ch.push(E('div',{'class':'dm-force-external'},'Принудительный DNS обнаружен одновременно с внешним перехватом. Источник: '+shortVal(st.force_source)+'. При переключении DNS Manager приведёт общую конфигурацию forced-DNS к своей схеме.'));
   } else if(st.force_owner==='external'){
-    ch.push(E('div',{'class':'dm-force-external'},'Обнаружен '+shortVal(st.force_source)+'. Переключение выше может заменить его общей конфигурацией forced-DNS DNS Manager.'));
+    ch.push(E('div',{'class':'dm-force-external'},'Обнаружен внешний перехват DNS. Его источник не определён. Переключение выше может изменить правила принудительного DNS.'));
   } else if(steer){
     ch.push(E('div',{'class':'dm-inline-msg info'},'Steer перехватывает DNS :53. DNS Manager не создаёт второй перехват. Выключение настройки DNS Manager не отключает перехват Steer.'));
   } else if(Number(st.steer_running)===1 && Number(st.steer_dns_active)!==1){
@@ -9870,7 +9877,7 @@ function setForceMode(mode,root){
         'force_user','force_group','force_listen','force_consistent',
         'force_owner_label','zapret_running','steer_dns_active'
       ].forEach(function(k){if(Object.prototype.hasOwnProperty.call(r,k))window.dmState[k]=r[k];});
-      state.pageNotice.doh=en?(r.force_status==='manager'||r.force_status==='steer'?'Принудительный DNS включён.':'Настройка сохранена, но перехват DNS не обнаружен. Проверьте службу DNS и правила сети.'):(r.force_owner==='steer'?'Настройка DNS Manager выключена; перехват Steer продолжает работать.':yes(r.force_external)?'Настройка DNS Manager выключена; внешний перехват может продолжать работать.':'Настройка принудительного DNS Manager выключена.');
+      state.pageNotice.doh=forceSettingNotice(en,r);
       renderDoH(root,window.dmState);
     }else{
       state.pageNotice.doh=(r&&r.error)||'Не удалось изменить перехват DNS.';

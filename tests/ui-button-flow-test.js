@@ -3,6 +3,22 @@ const fs=require('fs'), vm=require('vm');
 const source=fs.readFileSync(process.argv[2],'utf8');
 function extract(start,end){const a=source.indexOf(start),b=source.indexOf(end,a);if(a<0||b<0)throw Error('missing '+start);return source.slice(a,b);}
 {
+  const ctx={yes:v=>v===true||v===1||v==='1'}; vm.createContext(ctx);
+  vm.runInContext(extract('function forceDisplay(st){','function dnscryptAutoCheckBadge(st){'),ctx);
+  for(const [st,kind,text] of [
+    [{force_owner:'steer',force_status:'other'},'dm-off','перехват Steer'],
+    [{force_owner:'steer',force_status:'steer'},'dm-off','перехват Steer'],
+    [{force_owner:'external',force_status:'external'},'dm-warn','внешний перехват'],
+    [{force_both:1},'dm-warn','DNS Manager и внешний перехват'],
+    [{force_owner:'manager',force_status:'manager'},'dm-ok','DNS Manager']
+  ]){ const actual=ctx.forceDisplay(st); if(actual.kind!==kind||actual.text!==text)throw Error('wrong force display: '+JSON.stringify(actual)); }
+  const external=ctx.forceSettingNotice(true,{force_owner:'external',force_external:1,force_status:'external'});
+  if(!external.includes('внешний перехват')||external.includes('не обнаружен'))throw Error('contradictory external interception notice');
+  const steer=ctx.forceSettingNotice(true,{force_owner:'steer',force_status:'steer'});
+  if(!steer.includes('Steer')||steer.includes('не обнаружен'))throw Error('wrong Steer notice');
+  if(!ctx.forceSettingNotice(true,{force_owner:'none',force_status:'off'}).includes('не обнаружен'))throw Error('missing absent interception notice');
+}
+{
   const state={}, root={}, st={dnscrypt_protocol:'native',dnscrypt_strategy:'wp2'};
   const ctx={state,E:(tag,attrs,children)=>({tag,attrs,children}),btn:(label,cls,click,opts)=>({label,cls,click,opts})};
   vm.createContext(ctx);

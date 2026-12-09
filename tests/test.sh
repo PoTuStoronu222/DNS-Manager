@@ -869,8 +869,8 @@ grep -q 'function ntpActualPreset(servers)' "$tmp/common.js" || fail "LuCI NTP a
 grep -q "preset=ntpActualPreset(servers)" "$tmp/common.js" || fail "LuCI NTP page still trusts stored preset instead of actual servers"
 grep -q "openwrt_default:'Стандарт OpenWrt'" "$tmp/common.js" || fail "LuCI does not label OpenWrt default NTP servers"
 grep -q "other:'ДРУГОЕ'" "$tmp/common.js" || fail "LuCI does not label unknown NTP servers as other"
-grep -q "st.force_owner==='steer'&&st.force_status==='other'" "$tmp/common.js" || fail "LuCI components do not show Steer-owned forced-DNS state"
-grep -q "ДРУГОЕ • Steer" "$tmp/common.js" || fail "LuCI components do not show Steer status label"
+grep -q "st.force_owner==='steer'" "$tmp/common.js" || fail "LuCI components do not show Steer-owned forced-DNS state"
+grep -q "перехват Steer" "$tmp/common.js" || fail "LuCI components do not show Steer status label"
 awk '/^function renderTime\(root,st\)\{/,/^function renderCatalog\(root\)/' "$tmp/common.js" > "$tmp/ntp_view.js"
 if grep -q "row('Служба'" "$tmp/ntp_view.js"; then
     fail "LuCI NTP page still exposes service status"
@@ -1538,8 +1538,8 @@ fi
 if grep -q "actionText\|actionButton\|dm-seg" "$tmp/force_component.js"; then
     fail "LuCI forced-DNS component exposes action controls"
 fi
-grep -q "owner==='steer'&&mode==='other'" "$tmp/force_component.js" || fail "LuCI forced-DNS component does not handle Steer-owned state"
-grep -q "ДРУГОЕ • Steer" "$tmp/force_component.js" || fail "LuCI forced-DNS component lost Steer status label"
+grep -q "forceDisplay(st)" "$tmp/force_component.js" || fail "LuCI forced-DNS component does not use shared state display"
+grep -q "перехват Steer" "$tmp/common.js" || fail "LuCI forced-DNS component lost Steer status label"
 grep -q "componentItem('Принудительный DNS для устройств'" "$tmp/force_component.js" || fail "LuCI overview does not render dedicated forced-DNS component"
 awk '/^function renderDoH\(root,st\)\{/,/^function slotLabel/' "$tmp/common.js" > "$tmp/doh_panel.js"
 grep -q "setForceMode('auto',root)" "$tmp/doh_panel.js" || fail "LuCI DoH page has no force-DNS auto action"
