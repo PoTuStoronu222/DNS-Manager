@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.44
+# Version: 3.30.45
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.44"
+VERSION="3.30.45"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.44"
+SELF_VERSION="3.30.45"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6556,7 +6556,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.44
+// DNS Manager LuCI common module version: 3.30.45
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -9180,6 +9180,7 @@ function renderLog(root){
     return btn(item[1],item[0]===tab?'active':'',function(){state.logTab=item[0];renderLog(root);},{'aria-pressed':item[0]===tab?'true':'false'});
   })));
   ch.push(btn(state.logLoading?'Загружаю журнал…':'Обновить','cbi-button-neutral',function(){showLog(root);},{disabled:!!state.logLoading,busy:!!state.logLoading}));
+  ch.push(btn(state.logAuto?'Автообновление: включено · 5 сек':'Автообновление: выключено',state.logAuto?'active':'cbi-button-neutral',function(){toggleLogAuto(root);},{'aria-pressed':state.logAuto?'true':'false'}));
   if(tab==='queries'){
     var search=E('input',{'class':'dm-input','type':'search','maxlength':'253','placeholder':'Поиск по домену','aria-label':'Поиск по домену'});
     search.value=state.querySearch||'';
@@ -10338,11 +10339,27 @@ function showLog(root){
   return callLog(160,state.querySearch||'',state.queryGroup===false?'0':'1').then(function(r){if(!r||r.ok===false)throw new Error((r&&r.error)||'Журнал недоступен.');state.logLoading=false;state.logLoaded=true;state.logText=stripAnsi(r.log||'');state.queryLog=stripAnsi(r.query_log||'');state.queryStatus=r.query_status||'unsupported';state.pageNotice.log='';renderLog(root);}).catch(function(err){state.logLoading=false;state.pageNotice.log=withRpcError('Не удалось загрузить журнал.',err);renderLog(root);});
 }
 
+var logAutoTimer=null;
+function toggleLogAuto(root){
+  if(logAutoTimer){clearInterval(logAutoTimer);logAutoTimer=null;state.logAuto=false;}
+  else{
+    state.logAuto=true;
+    logAutoTimer=setInterval(function(){
+      if(!rootAlive(root)||window.dmCurrentRoot!==root||currentRoute()!=='log'){clearInterval(logAutoTimer);logAutoTimer=null;state.logAuto=false;return;}
+      if(document.hidden||state.logLoading||(root.contains(document.activeElement)&&/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)))return;
+      showLog(root);
+    },5000);
+  }
+  renderLog(root);
+}
+
 var autoStatusTimer=null;
 var uptimeTimer=null;
 var fullStatusTimer=null;
 var dashboardPollTimer=null;
 function stopAutoStatus(){
+  if(logAutoTimer){clearInterval(logAutoTimer);logAutoTimer=null;}
+  state.logAuto=false;
   if(autoStatusTimer){clearInterval(autoStatusTimer);autoStatusTimer=null;}
   if(uptimeTimer){clearInterval(uptimeTimer);uptimeTimer=null;}
   if(fullStatusTimer){clearInterval(fullStatusTimer);fullStatusTimer=null;}
@@ -10570,7 +10587,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.44
+// DNS Manager LuCI version: 3.30.45
 return view.extend({
   load: DM.load,
   render: DM.render,

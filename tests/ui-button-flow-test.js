@@ -378,7 +378,7 @@ async function testLogScroll(){
   const panel={querySelector:()=>current,set innerHTML(v){current=null;},appendChild(card){current=card.log;}};
   const ctx={state:{pageNotice:{},logLoaded:true,logText:'event error',queryLog:'old\nnew',queryStatus:'enabled'},window:{setTimeout:fn=>fn()},stripAnsi:s=>s,
     E:(tag,attrs,text)=>{const node={scrollTop:0,scrollHeight:1000,clientHeight:100,text,addEventListener:()=>{}};if(tag==='input')searchInput=node;return node;},
-    btn:(label,cls,fn)=>{let b={label,click:fn};buttons.push(b);return b;},showLog:()=>{refreshes++;},
+    btn:(label,cls,fn)=>{let b={label,click:fn};buttons.push(b);return b;},showLog:()=>{refreshes++;},toggleLogAuto:()=>{},
     card:(name,children)=>({log:children[children.length-1]})};
   vm.createContext(ctx);vm.runInContext(extract('function renderLog(root){','function render(root,st){'),ctx);
   ctx.renderLog({querySelector:()=>panel});if(current.scrollTop!==1000)throw Error('log did not open at newest entries');
@@ -390,6 +390,19 @@ async function testLogScroll(){
   buttons.find(x=>x.label==='Обновить').click();if(refreshes!==3)throw Error('refresh did not request the latest logs');
   ctx.state.queryLog='';ctx.state.queryStatus='disabled';ctx.renderLog({querySelector:()=>panel});if(!current.text.includes('выключен'))throw Error('disabled query log is not explained');
   ctx.state.queryStatus='unsupported';ctx.renderLog({querySelector:()=>panel});if(!current.text.includes('недоступно'))throw Error('unknown query status is not explained');
+}
+async function testLogAutoRefresh(){
+  let tick,cleared=0,refreshes=0,renders=0,interval=0;
+  const root={contains:el=>!!el},state={logLoading:false},doc={hidden:false,activeElement:null};
+  const ctx={state,document:doc,window:{dmCurrentRoot:root},rootAlive:()=>true,currentRoute:()=> 'log',
+    setInterval:(fn,ms)=>{tick=fn;interval=ms;return 7;},clearInterval:()=>{cleared++;},showLog:()=>{refreshes++;},renderLog:()=>{renders++;}};
+  vm.createContext(ctx);vm.runInContext(extract('var logAutoTimer=null;','var autoStatusTimer=null;'),ctx);
+  ctx.toggleLogAuto(root);if(!state.logAuto||interval!==5000)throw Error('log auto refresh not enabled at 5 seconds');
+  tick();if(refreshes!==1)throw Error('log auto refresh did not run');
+  state.logLoading=true;tick();state.logLoading=false;doc.hidden=true;tick();doc.hidden=false;doc.activeElement={tagName:'INPUT'};tick();
+  if(refreshes!==1)throw Error('log auto refresh interrupted input or ran while busy or hidden');
+  doc.activeElement=null;ctx.toggleLogAuto(root);if(state.logAuto||cleared!==1||renders!==2)throw Error('log auto refresh did not stop');
+  ctx.toggleLogAuto(root);ctx.window.dmCurrentRoot={};tick();if(state.logAuto||cleared!==2)throw Error('log auto refresh continued after navigation');
 }
 async function testHeaderCheckKind(){
   let children=[];
@@ -832,4 +845,4 @@ async function testRecentJobUsesSingleRequest(){
   ctx.showRecentJob(root);await delay();
   if(calls.join()!=='recent'||inserted.length!==1)throw Error('recent job recovery must use one request and render its result');
 }
-Promise.all([testRecentJobUsesSingleRequest(),testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testBackgroundStartsAfterStatus(),testAdditionalRouteCache(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});
+Promise.all([testRecentJobUsesSingleRequest(),testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testBackgroundStartsAfterStatus(),testAdditionalRouteCache(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testLogAutoRefresh(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});
