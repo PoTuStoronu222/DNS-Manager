@@ -2327,6 +2327,10 @@ json_update_state() {
     esac
 }
 json_quote() {
+    case "$1" in
+        *[!a-zA-Z0-9_./:@+-]*) ;;
+        *) printf '"%s"' "$1"; return ;;
+    esac
     printf '"'
     printf '%s' "$1" | awk '
         NR > 1 { printf "\\n" }
