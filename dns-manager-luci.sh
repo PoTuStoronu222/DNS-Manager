@@ -2249,7 +2249,7 @@ EOF_MENU
     "description": "DNS Manager native LuCI interface",
     "read": {
       "ubus": {
-        "dns_manager": [ "dnscrypt_test", "dnscrypt_log", "system_dns_test", "status", "runtime", "connectivity", "doh_status", "network_status", "lan_devices", "time_status", "page_meta", "catalog", "job", "job_status", "multi", "log", "update_check", "uninstall_status" ]
+        "dns_manager": [ "diagnose_domain", "dnscrypt_test", "dnscrypt_log", "system_dns_test", "status", "runtime", "connectivity", "doh_status", "network_status", "lan_devices", "time_status", "page_meta", "catalog", "job", "job_status", "multi", "log", "update_check", "uninstall_status" ]
       }
     },
     "write": {
@@ -3796,6 +3796,34 @@ browser_dns_status_json() {
         [ -n "$_browser_sec" ] && uci -q get "dhcp.$_browser_sec.confdir" 2>/dev/null | tr ' ' '\n' | grep -Fxq /etc/dnsmasq.d && _browser_loaded=1
     fi
     printf ',"browser_dns":%s,"browser_dns_loaded":%s' "$_browser_dns" "$_browser_loaded"
+}
+
+diagnose_domain_json() {
+    local domain answer rc slot names item rules explain engine id label
+    domain="$(jget domain | tr 'A-Z' 'a-z')"
+    case "$domain" in ''|.*|*.|*..*|*[!a-z0-9.-]*) json_error 'Введите домен латиницей или в формате Punycode.'; return;; esac
+    [ "${#domain}" -le 253 ] || { json_error 'Слишком длинное имя домена.'; return; }
+    answer="$(nslookup -type=A -timeout=3 -retry=1 "$domain" 127.0.0.1 2>&1)"; rc=$?
+    rules=''
+    for slot in 1 2 3 4 5 6; do
+        names="$(cfg_get "SLOT_${slot}_DOMAINS" | tr 'A-Z,' 'a-z ')"
+        id="$(cfg_get "SLOT_${slot}")"
+        label="$(catalog_field "$id" 4 2>/dev/null || true)"
+        [ -n "$label" ] || label="${id:-сервер не выбран}"
+        for item in $names; do
+            case "$domain" in "$item"|*."$item") rules="${rules}${rules:+, }DNS $slot: $label ($item)";; esac
+        done
+    done
+    [ -n "$rules" ] || rules='Для домена отдельное правило DNS Manager не задано.'
+    explain='Steer недоступен или не запущен.'
+    if command -v steer >/dev/null 2>&1 && ubus call service list '{"name":"steer"}' 2>/dev/null | grep -q '"running": *true'; then
+        explain="$(steer explain "$domain" 2>&1)" || explain='Не удалось получить данные Steer.'
+    fi
+    engine="$(uci -q get dns-manager.global.active_engine 2>/dev/null || true)"
+    printf '{"ok":true,"query_ok":%s,"engine":' "$( [ "$rc" -eq 0 ] && printf true || printf false )"
+    json_quote "$engine"; printf ',"answer":'
+    json_quote "$answer"; printf ',"configured_rules":'; json_quote "$rules"
+    printf ',"steer":'; json_quote "$explain"; printf '}'
 }
 
 network_status_json() {
@@ -6448,10 +6476,11 @@ case "${1:-}" in
     mutation_worker) mutation_worker "$2" "$3" "$4";;
     test_worker) test_worker "$2" "$3";;
     list)
-        printf '{"status":{},"runtime":{},"connectivity":{},"doh_status":{},"network_status":{},"lan_devices":{},"set_device_dns":{"mac":"String","slots":"String"},"set_cache":{"total":0,"ttl":0},"time_status":{},"page_meta":{},"catalog":{"category":"String","offset":0,"limit":0,"only_ok":0},"update_check":{"force":0},"update":{},"update_manager":{},"update_hdp":{},"update_catalog":{},"update_all":{},"update_background":{},"test_combined":{},"switch_engine":{"target_engine":"String"},"dnscrypt_test":{},"dnscrypt_latencies":{"ids":"String"},"dnscrypt_cancel":{},"test_page":{"ids":"String"},"test_page_cancel":{},"dnscrypt_log":{},"system_dns_test":{},"set_profile":{"profile":"String"},"set_regional":{"enabled":0},"reset_dns":{"mode":"String"},"uninstall":{},"uninstall_status":{},"set_slot":{"slot":"String","id":"String","expected":"String"},"set_slot_domains":{"slot":"String","domains":"String"},"add_custom_dns":{"name":"String","url":"String","protocol":"String"},"delete_custom_dns":{"id":"String"},"set_setting":{"name":"String","enabled":0},"set_bootstrap":{"mode":"String","addresses":"String","preset_ids":"String","extra_addresses":"String"},"set_watchdog_setting":{"name":"String","value":0},"set_watchdog_settings":{"interval":0,"threshold":0,"repair_cooldown":0,"max_restarts":0,"guard_interval":0},"set_ntp":{"preset":"String"},"set_test_age":{"category":"String","hours":0},"test_all":{},"test_current":{},"test_one":{"id":"String"},"test_system":{},"job":{"id":"String"},"job_status":{"id":"String"},"multi":{"calls":"String"},"log":{"lines":0,"search":"String","grouped":"String"}}\n'
+        printf '{"diagnose_domain":{"domain":"String"},"status":{},"runtime":{},"connectivity":{},"doh_status":{},"network_status":{},"lan_devices":{},"set_device_dns":{"mac":"String","slots":"String"},"set_cache":{"total":0,"ttl":0},"time_status":{},"page_meta":{},"catalog":{"category":"String","offset":0,"limit":0,"only_ok":0},"update_check":{"force":0},"update":{},"update_manager":{},"update_hdp":{},"update_catalog":{},"update_all":{},"update_background":{},"test_combined":{},"switch_engine":{"target_engine":"String"},"dnscrypt_test":{},"dnscrypt_latencies":{"ids":"String"},"dnscrypt_cancel":{},"test_page":{"ids":"String"},"test_page_cancel":{},"dnscrypt_log":{},"system_dns_test":{},"set_profile":{"profile":"String"},"set_regional":{"enabled":0},"reset_dns":{"mode":"String"},"uninstall":{},"uninstall_status":{},"set_slot":{"slot":"String","id":"String","expected":"String"},"set_slot_domains":{"slot":"String","domains":"String"},"add_custom_dns":{"name":"String","url":"String","protocol":"String"},"delete_custom_dns":{"id":"String"},"set_setting":{"name":"String","enabled":0},"set_bootstrap":{"mode":"String","addresses":"String","preset_ids":"String","extra_addresses":"String"},"set_watchdog_setting":{"name":"String","value":0},"set_watchdog_settings":{"interval":0,"threshold":0,"repair_cooldown":0,"max_restarts":0,"guard_interval":0},"set_ntp":{"preset":"String"},"set_test_age":{"category":"String","hours":0},"test_all":{},"test_current":{},"test_one":{"id":"String"},"test_system":{},"job":{"id":"String"},"job_status":{"id":"String"},"multi":{"calls":"String"},"log":{"lines":0,"search":"String","grouped":"String"}}\n'
         ;;
     call)
         case "${2:-}" in
+            diagnose_domain) INPUT="$(cat 2>/dev/null || true)"; diagnose_domain_json;;
             status) INPUT="$(cat 2>/dev/null || true)"; status_json;;
             doh_status) doh_status_json;;
             network_status) network_status_json;;
@@ -6546,6 +6575,7 @@ function dmRpc(o){
 var callStatus = dmRpc({ object:'dns_manager', method:'status', params:['detail'], expect:{} });
 var callDohStatus = dmRpc({ object:'dns_manager', method:'doh_status', expect:{} });
 var callNetworkStatus = dmRpc({ object:'dns_manager', method:'network_status', expect:{} });
+var callDiagnoseDomain = dmRpc({ object:'dns_manager', method:'diagnose_domain', params:['domain'], expect:{} });
 var callLanDevices = dmRpc({ object:'dns_manager', method:'lan_devices', expect:{} });
 var callSetDeviceDns = dmRpc({ object:'dns_manager', method:'set_device_dns', params:['mac','slots'], expect:{} });
 var callSetCache = dmRpc({ object:'dns_manager', method:'set_cache', params:['total','ttl'], expect:{} });
@@ -8631,6 +8661,30 @@ function cacheCard(root,st){
   ].filter(Boolean));
 }
 function renderNetwork(root,st){
+function domainDiagnosticCard(){
+  var input=E('input',{'type':'text','placeholder':'example.com','aria-label':'Домен','maxlength':'253'});
+  var result=E('div',{'class':'dm-mini'});
+  if(input.addEventListener)input.addEventListener('input',function(){result.textContent='';});
+  var button=btn('Проверить','cbi-button',function(){
+    var domain=input.value.trim();
+    if(!domain){result.textContent='Введите домен.';return;}
+    button.disabled=true;result.textContent='Проверяю…';
+    callDiagnoseDomain(domain).then(function(r){
+      button.disabled=false;
+      if(input.value.trim()!==domain)return;
+      if(!r||!r.ok){result.textContent=(r&&r.error)||'Не удалось выполнить проверку.';return;}
+      result.innerHTML='';
+      result.appendChild(E('p',{},r.query_ok?'Ответ DNS роутера:':'DNS роутера не ответил или вернул ошибку:'));
+      result.appendChild(E('pre',{},r.answer||'Нет ответа'));
+      result.appendChild(E('p',{},'Настроенный движок: '+(r.engine||'не определён')));
+      result.appendChild(E('p',{},'Настроенные правила DNS Manager: '+r.configured_rules));
+      result.appendChild(E('p',{},'Проверка Steer:'));
+      result.appendChild(E('pre',{},r.steer));
+      result.appendChild(E('p',{},'Запрос выполнен с роутера. Путь устройства может отличаться; фактически ответивший внешний DNS не определён.'));
+    }).catch(function(){button.disabled=false;result.textContent='Не удалось выполнить проверку.';});
+  });
+  return card('Диагностика домена',[E('p',{'class':'dm-mini'},'Проверяет ответ DNS роутера и показывает настроенные правила.'),input,button,result]);
+}
   var e=root.querySelector('#dm-network');if(!e)return;e.innerHTML='';
   var body=st.dnscrypt_engine==='dnscrypt-proxy2'
     ? [E('div',{'class':'dm-watchdog-card'},[
@@ -8640,6 +8694,7 @@ function renderNetwork(root,st){
         settingToggle(root,'Принудительный DNS','Направляет обычные DNS-запросы устройств на DNS роутера. Если перехват выполняет Steer, управление находится в Steer.',Number(st.dnscrypt_forced_dns)===1||Number(st.steer_dns_active)===1,'force',Number(st.steer_dns_active)===1&&Number(st.dnscrypt_forced_dns)!==1,Number(st.steer_dns_active)===1&&Number(st.dnscrypt_forced_dns)!==1?'Настраивается в Steer.':'',Number(st.dnscrypt_forced_dns)===1?'включён':Number(st.steer_dns_active)===1?'перехват Steer':'выключен')
       ].filter(Boolean))]
     : [watchdogCard(root,st), cacheCard(root,st)];
+  e.appendChild(domainDiagnosticCard());
   e.appendChild(card('Сетевой тюнинг',body));
   if(st.dnscrypt_engine!=='dnscrypt-proxy2')e.appendChild(card('Журнал DNS',[settingToggle(root,'Журнал запросов','Записывает запросы, прошедшие через dnsmasq, в системный журнал роутера. Настройки системного журнала определяют, где и как долго хранятся записи. Другие приложения могут вести свой журнал.',yes(st.hdp_query_log),'hdp_query_log',false)]));
   if(st.dnscrypt_engine==='dnscrypt-proxy2'){

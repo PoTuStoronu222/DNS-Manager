@@ -3304,6 +3304,7 @@ sh tests/dnssec-watchdog-priority-test.sh || fail "DNSSEC watchdog priority"
 sh tests/doh-slot-remove-test.sh || fail "DoH slot removal guards"
 sh tests/dnssec-local-retry-dispatch-test.sh || fail "DNSSEC local retry dispatch test"
 if command -v dig >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then python3 tests/dnssec-real-dig-test.py || fail "DNSSEC real-dig probe test"; fi
+sh tests/domain-diagnostic-test.sh || fail "domain diagnostic test"
 sh tests/hdp-query-log-test.sh || fail "HTTPS DNS query log settings"
 sh tests/test-uninstall-regression.sh || fail "uninstall regression tests"
 
