@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.42
+# Version: 3.30.43
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.42"
+VERSION="3.30.43"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2022,7 +2022,15 @@ dmd_ensure_profile() {
         for _dmd_slot in $(printf '%s' "$_dmd_slots" | tr ',' ' '); do
             _dmd_upstream_port="$(dmd_slot_port "$_dmd_slot" 2>/dev/null || true)"
             printf 'server=127.0.0.1#%s\n' "$_dmd_upstream_port"
+        done
+        for _dmd_slot in 1 2 3 4 5 6; do
             _dmd_slot_domains="$(dmd_slot_domains "$_dmd_slot" 2>/dev/null | tr 'A-Z' 'a-z' || true)"
+            [ -n "$_dmd_slot_domains" ] || continue
+            _dmd_id="$(dmd_slot_id "$_dmd_slot" 2>/dev/null || true)"
+            _dmd_upstream_port="$(dmd_slot_port "$_dmd_slot" 2>/dev/null || true)"
+            [ -n "$_dmd_id" ] || continue
+            case "$_dmd_upstream_port" in ''|*[!0-9]*) continue ;; esac
+            [ "$_dmd_upstream_port" -ge 1 ] 2>/dev/null && [ "$_dmd_upstream_port" -le 65535 ] 2>/dev/null || continue
             for _dmd_domain in $_dmd_slot_domains; do
                 case "$_dmd_domain" in ''|.*|*.|*[!A-Za-z0-9.-]*) continue ;; esac
                 _dmd_explicit_domains="$_dmd_explicit_domains $_dmd_domain"
@@ -2289,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.42"
+SELF_VERSION="3.30.43"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6519,7 +6527,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.42
+// DNS Manager LuCI common module version: 3.30.43
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -10507,7 +10515,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.42
+// DNS Manager LuCI version: 3.30.43
 return view.extend({
   load: DM.load,
   render: DM.render,
