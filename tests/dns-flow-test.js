@@ -3,7 +3,11 @@ const fs = require('fs'), vm = require('vm'), assert = require('node:assert/stri
 const src = fs.readFileSync(process.argv[2], 'utf8');
 let reads = 0, hidden = false, route = 'dashboard', result, waiter;
 const scope = {
-  E: (tag, attrs, children) => ({tag, attrs, children}),
+  E: (tag, attrs, children) => {
+    // Native LuCI turns array members that are not Nodes into text, including null.
+    if (attrs && attrs.class==='dm-dns-flow') assert.ok(children.every(v=>v!=null),'map passes null to LuCI; it becomes visible text');
+    return {tag, attrs, children};
+  },
   state:{}, L: {url: path => path}, yes: v => v === 1,
   window:{matchMedia:() => ({matches:true})},
   rootAlive: () => true, document: {get hidden(){ return hidden; }},
