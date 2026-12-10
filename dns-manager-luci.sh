@@ -10543,6 +10543,7 @@ function watchBackground(root,id){
       if(id==='update'){
         state.updatingAll=running;
         var msg=j.name?'Проверяю и при необходимости обновляю: '+j.name+'…':'Обновление выполняется на роутере…';
+        if(running&&j.name==='LuCI')msg+=' Панель может ненадолго потерять связь. Не закрывайте страницу.';
         if(!running){
           try {
             var result=JSON.parse(j.output||'{}');
