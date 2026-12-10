@@ -3252,44 +3252,8 @@ awk '/^profile_prune_failed_slots\(\) \{/,/^}/' dns-manager.sh > "$tmp/profile-r
 ) || fail "profile removed the independent regional DNS after a failed check"
 ok "failed regional DNS causes profile rollback instead of changing the selection"
 
-# A failed transaction must reload the just-restored manager configuration into memory.
-awk '/^tx_restore_on_failure\(\) \{/,/^tx_commit\(\) \{/' dns-manager.sh | sed '$d' > "$tmp/tx_restore_on_failure.sh"
-[ -s "$tmp/tx_restore_on_failure.sh" ] || fail "transaction rollback helper extraction"
-cat > "$tmp/tx_restore_on_failure_runner.sh" <<'EOF_ROLLBACK_STATE'
-#!/bin/sh
-set -eu
-WORK="$2"
-CONFIG_FILE="$WORK/manager.conf"
-TX_DIR="$WORK/tx-rollback"
-mkdir -p "$TX_DIR/files"
-printf 'SLOT_1="old_dns"\nSLOT_RU="ru_old"\nDNS_PROFILE="hybrid"\n' > "$TX_DIR/files/manager.conf"
-printf 'SLOT_1="new_dns"\nSLOT_RU="ru_new"\nDNS_PROFILE="custom"\n' > "$CONFIG_FILE"
-printf '%s|manager.conf|1\n' "$CONFIG_FILE" > "$TX_DIR/manifest"
-TX_ACTIVE=1
-DEFER_CONFIG_SAVE=1
-SLOT_1=new_dns
-SLOT_RU=ru_new
-DNS_PROFILE=custom
-LOAD_CONFIG_CALLED=0
-watchdog_cron_remove_owned_block() { :; }
-tx_restore_watchdog_state() { :; }
-reload_fw() { :; }
-warn_msg() { :; }
-log_msg() { :; }
-log_tx() { :; }
-load_config() {
-    LOAD_CONFIG_CALLED=1
-    . "$CONFIG_FILE"
-}
-. "$1"
-tx_restore_on_failure
-[ "$LOAD_CONFIG_CALLED" -eq 1 ] || exit 41
-[ "$SLOT_1" = old_dns ] && [ "$SLOT_RU" = ru_old ] && [ "$DNS_PROFILE" = hybrid ] || exit 42
-[ "$TX_ACTIVE" -eq 0 ] && [ "$DEFER_CONFIG_SAVE" -eq 0 ] || exit 43
-EOF_ROLLBACK_STATE
-chmod +x "$tmp/tx_restore_on_failure_runner.sh"
-"$tmp/tx_restore_on_failure_runner.sh" "$tmp/tx_restore_on_failure.sh" "$tmp" || fail "transaction rollback left stale profile variables in memory"
-ok "transaction rollback restores the in-memory manager profile"
+sh tests/transaction-rollback-test.sh || fail "transaction rollback or recovery on interruption"
+ok "transaction rollback and recovery on interruption"
 
 sh tests/dnscrypt-profile-selection-test.sh || fail "DNSCrypt profile selection test"
 sh tests/dnssec-probe-test.sh || fail "DNSSEC probe test"

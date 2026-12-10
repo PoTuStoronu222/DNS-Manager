@@ -361,6 +361,13 @@ cleanup_runtime() {
     [ -n "${CRON_TMP_FILE:-}" ] && rm -f "$CRON_TMP_FILE" 2>/dev/null || true
     [ -n "${UPDATE_TMP_FILE:-}" ] && rm -f "$UPDATE_TMP_FILE" 2>/dev/null || true
 
+    # Apply can be interrupted after stopping the old proxy. Restore while we
+    # still own the mutation lock, before deleting the job's runtime files.
+    if [ "${TX_ACTIVE:-0}" = 1 ]; then
+        trap '' HUP INT TERM
+        tx_restore_on_failure || true
+    fi
+
     release_mutation_lock 2>/dev/null || true
     release_test_lock 2>/dev/null || true
 
@@ -368,6 +375,7 @@ cleanup_runtime() {
 }
 trap cleanup_runtime EXIT
 trap 'exit 130' INT TERM
+trap 'exit 129' HUP
 C_GREEN='\033[1;32m'
 C_RED='\033[1;31m'
 C_CYAN='\033[1;36m'
@@ -4345,18 +4353,28 @@ verify_after_apply() {
 }
 # ==========================================
 tx_snapshot_start() {
-TX_DIR="$STATE_DIR/tx-$TX_ID"
-rm -rf "$TX_DIR" 2>/dev/null
-mkdir -p "$TX_DIR/files" || return 1
-TX_ACTIVE=1
-TX_WD_CRON_ENABLED=0
-watchdog_service_enabled && TX_WD_CRON_ENABLED=1
-for f in "$CONFIG_FILE" "$OWNERSHIP" "$WATCHDOG_SERVICE_PATH" "$WATCHDOG_LEGACY_DAEMON_PATH" /etc/config/dhcp /etc/config/https-dns-proxy /etc/config/firewall /etc/config/system /etc/dnsmasq.d/90-dns-manager-bogus.conf /etc/dnsmasq.d/90-dns-manager-canary.conf ; do
-key="$(printf '%s' "$f" | sed 's#^/##; s#[/ ]#_#g')"
-if [ -f "$f" ]; then cp -p "$f" "$TX_DIR/files/$key"; file_hash "$f" > "$TX_DIR/$key.before"; printf '%s|%s|1\n' "$f" "$key" >> "$TX_DIR/manifest"; else printf '%s|%s|0\n' "$f" "$key" >> "$TX_DIR/manifest"; fi
-done
-: > "$TX_DIR/after.manifest"
-log_tx "TX" "transaction" "SNAPSHOT" "OK" "dir=$TX_DIR"
+    local f key
+    TX_DIR="$STATE_DIR/tx-$TX_ID"
+    mkdir -p "$STATE_DIR" && mkdir "$TX_DIR" && mkdir "$TX_DIR/files" || return 1
+    chmod 700 "$TX_DIR" || return 1
+    TX_WD_CRON_ENABLED=0
+    TX_HDP_WAS_RUNNING=0
+    watchdog_service_enabled && TX_WD_CRON_ENABLED=1
+    /etc/init.d/https-dns-proxy running >/dev/null 2>&1 && TX_HDP_WAS_RUNNING=1
+    for f in "$CONFIG_FILE" "$OWNERSHIP" "$WATCHDOG_SERVICE_PATH" "$WATCHDOG_LEGACY_DAEMON_PATH" /etc/config/dhcp /etc/config/https-dns-proxy /etc/config/firewall /etc/config/system /etc/dnsmasq.d/90-dns-manager-bogus.conf /etc/dnsmasq.d/90-dns-manager-canary.conf; do
+        key="$(printf '%s' "$f" | sed 's#^/##; s#[/ ]#_#g')"
+        if [ -f "$f" ]; then
+            cp -p "$f" "$TX_DIR/files/$key" || return 1
+            file_hash "$TX_DIR/files/$key" > "$TX_DIR/$key.before" || return 1
+            printf '%s|%s|1\n' "$f" "$key" >> "$TX_DIR/manifest" || return 1
+        else
+            printf '%s|%s|0\n' "$f" "$key" >> "$TX_DIR/manifest" || return 1
+        fi
+    done
+    : > "$TX_DIR/after.manifest" || return 1
+    TX_ACTIVE=1
+    log_tx "TX" "transaction" "SNAPSHOT" "OK" "dir=$TX_DIR"
+    return 0
 }
 tx_snapshot_after_apply() {
 [ "$TX_ACTIVE" = 1 ] || return 0
@@ -4379,31 +4397,59 @@ tx_restore_watchdog_state() {
     fi
 }
 tx_restore_on_failure() {
-[ "$TX_ACTIVE" = 1 ] || return 0
-warn_msg "Применение не прошло проверку. Выполняю автоматический откат этой транзакции."
-watchdog_cron_remove_owned_block >/dev/null 2>&1 || true
-if [ -f "$TX_DIR/manifest" ]; then
-    while IFS='|' read -r f key existed; do
-        [ -n "$f" ] || continue
-        if [ "$existed" = 1 ]; then
-            if [ -f "$TX_DIR/files/$key" ]; then
-                cp -p "$TX_DIR/files/$key" "$f" 2>/dev/null || warn_msg "Не удалось восстановить $f"
+    [ "$TX_ACTIVE" = 1 ] || return 0
+    local f key existed _tx_fail="" _tx_result=OK
+    warn_msg "Применение не прошло проверку. Выполняю автоматический откат этой транзакции."
+    watchdog_cron_remove_owned_block >/dev/null 2>&1 || _tx_fail="$_tx_fail cron"
+    if [ -s "$TX_DIR/manifest" ]; then
+        while IFS='|' read -r f key existed; do
+            [ -n "$f" ] || continue
+            if [ "$existed" = 1 ]; then
+                if ! cp -p "$TX_DIR/files/$key" "$f" 2>/dev/null; then
+                    warn_msg "Откат: не удалось восстановить $f"
+                    _tx_fail="$_tx_fail files"
+                fi
+            else
+                rm -f "$f" 2>/dev/null || _tx_fail="$_tx_fail files"
             fi
-        else
-            rm -f "$f" 2>/dev/null || true
+        done < "$TX_DIR/manifest"
+    else
+        _tx_fail="$_tx_fail manifest"
+    fi
+
+    if [ "$TX_HDP_WAS_RUNNING" = 1 ]; then
+        if ! /etc/init.d/https-dns-proxy restart >/dev/null 2>&1; then
+            sleep 1
+            /etc/init.d/https-dns-proxy restart >/dev/null 2>&1 || _tx_fail="$_tx_fail https-dns-proxy-restart"
         fi
-    done < "$TX_DIR/manifest"
-fi
-tx_restore_watchdog_state
-/etc/init.d/https-dns-proxy restart >/dev/null 2>&1 || true
-/etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
-reload_fw >/dev/null 2>&1 || true
-TX_ACTIVE=0
-DEFER_CONFIG_SAVE=0
-load_config || log_msg "Откат: не удалось перечитать восстановленную конфигурацию DNS Manager."
-log_tx "ROLLBACK" "transaction" "RESTORE" "OK" "dir=$TX_DIR;guarded=no"
-rm -rf "$TX_DIR" 2>/dev/null || true
-TX_DIR=""
+    elif /etc/init.d/https-dns-proxy running >/dev/null 2>&1; then
+        /etc/init.d/https-dns-proxy stop >/dev/null 2>&1 || _tx_fail="$_tx_fail https-dns-proxy-stop"
+    fi
+    if ! /etc/init.d/dnsmasq restart >/dev/null 2>&1; then
+        sleep 1
+        /etc/init.d/dnsmasq restart >/dev/null 2>&1 || _tx_fail="$_tx_fail dnsmasq-restart"
+    fi
+    reload_fw >/dev/null 2>&1 || _tx_fail="$_tx_fail firewall"
+    DEFER_CONFIG_SAVE=0
+    load_config || _tx_fail="$_tx_fail manager-config"
+    if ! (local_dns_query_ok 53 example.com); then
+        _tx_fail="$_tx_fail dns-port-53"
+    fi
+    if [ "$TX_HDP_WAS_RUNNING" = 1 ] &&
+       ! /etc/init.d/https-dns-proxy running >/dev/null 2>&1; then
+        _tx_fail="$_tx_fail https-dns-proxy-not-running"
+    fi
+    tx_restore_watchdog_state || _tx_fail="$_tx_fail watchdog"
+    TX_ACTIVE=0
+
+    if [ -n "$_tx_fail" ]; then
+        _tx_result=FAIL
+        warn_msg "Откат не подтверждён (${_tx_fail# }). Резервная копия временно сохранена: $TX_DIR"
+    fi
+    log_tx "ROLLBACK" "transaction" "RESTORE" "$_tx_result" "dir=$TX_DIR;guarded=no;failures=${_tx_fail# }"
+    [ "$_tx_result" != OK ] || rm -rf "$TX_DIR" 2>/dev/null || true
+    TX_DIR=""
+    [ "$_tx_result" = OK ]
 }
 tx_commit() {
 TX_ACTIVE=0
