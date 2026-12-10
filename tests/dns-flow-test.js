@@ -81,7 +81,11 @@ async function run(){
   result=fixture(line1);await scope.pollDnsFlow(root);
   assert.equal(grid.attrs['data-pulse'],undefined,'historical entries must not animate');
   assert.match(sample.textContent,/one\.test/);
-  result=fixture(line1+'\n'+line2);await scope.pollDnsFlow(root);
+  result=fixture(line1+'\n'+line2);
+  panel.__dmHistoryHover=true;await scope.pollDnsFlow(root);
+  assert.match(sample.textContent,/one\.test/,'history is stationary until the pointer leaves');
+  assert.equal(panel.__dmFlowRows,line1);
+  panel.__dmHistoryHover=false;await scope.pollDnsFlow(root);
   assert.equal(grid.attrs['data-pulse'],'23');
   assert.equal(nodes['.dm-flow-upstream strong'].textContent,'cloudflare');
   result=fixture(line2+'\n<invalid>');await scope.pollDnsFlow(root);

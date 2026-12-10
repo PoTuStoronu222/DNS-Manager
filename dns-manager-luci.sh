@@ -7575,9 +7575,13 @@ function buildDnsFlow(st,crypt){
     ]),
     E('details',{'class':'dm-flow-details','hidden':on?null:'','open':state.flowHistoryOpen?'':null,toggle:function(e){
       if(e.currentTarget.isConnected)state.flowHistoryOpen=e.currentTarget.open;
+      if(!e.currentTarget.open)flow.__dmHistoryHover=false;
     }},[
       E('summary',{},'Последние запросы'),
-      E('div',{'class':'dm-flow-history','aria-label':'Последние DNS-запросы'},E('p',{'class':'dm-mini'},'Пока нет записей.'))
+      E('div',{'class':'dm-flow-history','aria-label':'Последние DNS-запросы',
+        pointerenter:function(e){if(e.pointerType==='mouse')flow.__dmHistoryHover=true;},
+        pointerleave:function(e){if(e.pointerType==='mouse')flow.__dmHistoryHover=false;}
+      },E('p',{'class':'dm-mini'},'Пока нет записей.'))
     ])
   ]);
   flow.__dmFlowPorts=crypt?{}:flowDestinations(st);
@@ -7636,7 +7640,7 @@ function renderDnsFlowHistory(panel,events,selected){
   });
 }
 function clearDnsFlowHistory(panel){
-  panel.__dmFlowRows=null; panel.__dmLastSignature=''; panel.__dmSelectedKey=''; panel.__dmHistoryDirty=false;
+  panel.__dmFlowRows=null; panel.__dmLastSignature=''; panel.__dmSelectedKey=''; panel.__dmHistoryHover=false;
   panel.querySelector('.dm-flow-history').innerHTML='';showDnsFlowEvent(panel,null,false);
 }
 function setDnsFlowJournal(panel,on){
@@ -7661,14 +7665,18 @@ function setDnsFlowJournal(panel,on){
 }
 function paintDnsFlow(panel,r){
   var sample=panel.querySelector('.dm-flow-sample'), list=panel.querySelector('.dm-flow-history');
+  // Do not move rows under the pointer or tear down the focused control while it is in use.
+  // Leave the previous response intact; the next poll paints the newest snapshot on release.
+  var held=panel.__dmFlowRows!=null&&(panel.__dmHistoryHover||list.contains(document.activeElement));
   if(!r||r.ok!==true||r.flow_engine!==panel.getAttribute('data-dm-flow-engine')){
+    if(held)return;
     clearDnsFlowHistory(panel);list.appendChild(E('p',{'class':'dm-mini'},'История пока недоступна.'));
     sample.textContent='Данные журнала недоступны · показана схема настроек';return;
   }
   if(r.query_status!=='enabled'){setDnsFlowJournal(panel,false);return;}
   var rows=stripAnsi(r.query_log||'');
   var prev=panel.__dmFlowRows;
-  if(prev===rows&&(!panel.__dmHistoryDirty||list.contains(document.activeElement)))return;
+  if(held||prev===rows)return;
   panel.__dmFlowRows=rows;
   var events=flowLogEvents(r.flow_engine,rows), latest=events[0];
   var signature=latest?JSON.stringify(latest):'';
@@ -7677,9 +7685,7 @@ function paintDnsFlow(panel,r){
   var event=chosen||latest;
   if(prev!==rows)showDnsFlowEvent(panel,event,prev!=null&&!chosen&&signature!==panel.__dmLastSignature);
   panel.__dmLastSignature=signature;
-  // Do not steal focus while a keyboard user navigates the request list.
-  panel.__dmHistoryDirty=!!events.length&&list.contains(document.activeElement);
-  if(!panel.__dmHistoryDirty)renderDnsFlowHistory(panel,events,event);
+  renderDnsFlowHistory(panel,events,event);
   if(!event)sample.textContent=r.flow_engine==='dnsmasq'?'Жду запросы от устройств':'В журнале пока нет записей';
 }
 function paintDnsFlowActivity(panel,r){
