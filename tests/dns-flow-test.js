@@ -21,6 +21,11 @@ const log = (stamp, name, server, status='PASS', source='127.0.0.1') =>
 const line1 = log('01','one.test','quad9');
 const line2 = log('02','two.test','cloudflare');
 assert.equal(scope.flowLogEvent('dnscrypt',line1).edges,'23');
+const roundTrip=log('01','cache.test','-')+'\tcached:1';
+assert.equal(scope.flowLogEvent('dnscrypt',roundTrip).edges,'2k');
+assert.equal(scope.flowRoute(scope.flowLogEvent('dnscrypt',roundTrip),{}).proxyNote,'Ответ из своего кэша');
+assert.match(scope.flowRoute(scope.flowLogEvent('dnscrypt',roundTrip),{}).note,/из кэша DNSCrypt/);
+assert.equal(scope.flowLogEvent('dnscrypt',log('01','fast.test','quad9')+'\tcached:0').edges,'23');
 assert.equal(scope.flowLogEvent('dnscrypt',log('01','cache.test','-')).server,'');
 assert.equal(scope.flowLogEvent('dnscrypt',log('01','cache.test','-')).edges,'2');
 assert.equal(scope.flowLogEvent('dnscrypt',log('01','blocked.test','quad9','CLOAK')).server,'');

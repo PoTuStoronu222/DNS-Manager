@@ -64,7 +64,7 @@ done
     done < "$dir/stamps"
     fi
     if [ "${DNS_MANAGER_QUERY_LOG:-0}" = 1 ]; then
-        printf "[query_log]\nfile = '/tmp/dns-manager-dnscrypt-query.log'\nformat = 'tsv'\n"
+        printf "[query_log]\nfile = '/tmp/dns-manager-dnscrypt-query.log'\nformat = 'ltsv'\n"
     fi
 } > "$dir/output"
 cat "$dir/output"

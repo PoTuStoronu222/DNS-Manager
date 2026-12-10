@@ -335,7 +335,7 @@ node tests/json-quote-test.js "$tmp/backend.sh" || fail "backend JSON quoting"
 # newest automatic check. Test the actual RPC JSON with and without its files.
 awk '/^json_quote\(\) \{/,/^}/' "$tmp/backend.sh" > "$tmp/log_header.sh"
 awk '/^page_header_json\(\) \{/,/^}/' "$tmp/backend.sh" >> "$tmp/log_header.sh"
-awk '/^log_json\(\) \{/,/^}/' "$tmp/backend.sh" >> "$tmp/log_header.sh"
+awk '/^dnscrypt_query_normalize\(\) \{/,/^}/; /^log_json\(\) \{/,/^}/' "$tmp/backend.sh" >> "$tmp/log_header.sh"
 sed -e "s|/var/log/dns-manager.log|$tmp/log-fixture|g" -e "s|/tmp/dns-manager-dnscrypt-query.log|$tmp/dnscrypt-query-fixture|g" "$tmp/log_header.sh" > "$tmp/log_header_test.sh"
 printf '%s\n' '[2026-11-02 08:53:15] Удаляется DNS-секция: https://example.test/' '[2026-11-02 08:53:21] Перезапуск dnsmasq: udhcpc: no lease, failing' > "$tmp/log-fixture"
 mkdir -p "$tmp/log-state" "$tmp/log-persist"
@@ -353,7 +353,7 @@ node -e 'const x=require(process.argv[1]);if(!x.ok||x.luci_version!=="2.26"||x.l
 ok "journal RPC includes version and current check metadata"
 
 
-# Query log is a separate dnscrypt-proxy2 TSV file. The regular journal must
+# Query log is a separate dnscrypt-proxy2 file. The regular journal must
 # show only its bounded tail when both the active engine and setting allow it.
 printf '%s\n' '2026-11-19 first.example A' '2026-11-19 second.example AAAA' '2026-11-19 third.example A' > "$tmp/dnscrypt-query-fixture"
 (

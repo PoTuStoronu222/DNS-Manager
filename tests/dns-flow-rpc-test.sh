@@ -4,7 +4,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 awk '/^json_quote\(\) \{/,/^}/' dns-manager-luci.sh > "$tmp/helpers"
 awk '/^dns_flow_engine\(\) \{/,/^}/; /^dns_flow_query_enabled\(\) \{/,/^}/' dns-manager-luci.sh >> "$tmp/helpers"
-awk '/^flow_dnsmasq_rows\(\) \{/,/^}/; /^flow_log_json\(\) \{/,/^}/' dns-manager-luci.sh |
+awk '/^dnscrypt_query_normalize\(\) \{/,/^}/; /^flow_dnsmasq_rows\(\) \{/,/^}/; /^flow_log_json\(\) \{/,/^}/' dns-manager-luci.sh |
     sed "s@/tmp/dns-manager-dnscrypt-query.log@$tmp/crypt.log@g; s@/etc/dnscrypt-proxy2/dnscrypt-proxy.toml@$tmp/crypt.toml@g" >> "$tmp/helpers"
 uci() {
     printf '%s\n' "$3" >> "$tmp/uci-calls"
@@ -191,3 +191,14 @@ result=$(printf '{"grouped":"flow"}' | status_extra log)
 printf '%s\n' '1|set_setting|{"name":"hdp_query_log","enabled":1}' '1|set_setting|{"name":"hdp_query_log","enabled":0}' '|log|{"grouped":"flow"}' > "$tmp/expected"
 cmp "$tmp/expected" "$tmp/legacy-calls"
 echo 'DNSCrypt routing for LAN logging and bounded flow RPC: OK'
+
+# DNSCrypt 2.1.15 exposes its real cache flag in native LTSV, not old TSV.
+printf '%s\n' 'legacy row' > "$tmp/mixed.log"
+printf 'time:1796900000\thost:127.0.0.1\tmessage:cache.test\ttype:A\treturn:PASS\tcached:1\tduration:3\tserver:-\n' >> "$tmp/mixed.log"
+printf 'time:1796900000\thost:127.0.0.1\tmessage:remote.test\ttype:A\treturn:PASS\tcached:0\tduration:0\tserver:quad9\n' >> "$tmp/mixed.log"
+printf 'time:1796900000\thost:127.0.0.1\tmessage:bad.test\ttype:A\treturn:PASS\tcached:2\tduration:0\tserver:-\n' >> "$tmp/mixed.log"
+dnscrypt_query_normalize < "$tmp/mixed.log" > "$tmp/normalized.log"
+[ "$(wc -l < "$tmp/normalized.log")" -eq 3 ]
+grep -Fqx 'legacy row' "$tmp/normalized.log"
+grep -Fq "$(printf '\tcache.test\tA\tPASS\t3ms\t-\tcached:1')" "$tmp/normalized.log"
+grep -Fq "$(printf '\tremote.test\tA\tPASS\t0ms\tquad9\tcached:0')" "$tmp/normalized.log"

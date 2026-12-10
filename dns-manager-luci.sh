@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.62
+# Version: 3.30.63
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.62"
+VERSION="3.30.63"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -503,7 +503,7 @@ done
     done < "$dir/stamps"
     fi
     if [ "${DNS_MANAGER_QUERY_LOG:-0}" = 1 ]; then
-        printf "[query_log]\nfile = '/tmp/dns-manager-dnscrypt-query.log'\nformat = 'tsv'\n"
+        printf "[query_log]\nfile = '/tmp/dns-manager-dnscrypt-query.log'\nformat = 'ltsv'\n"
     fi
 } > "$dir/output"
 cat "$dir/output"
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.62"
+SELF_VERSION="3.30.63"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -5783,6 +5783,23 @@ flow_dnsmasq_rows() {
     ' | tail -n 48 | cut -c1-512
 }
 
+# Normalize native LTSV with the explicit cache flag. Keep old TSV available
+# across an upgrade until existing DNSCrypt settings are reapplied.
+dnscrypt_query_normalize() {
+    awk -F '\t' '
+        $1 ~ /^time:[0-9]+$/ && $2 ~ /^host:/ && $3 ~ /^message:/ &&
+        $4 ~ /^type:/ && $5 ~ /^return:/ && $6 ~ /^cached:[01]$/ &&
+        $7 ~ /^duration:[0-9]+$/ && $8 ~ /^server:/ {
+            stamp=strftime("%Y-%m-%d %H:%M:%S",substr($1,6)+0)
+            if (stamp=="") next
+            printf "[%s]\t%s\t%s\t%s\t%s\t%sms\t%s\t%s\n", stamp,
+                substr($2,6),substr($3,9),substr($4,6),substr($5,8),substr($7,10),substr($8,8),$6
+            next
+        }
+        $1 !~ /^time:/ { print }
+    '
+}
+
 flow_log_json() {
     local _flow_engine _flow_status=disabled _flow_rows="" _flow_lan="" _flow_dc=0 _flow_lan_on=0 _flow_port=""
     _flow_engine="$(dns_flow_engine)"
@@ -5796,7 +5813,7 @@ flow_log_json() {
             _flow_dc=1
             _flow_status=enabled
             if [ -r /tmp/dns-manager-dnscrypt-query.log ]; then
-                _flow_rows="$(tail -n 8 /tmp/dns-manager-dnscrypt-query.log 2>/dev/null | cut -c1-1024)"
+                _flow_rows="$(tail -n 8 /tmp/dns-manager-dnscrypt-query.log 2>/dev/null | cut -c1-1024 | dnscrypt_query_normalize)"
             fi
         fi
         if [ "$_flow_lan_on" = 1 ]; then
@@ -5833,7 +5850,11 @@ log_json() {
           BEGIN { search=tolower(ENVIRON["DNSMGR_LOG_SEARCH"]); grouped=ENVIRON["DNSMGR_LOG_GROUP"]=="1"; FS="\t" }
           {
             line=$0; domain=""; kind=""; client=""; result=""
-            if (engine=="dnscrypt" && NF>=5) { client=$2; domain=$3; kind=$4; result=$5 }
+            if (engine=="dnscrypt" && NF>=5) {
+              client=$2; domain=$3; kind=$4; result=$5
+              if ($8=="cached:1") { result=result ":cache"; sub(/	cached:1$/, "  ·  кэш DNSCrypt",line) }
+              if ($8=="cached:0") sub(/	cached:0$/, "",line)
+            }
             else if (engine=="dnsmasq") {
               n=split(line,fields,/[[:space:]]+/)
               for (i=1;i<=n;i++) if (fields[i] ~ /^query\[[^]]+\]$/ && i+3<=n && fields[i+2]=="from") {
@@ -5883,7 +5904,7 @@ $_proxy_log"
        [ "$(uci -q get dns-manager.global.dc_query_log 2>/dev/null || :)" = 1 ]; then
         _query_status=enabled
         if [ -r /tmp/dns-manager-dnscrypt-query.log ]; then
-            _query_log="$(tail -n 10000 /tmp/dns-manager-dnscrypt-query.log 2>/dev/null | query_log_format dnscrypt || true)"
+            _query_log="$(tail -n 10000 /tmp/dns-manager-dnscrypt-query.log 2>/dev/null | dnscrypt_query_normalize | query_log_format dnscrypt || true)"
         fi
     elif [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null || :)" = dnscrypt-proxy2 ]; then
         _query_status=disabled
@@ -6699,7 +6720,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.62
+// DNS Manager LuCI common module version: 3.30.63
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -6968,7 +6989,9 @@ function injectStyle(root){
   '.dm-flow-grid[data-configured-pulse] .dm-flow-wire-3 i{color:var(--path-muted);background:var(--path-panel);border:1px solid currentColor;box-shadow:none;animation:var(--dm-flow-motion) 1.2s ease-out .95s both}'+
   '.dm-flow-grid[data-configured] .dm-flow-wire-3:before{height:0;border-top:1px dashed var(--path-muted);background:none}.dm-flow-grid[data-configured] .dm-flow-wire-3:after{color:var(--path-muted)}'+
   '@container(max-width:620px){.dm-flow-grid[data-configured] .dm-flow-wire-3:before{height:100%;width:0;border-top:0;border-left:1px dashed var(--path-muted)}}'+
-  '.dm-flow-grid[data-path*="c"] .dm-flow-cache{border-color:var(--path-cache)}'+
+  '.dm-flow-grid[data-path*="c"] .dm-flow-cache,.dm-flow-grid[data-path*="k"] .dm-flow-engine{border-color:var(--path-cache)}'+
+  '.dm-flow-grid[data-pulse*="k"] .dm-flow-engine{animation:dm-path-cache-node 1.15s ease-out .4s both}'+
+  '@keyframes dm-path-cache-node{0%,100%{box-shadow:0 3px 12px rgba(0,0,0,.06)}40%{box-shadow:0 0 12px var(--path-cache)}}'+
   '.dm-flow-grid[data-pulse*="1"] .dm-flow-wire-1 i,.dm-flow-grid[data-pulse*="2"] .dm-flow-wire-2 i,.dm-flow-grid[data-pulse*="3"] .dm-flow-wire-3 i,.dm-flow-grid[data-pulse*="d"] .dm-flow-wire-d i{animation:var(--dm-flow-motion) 1.2s ease-out both}'+
   '.dm-flow-grid[data-pulse*="c"] .dm-flow-wire-c i{animation:dm-path-c 1.2s ease-out both}'+
   '.dm-flow-grid[data-pulse^="1"] .dm-flow-wire-2 i,.dm-flow-grid[data-pulse*="c"] .dm-flow-wire-c i{animation-delay:.45s}'+
@@ -6992,7 +7015,7 @@ function injectStyle(root){
   '.dm-flow-grid[data-flow-activity] .dm-flow-router{animation:dm-flow-activity 1.75s ease-out both}@keyframes dm-flow-activity{0%,100%{box-shadow:0 3px 12px rgba(0,0,0,.06)}40%{box-shadow:0 0 0 4px color-mix(in srgb,var(--path-pulse) 16%,transparent),0 0 22px color-mix(in srgb,var(--path-pulse) 22%,transparent)}}'+
   '@media(prefers-reduced-motion:reduce){.dm-flow-grid[data-flow-activity] .dm-flow-router{animation:none}}'+
   '@keyframes dm-path-local{from{box-shadow:0 0 0 2px var(--path-cache)}to{box-shadow:0 0 0 7px transparent}}'+
-  '@media(prefers-reduced-motion:reduce){.dm-dashboard .dm-dns-live,.dm-flow-grid[data-pulse] .dm-flow-wire i,.dm-flow-grid[data-pulse] .dm-flow-cache{animation:none!important}}'+
+  '@media(prefers-reduced-motion:reduce){.dm-dashboard .dm-dns-live,.dm-flow-grid[data-pulse] .dm-flow-wire i,.dm-flow-grid[data-pulse] .dm-flow-cache,.dm-flow-grid[data-pulse*="k"] .dm-flow-engine{animation:none!important}}'+
   '.dm-dashboard .dm-system-live .dm-dot{animation:dm-system-breathe 3s ease-in-out infinite}.dm-internet-reading{font-variant-numeric:tabular-nums}'+
   '@keyframes dm-system-breathe{0%,100%{box-shadow:0 0 0 1px color-mix(in srgb,currentColor 22%,transparent)}50%{box-shadow:0 0 0 5px color-mix(in srgb,currentColor 13%,transparent)}}'+
   '.dm-dashboard .dm-versions-scan{height:3px;margin:6px 0 10px;border-radius:4px;overflow:hidden;background:rgba(127,127,127,.17)}'+
@@ -7491,15 +7514,16 @@ function flowDnsmasqLine(line){
 }
 function flowLogEvent(engine,line){
   if(engine==='dnscrypt'){
-    // DNSCrypt 2.1.15 TSV: stamp, client, name, type, return, duration, server.
-    // "-" can mean cache, synthesis, or missing server; don't guess which.
+    // Legacy TSV has no reliable cache flag. The backend adds it for native LTSV.
+    // In particular, "-" or a 0 ms duration alone does not establish a cache hit.
     var f=line.split('\t');
     if(f.length<5||!/^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\]$/.test(f[0])||!f[2]||!f[3]||!f[4])return null;
     var server=(f[6]||'').replace(/^"(.*)"$/,'$1');
-    var named=server&&server!=='-'&&!/^(SYNTH|CLOAK|PARSE_ERROR|DROP|REJECT|NOT_READY)$/.test(f[4]);
-    return {key:line,name:f[2].replace(/^"(.*)"$/,'$1'),type:f[3],source:'DNSCrypt · '+flowCryptLabel(f[4]),code:f[4],
+    var cached=f[7]==='cached:1';
+    var named=!cached&&server&&server!=='-'&&!/^(SYNTH|CLOAK|PARSE_ERROR|DROP|REJECT|NOT_READY)$/.test(f[4]);
+    return {key:line,cryptCached:cached,name:f[2].replace(/^"(.*)"$/,'$1'),type:f[3],source:cached?'Ответ из кэша DNSCrypt':'DNSCrypt · '+flowCryptLabel(f[4]),code:f[4],
       time:f[0].slice(12,20),client:flowLocalAddress(f[1])?'':f[1],duration:/^\d+ms$/.test(f[5])?f[5].replace('ms',' мс'):'',
-      server:named?server:'',edges:(flowLocalAddress(f[1])?'2':'')+(named?'3':'')};
+      server:named?server:'',edges:(flowLocalAddress(f[1])?'2':'')+(named?'3':'')+(cached?'k':'')};
   }
   var q=flowDnsmasqLine(line);
   return q&&q.kind==='query'&&q.verb==='from'&&!flowLocalAddress(q.value)?{
@@ -7596,7 +7620,7 @@ function flowRoute(event,ports,cryptPort){
   if(event.duration)note+=' · '+event.duration;
   var targets=configured.concat(other);
   var raw=event.code||(/^(?:NXDOMAIN|NODATA.*|SERVFAIL|REFUSED|<CNAME>)$/.test(code)?code.replace(/[<>]/g,''):'');
-  return {edges:edges,note:note,raw:raw,configured:configured.length>0,proxyNote:proxies.join(', '),
+  return {edges:edges,note:note,raw:raw,configured:configured.length>0,proxyNote:event.cryptCached?'Ответ из своего кэша':proxies.join(', '),
     destination:event.server||(targets.length?targets[0]+(targets.length>1?' +'+(targets.length-1):''):''),
     destinationLabel:event.server?'Сервер из журнала DNSCrypt':configured.length?'Настроено в HTTPS DNS Proxy':'Адресат пересылки dnsmasq'};
 }
@@ -7610,7 +7634,7 @@ function buildDnsFlow(st,crypt){
     E('div',{'class':'dm-flow-head'},[E('strong',{},'Карта DNS-запросов'),E('span',{'class':'dm-flow-mode'},on?'Журнал включён':'Активность без журнала')]),
     crypt?E('div',{'class':'dm-flow-sources','hidden':'','aria-label':'Источник карты'},[
       E('button',{'type':'button','class':'cbi-button dm-flow-source-lan','aria-pressed':'false',click:function(){selectDnsFlowSource(flow,'dnsmasq');}},'Устройства и кэш'),
-      E('button',{'type':'button','class':'cbi-button dm-flow-source-crypt','aria-pressed':'false',click:function(){selectDnsFlowSource(flow,'dnscrypt');}},'Журнал DNSCrypt')
+      E('button',{'type':'button','class':'cbi-button dm-flow-source-crypt','aria-pressed':'false',click:function(){selectDnsFlowSource(flow,'dnscrypt');}},'DNSCrypt и его кэш')
     ]):null,
     E('div',{'class':'dm-flow-grid','aria-label':on?'Маршрут выбранного DNS-запроса':'Схема DNS и активность роутера'},[
       node('client','01 · КЛИЕНТ','Устройства','Локальная сеть'), wire(1),
@@ -7735,7 +7759,7 @@ function dnsFlowSource(panel,r){
   }
   var note=panel.querySelector('.dm-flow-legend-note');
   note.textContent=source==='dnsmasq'?'Журнал dnsmasq: устройство, пересылка и локальный ответ · внешний сервер не подтверждается':
-    'Журнал DNSCrypt: сервер виден, устройство и кэш dnsmasq — нет'+(!lan?' · журнал устройств можно включить в настройках':'');
+    'Журнал DNSCrypt: внешний сервер или ответ из своего кэша · устройства — в отдельном журнале'+(!lan?' · журнал устройств можно включить в настройках':'');
   var link=panel.querySelector('.dm-flow-result a');
   link.setAttribute('href',L.url('admin/services/dns-manager/'+(source==='dnscrypt'?'log':'network')));
   link.textContent=source==='dnscrypt'?'Открыть журнал →':'Настроить журнал →';
@@ -9293,7 +9317,7 @@ function domainDiagnosticCard(){
       settingToggle(root,'Блокировать короткие имена','Отвечать на запросы A и AAAA для имён без домена, не передавая их DNS-серверам.',yes(st.dc_block_unqualified),'dc_block_unqualified',noPool,why),
       settingToggle(root,'Блокировать локальные домены','Отвечать на запросы локальных зон, не передавая их DNS-серверам.',yes(st.dc_block_undelegated),'dc_block_undelegated',noPool,why),
       settingToggle(root,'Журнал устройств и кэша','Показывает на карте запросы устройств и локальные ответы dnsmasq. Записи идут в системный журнал роутера и хранятся по его настройкам.',yes(st.hdp_query_log),'hdp_query_log',false),
-      settingToggle(root,'Журнал запросов DNSCrypt','Записывает запрошенные домены во временную память роутера. Последние запросы смотрите во вкладке «Журнал». Записи удаляются после перезагрузки.',yes(st.dc_query_log),'dc_query_log',noPool,why)
+      settingToggle(root,'Журнал запросов DNSCrypt','Записывает запрошенные домены во временную память роутера. Последние запросы смотрите во вкладке «Журнал». Записи удаляются после перезагрузки. Если журнал был включён до обновления, выключите и включите его снова, чтобы видеть ответы из кэша.',yes(st.dc_query_log),'dc_query_log',noPool,why)
     ].filter(Boolean)));
   }
   var browserEnabled=yes(st.browser_dns), browserLoaded=yes(st.browser_dns_loaded);
@@ -11168,7 +11192,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.62
+// DNS Manager LuCI version: 3.30.63
 return view.extend({
   load: DM.load,
   render: DM.render,
