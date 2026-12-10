@@ -20,21 +20,13 @@ ctx.state.busy=true;ev=event(pathname);click(ev);if(ev.prevented||history.length
 if(typeof pop!=='function')throw Error('browser history handler missing');
 console.log('Navigation shell and busy fallback: OK');
 
+
 ctx.state.busy=false;
-const callbacks=[], classes=new Set();
-let skipped=0;
-ctx.document.documentElement={classList:{add:n=>classes.add(n),remove:n=>classes.delete(n)}};
-ctx.document.startViewTransition=cb=>{
-  callbacks.push(cb);
-  return {skipTransition:()=>{skipped++;},ready:Promise.resolve(),finished:new Promise(()=>{})};
-};
-ctx.window.matchMedia=()=>({matches:false});
-click(event(pathname));
-const last='/cgi-bin/luci/admin/services/dns-manager/log';
-click(event(last));
-callbacks.forEach(cb=>cb());
-if(skipped!==1||history.length!==2||history[1]!==last||!classes.has('dm-route-swapping'))throw Error('rapid navigation lost the last link');
-ctx.window.matchMedia=()=>({matches:true});
-click(event(dest));
-if(classes.size||history[2]!==dest||callbacks.length!==2)throw Error('reduced motion did not take the immediate path');
-console.log('Rapid navigation and reduced motion: OK');
+ctx.document.startViewTransition=()=>{throw Error('heavy page snapshots must not be used');};
+for (const name of ['slots','catalog','log']) {
+  const target='/cgi-bin/luci/admin/services/dns-manager/'+name;
+  click(event(target));
+  if(location.pathname!==target)throw Error('navigation is not immediate');
+}
+if(history.length!==4||!history.at(-1).endsWith('/log'))throw Error('rapid navigation lost a link');
+console.log('Rapid navigation without page snapshots: OK');
