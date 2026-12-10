@@ -99,10 +99,24 @@ async function run(){
   assert.equal(scope.flowRoute(routed,ports).edges,'12d');
   assert.equal(scope.flowRoute(routed,ports).destination,'Cloudflare +1');
   const cached=scope.flowLogEvents('dnsmasq',client+'\n'+tail+'cached example.org is NXDOMAIN')[0];
+  const alias=tail+'reply example.org is <CNAME>';
+  const cname=scope.flowLogEvents('dnsmasq',[client,hop,alias].join('\n'))[0];
+  assert.match(scope.flowRoute(cname,ports).note,/ответ: псевдоним \(CNAME\)/);
+  assert.equal(scope.flowLogEvents('dnsmasq',[client,hop,reply,alias].join('\n'))[0].result,'93.184.216.34');
+  assert.equal(scope.flowLogEvents('dnsmasq',[client,hop,alias,reply].join('\n'))[0].result,'93.184.216.34');
+  const history=[];
+  nodes['.dm-flow-history'].appendChild=x=>history.push(x);
+  scope.renderDnsFlowHistory(panel,[cname],cname);
+  assert.deepEqual(Array.from(history[2].children.at(-1).children),[scope.flowRoute(cname,{}).note]);
   assert.equal(scope.flowRoute(cached,ports).edges,'1c');
-  assert.equal(scope.flowRoute(cached,ports).note,'Ответ из кэша dnsmasq · ответ: NXDOMAIN');
+  assert.equal(scope.flowRoute(cached,ports).note,'Ответ из кэша dnsmasq · имя не найдено (NXDOMAIN)');
   const local=scope.flowLogEvents('dnsmasq',client+'\n'+tail+'config example.org is 192.168.1.1')[0];
-  assert.equal(scope.flowRoute(local,ports).note,'Локальный ответ dnsmasq · ответ: 192.168.1.1');
+  assert.equal(scope.flowRoute(local,ports).note,'Локально на роутере · ответ: 192.168.1.1');
+  const missing=scope.flowLogEvents('dnsmasq',client+'\n'+tail+'config example.org is NXDOMAIN')[0];
+  assert.equal(scope.flowRoute(missing,ports).note,'Локально на роутере · имя не найдено (NXDOMAIN)');
+  assert.match(scope.flowRoute({...missing,result:'NODATA-IPv6'},ports).note,/нет записи этого типа/);
+  assert.match(scope.flowRoute({...missing,result:'SERVFAIL'},ports).note,/ошибка DNS/);
+
   const older=scope.flowLogEvents('dnsmasq','dnsmasq[1]: query[A] example.org from 192.168.1.125\n'+hop)[0];
   assert.equal(scope.flowRoute(older,ports).edges,'1');
   assert.equal(scope.flowRoute({...routed,sent:['127.0.0.1']},ports).edges,'1d','do not infer a local port from the address');
@@ -115,6 +129,11 @@ async function run(){
   assert.equal(nodes['.dm-flow-upstream strong'].textContent,'Cloudflare');
   assert.equal(grid.attrs['data-configured'],'1');
   assert.equal(grid.attrs['data-path'],'12');
+  assert.equal(grid.attrs['data-configured-pulse'],'1','animate the configured segment separately');
+  assert.equal(grid.attrs['data-pulse'],'12','configured destination is not a confirmed hop');
+  scope.showDnsFlowEvent(panel,routed,false);
+  assert.equal(grid.attrs['data-configured-pulse'],undefined,'historical selection stays static');
+
   console.log('DNS flow: OK');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});
