@@ -669,7 +669,7 @@ async function testTimePresetCards(){
   let cards=[],calls=[],refreshes=0;
   const state={busy:false,jobRunning:false,pageNotice:{}},st={ntp_servers:'162.159.200.1 162.159.200.123'},container={innerHTML:'',appendChild:()=>{}},root={querySelector:()=>container};
   const ctx={state,window:{dmState:st},E:(tag,attrs,children)=>{let el={tag,attrs:attrs||{},children};if(tag==='button'&&attrs.class.includes('dm-toggle-card'))cards.push(el);return el;},row:()=>({}),card:()=>({}),badge:(kind,text)=>({kind,text}),callNtp:id=>{calls.push(id);return Promise.resolve({ok:true});},awaitSettingResult:r=>r,refresh:()=>{refreshes++;},withRpcError:s=>s};
-  vm.createContext(ctx);vm.runInContext(extract('function ntpPresetName(p){','function saveCustomDns('),ctx);ctx.renderTime(root,st);
+  vm.createContext(ctx);vm.runInContext(extract('function pendingSettingChoice(', 'function setSettingFeedback('),ctx);vm.runInContext(extract('function ntpPresetName(p){','function saveCustomDns('),ctx);ctx.renderTime(root,st);
   if(cards.length!==4||cards[2].attrs['aria-pressed']!=='true')throw Error('time preset cards or active state incorrect');
   cards[2].attrs.click();if(calls.length)throw Error('active time preset reapplied');
   cards[1].attrs.click();await delay();if(calls.join()!=='nist_ip'||refreshes!==1||state.busy)throw Error('time preset card did not apply');
@@ -677,7 +677,7 @@ async function testTimePresetCards(){
 async function testCachePresets(){
   let buttons=[],calls=[],resolve;const state={busy:false,jobRunning:false},st={cache_total:777,cache_ttl:42},root={};
   const ctx={state,window:{dmState:st},E:(tag,attrs,children)=>({tag,attrs,children,appendChild:function(x){this.children=this.children||[];this.children.push(x);}}),btn:(text,cls,click,attrs)=>{let b={text,cls,click,attrs};buttons.push(b);return b;},settingFeedback:()=>null,setSettingFeedback:()=>{},renderNetwork:()=>{},callSetCache:(a,b)=>{calls.push([a,b]);return new Promise(r=>{resolve=r;});},awaitSettingResult:r=>r,refresh:()=>Promise.resolve(),withRpcError:s=>s};
-  vm.createContext(ctx);vm.runInContext(extract('function cacheCard(root,st){','function renderNetwork(root,st){'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function pendingSettingChoice(', 'function setSettingFeedback('),ctx);vm.runInContext(extract('function cacheCard(root,st){','function renderNetwork(root,st){'),ctx);
   ctx.cacheCard(root,st);if(buttons.some(b=>b.text==='Применить изменения'))throw Error('cache requires confirmation');
   buttons.find(b=>b.text.startsWith('Расширенный')).click();if(JSON.stringify(calls)!=='[[4096,42]]'||!state.busy)throw Error('size did not preserve TTL');
   buttons.find(b=>b.text==='15 минут').click();if(calls.length!==1)throw Error('parallel cache application allowed');
@@ -733,7 +733,7 @@ async function testForcedDnsControls(){
   const snippet=extract('  var fm=forceMode(st);','  var encryptedEnabled=yes(st.encrypted_dns);');
   for(const [mode,busy,job,expected] of [['off',false,false,[false,true]],['auto',false,false,[true,false]],['off',false,true,[true,true]],['auto',true,false,[true,true]]]){
     let actions=[],ctx={st:{mode},state:{busy,jobRunning:job},root:{},forceMode:st=>st.mode,E:(tag,attrs,children)=>children,btn:(label,cls,click,attrs)=>{actions.push({label,attrs});return {};},setForceMode:()=>{}};
-    vm.createContext(ctx);vm.runInContext(snippet,ctx);
+    vm.createContext(ctx);vm.runInContext(extract('function pendingSettingChoice(', 'function setSettingFeedback('),ctx);vm.runInContext(snippet,ctx);
     if(actions.length!==2||actions.some((b,i)=>b.attrs.disabled!==expected[i]))throw Error('wrong force DNS buttons for '+mode);
     if(actions[mode==='auto'?0:1].attrs['aria-pressed']!=='true')throw Error('selected force state is not marked');
   }
@@ -742,7 +742,7 @@ async function testEncryptedDnsControls(){
   const snippet=extract('  var encryptedEnabled=yes(st.encrypted_dns);','  var steer=st.force_owner');
   for(const [enabled,busy,job,expected] of [[false,false,false,[false,true]],[true,false,false,[true,false]],[false,false,true,[true,true]],[true,true,false,[true,true]]]){
     const buttons=[],ctx={st:{encrypted_dns:enabled},state:{busy,jobRunning:job},root:{},yes:v=>v,E:(tag,attrs,children)=>({attrs,children}),btn:(label,cls,click,attrs)=>{buttons.push({cls,attrs});return {};},setSetting:()=>{}};
-    vm.createContext(ctx);vm.runInContext(snippet,ctx);
+    vm.createContext(ctx);vm.runInContext(extract('function pendingSettingChoice(', 'function setSettingFeedback('),ctx);vm.runInContext(snippet,ctx);
     if(ctx.encryptedButtons.attrs.class!=='dm-seg dm-force-seg'||buttons.some((b,i)=>b.attrs.disabled!==expected[i]))throw Error('incorrect encrypted DNS control');
     if(buttons[enabled?0:1].attrs['aria-pressed']!=='true')throw Error('selected encrypted DNS state is not marked');
   }
@@ -754,7 +754,7 @@ async function testBrowserDnsControls(){
   for(const engine of ['https-dns-proxy','dnscrypt-proxy2'])for(const enabled of [false,true]){
     const calls=[],buttons=[],cards=[],root={},state={busy:false,jobRunning:false};
     const ctx={root,state,st:{dnscrypt_engine:engine,browser_dns:enabled,browser_dns_loaded:enabled},e:{appendChild(x){cards.push(x)}},yes:v=>!!v,E:(tag,attrs,children)=>({tag,attrs,children}),card:(title,children)=>({title,children}),badge:(kind,label)=>({kind,label}),settingFeedback:()=>null,setSetting:(name,value)=>calls.push([name,value]),btn:(label,cls,click,attrs)=>{buttons.push({label,click,attrs});return {};}};
-    vm.createContext(ctx);vm.runInContext(code,ctx);
+    vm.createContext(ctx);vm.runInContext(extract('function pendingSettingChoice(', 'function setSettingFeedback('),ctx);vm.runInContext(code,ctx);
     if(buttons.length!==2||buttons[0].attrs.disabled!==enabled||buttons[1].attrs.disabled!==!enabled)throw Error('browser DNS state mismatch');
     const hint=cards[0].children.map(x=>typeof x.children==='string'?x.children:'').join(' ');
     if(hint.includes('DNSCrypt сам подсказывает Firefox')!==(engine==='dnscrypt-proxy2'))throw Error('browser DNS engine hint mismatch');
@@ -766,7 +766,7 @@ async function testDnscryptAutoCatalogNetworkControls(){
   function render(st,state){
     const toggles=[],cards=[],buttons=[],network={innerHTML:'',appendChild:x=>cards.push(x)};
     const ctx={root:{querySelector:()=>network},state,yes:v=>!!v,E:(tag,attrs,children)=>({tag,attrs,children}),card:(title,children)=>({title,children}),badge:(kind,label)=>({kind,label}),settingToggle:(root,title,desc,enabled,key,disabled,reason)=>{toggles.push({title,disabled,reason});return {title};},settingFeedback:()=>null,btn:(label,cls,click,attrs)=>{const b={label,attrs};buttons.push(b);return b;},dateText:()=>''};
-    vm.createContext(ctx);vm.runInContext(code,ctx);ctx.renderNetwork(ctx.root,st);return {toggles,buttons};
+    vm.createContext(ctx);vm.runInContext(extract('function pendingSettingChoice(', 'function setSettingFeedback('),ctx);vm.runInContext(code,ctx);ctx.renderNetwork(ctx.root,st);return {toggles,buttons};
   }
   const base={dnscrypt_engine:'dnscrypt-proxy2',dnscrypt_servers:[],dc_cache:1,dc_cache_size:4096,dc_cache_ttl:0};
   const automatic=render({...base,dnscrypt_auto_catalog:1},{busy:false,jobRunning:false});

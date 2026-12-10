@@ -3,8 +3,10 @@ set -eu
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 awk '/^json_quote\(\) \{/,/^}/' dns-manager-luci.sh > "$tmp/helpers"
+awk '/^dns_flow_engine\(\) \{/,/^}/; /^dns_flow_query_enabled\(\) \{/,/^}/' dns-manager-luci.sh >> "$tmp/helpers"
 awk '/^flow_log_json\(\) \{/,/^}/' dns-manager-luci.sh | sed "s@/tmp/dns-manager-dnscrypt-query.log@$tmp/crypt.log@g" >> "$tmp/helpers"
 uci() {
+    printf '%s\n' "$3" >> "$tmp/uci-calls"
     case "$3" in
       dns-manager.global.active_engine) printf '%s' "$engine";;
       dns-manager.global.dc_query_log|dns-manager.global.hdp_query_log) printf '%s' "$enabled";;
@@ -71,6 +73,7 @@ jsonfilter(){
       if(r===undefined)process.exit(1);console.log(String(r));' "$2"
 }
 ubus(){
+    printf '%s\n' "$4:$5:${6:-}" >> "$tmp/ubus-calls"
     case "$4:$5:${6:-}" in
       call:dnsmasq:metrics)
         [ "$mode" = default ] || return 1
@@ -84,22 +87,44 @@ assert_metrics(){
     runtime_json "$1" | node -e '
       const assert=require("node:assert/strict");
       const data=JSON.parse(require("fs").readFileSync(0,"utf8"));
-      const [source]=process.argv.slice(1);
+      const [source,engine,status]=process.argv.slice(1);
       assert.equal(data.ok,true);
+      assert.equal(data.flow_engine,engine||undefined);
+      assert.equal(data.query_status,status||undefined);
+      assert.equal(data.query_log,undefined);
       assert.equal(data.cpu_load,4);
       if(source)assert.deepEqual(data.dns_activity,{source,forwarded:25,local:0});
       else assert.equal(data.dns_activity,undefined);
-    ' "$2"
+    ' "$2" "${3:-}" "${4:-}"
 }
 mode=default payload='{"dns_queries_forwarded":25,"dns_local_answered":0}' named=''
-assert_metrics 1 dnsmasq
+enabled=0 native=0
+assert_metrics 1 dnsmasq dnsmasq disabled
+rm "$tmp/uci-calls" "$tmp/ubus-calls"
 assert_metrics 0 ''
+[ ! -e "$tmp/uci-calls" ] && [ ! -e "$tmp/ubus-calls" ]
 mode=named named=dnsmasq.lan
-assert_metrics 1 dnsmasq.lan
+assert_metrics 1 dnsmasq.lan dnsmasq disabled
 named="$(printf 'dnsmasq.lan\ndnsmasq.guest')"
-assert_metrics 1 ''
+assert_metrics 1 '' dnsmasq disabled
 mode=default payload='{"dns_queries_forwarded":25}'
-assert_metrics 1 ''
+assert_metrics 1 '' dnsmasq disabled
 payload='{"dns_queries_forwarded":"07","dns_local_answered":0}'
-assert_metrics 1 ''
-echo 'DNS aggregate read-only runtime: OK'
+assert_metrics 1 '' dnsmasq disabled
+
+# Switching the real settings must be visible even when the counters are absent.
+# Read neither the counters nor individual queries once the journal returns.
+rm "$tmp/ubus-calls"
+enabled=1 native=1
+assert_metrics 1 '' dnsmasq enabled
+[ ! -e "$tmp/ubus-calls" ]
+enabled=1 native=0 mode=named named=''
+assert_metrics 1 '' dnsmasq disabled
+engine=dnscrypt-proxy2 enabled=0
+assert_metrics 1 '' dnscrypt disabled
+rm "$tmp/ubus-calls"
+enabled=1
+assert_metrics 1 '' dnscrypt enabled
+[ ! -e "$tmp/ubus-calls" ]
+[ "$(wc -l < "$tmp/calls")" -eq 1 ]
+echo 'DNS aggregate read-only runtime and journal detection: OK'

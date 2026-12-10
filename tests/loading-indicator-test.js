@@ -35,3 +35,22 @@ if(!badgeNode.className.includes('dm-system-live')||label.textContent!=='9.0 м�
 internetCtx.state.internetCheck=null;
 internetCtx.renderInternetStatus(root);
 if(label.textContent!=='нет данных'||badgeNode.className.includes('dm-system-live'))throw Error('first poll implies a result');
+const choiceCtx={state:{busy:true,busySetting:'force',busySettingValue:0}};
+vm.createContext(choiceCtx);
+vm.runInContext(extract('function pendingSettingChoice(', 'function setSettingFeedback('),choiceCtx);
+if(!choiceCtx.pendingSettingChoice('force',0)||choiceCtx.pendingSettingChoice('force',1)||choiceCtx.pendingSettingChoice('encrypted_dns',0))
+  throw Error('button spinner must mark the requested operation only');
+choiceCtx.state.busySettingValue=null;
+if(choiceCtx.pendingSettingChoice('force',0))throw Error('unknown action direction must not imply a button');
+const toggleCtx={state:{busy:true,busySetting:'hdp_query_log'},E:ctx.E,badge:(kind,text)=>({kind,text}),settingFeedback:()=>null,setSetting:()=>{throw Error('locked toggle fired');}};
+vm.createContext(toggleCtx);
+vm.runInContext(extract('function settingToggle(', 'function watchdogCard('),toggleCtx);
+let toggle=toggleCtx.settingToggle({},'Log','',true,'hdp_query_log',false).children[0];
+if(!toggle.attrs.class.includes('dm-setting-saving')||toggle.attrs['aria-busy']!=='true'||!toggle.attrs.disabled)
+  throw Error('saving toggle must display its progress and block a second click');
+toggle.attrs.click();
+toggle=toggleCtx.settingToggle({},'Other','',true,'browser_dns',false).children[0];
+if(toggle.attrs.class.includes('dm-setting-saving')||toggle.attrs['aria-busy'])
+  throw Error('unrelated toggle must not look busy');
+if(!src.includes('prefers-reduced-motion:reduce){.dm-flow-details[open] .dm-flow-history{animation:none}}'))
+  throw Error('history reveal must respect reduced motion');

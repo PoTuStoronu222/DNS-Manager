@@ -1257,6 +1257,9 @@ touch "$tmp/force-config"
     firewall_resolve_zones() { :; }
     detect_steer_dns_path() { STEER_DNS_ACTIVE="$MOCK_STEER"; }
     get_dnsmasq_section() { printf lan; }
+    hdp_canary_scalar_counts() { printf '1 1\n'; }
+    hdp_stage_canary_options() { :; }
+    hdp_canary_options_match() { :; }
     steer_dns_upstream_ready() { _want=overwritten; [ "$MOCK_READY" = 1 ]; }
     force_dns_expected_src_interfaces() { printf '%s\n' lan; }
     uci() {
@@ -1560,23 +1563,32 @@ if grep -Eq 'ensure_dns_dot_block|remove_dns_dot_block' "$tmp/force_sync_indepen
     fail "forced-DNS contract still adds/removes the independent DoT rule"
 fi
 grep -Fq '_canary_enabled="${BLOCK_EXTERNAL_DNS:-0}"' "$tmp/force_sync_independence.sh" || fail "forced-DNS sync does not preserve the independent canary state"
-grep -Fq 'uci set "https-dns-proxy.config.canary_domains_icloud=$_canary_enabled"' "$tmp/force_sync_independence.sh" || fail "forced-DNS sync does not apply the current independent iCloud canary state"
-grep -Fq 'uci set "https-dns-proxy.config.canary_domains_mozilla=$_canary_enabled"' "$tmp/force_sync_independence.sh" || fail "forced-DNS sync does not apply the current independent Mozilla canary state"
+grep -Fq 'hdp_stage_canary_options "$_canary_enabled"' "$tmp/force_sync_independence.sh" || fail "forced-DNS sync bypasses the shared canary writer"
+grep -Fq 'hdp_canary_options_match "$_canary_enabled"' "$tmp/force_sync_independence.sh" || fail "forced-DNS sync does not verify its canary settings"
 awk '/^apply_encrypted_dns_block\(\) \{/,/^}/' dns-manager.sh > "$tmp/encrypted_dns_apply.sh"
 grep -Fq 'ensure_dns_dot_block || return 1' "$tmp/encrypted_dns_apply.sh" || fail "encrypted-DNS protection does not add its DoT rule"
 grep -Fq 'remove_dns_dot_block || return 1' "$tmp/encrypted_dns_apply.sh" || fail "encrypted-DNS protection does not remove its DoT rule"
-grep -Fq 'for _opt in canary_domains_icloud canary_domains_mozilla; do' "$tmp/encrypted_dns_apply.sh" || fail "encrypted-DNS protection does not configure both independent browser DoH canary states"
-grep -Fq 'uci set "https-dns-proxy.config.$_opt=$_want"' "$tmp/encrypted_dns_apply.sh" || fail "encrypted-DNS protection does not set canary values idempotently"
+grep -Fq 'hdp_stage_canary_options "$_want"' "$tmp/encrypted_dns_apply.sh" || fail "encrypted-DNS protection bypasses the shared scalar canary writer"
+grep -Fq 'hdp_canary_options_match "$_want"' "$tmp/encrypted_dns_apply.sh" || fail "encrypted-DNS protection does not verify its canary settings"
+awk '/^hdp_canary_scalar_counts\(\) \{/,/^sync_hdp_force_contract\(\) \{/' dns-manager.sh | sed '$d' > "$tmp/hdp_canary_options.sh"
 
 # The background Watchdog calls this helper every cycle. Matching canary values
 # must not commit package config or restart every DoH instance repeatedly.
 _mock_hdp_config="$tmp/mock-https-dns-proxy-config"
 _mock_hdp_init="$tmp/mock-https-dns-proxy-init"
-touch "$_mock_hdp_config"
-sed \
+cat > "$_mock_hdp_config" <<'EOF_HDP'
+config main 'config'
+    # KEEP-CANARY
+    option canary_domains_icloud '1'
+    option canary_domains_mozilla '1'
+config main 'other'
+    option canary_domains_icloud 'other'
+    list canary_domains_mozilla 'other'
+EOF_HDP
+cat "$tmp/hdp_canary_options.sh" "$tmp/encrypted_dns_apply.sh" | sed \
     -e "s|/etc/config/https-dns-proxy|$_mock_hdp_config|g" \
     -e "s|/etc/init.d/https-dns-proxy|$_mock_hdp_init|g" \
-    "$tmp/encrypted_dns_apply.sh" > "$tmp/encrypted_dns_apply_mock.sh"
+    > "$tmp/encrypted_dns_apply_mock.sh"
 cat > "$_mock_hdp_init" <<'EOF_MOCK_HDP_INIT'
 #!/bin/sh
 case "$1" in
@@ -1592,6 +1604,11 @@ set -eu
 BLOCK_EXTERNAL_DNS=1
 MOCK_ICLOUD=1
 MOCK_MOZILLA=1
+MOCK_OLD_ICLOUD=1
+MOCK_OLD_MOZILLA=1
+MOCK_CONFIG="$3"
+MOCK_PENDING=''
+MOCK_FAIL_MOZILLA=0
 MOCK_LOG="$2"
 export MOCK_LOG
 : > "$MOCK_LOG"
@@ -1609,16 +1626,46 @@ uci() {
                 *) return 1 ;;
             esac
             ;;
+        changes) printf '%s\n' "$MOCK_PENDING" ;;
+        delete)
+            case "${2:-}" in
+                https-dns-proxy.config.canary_domains_icloud) MOCK_ICLOUD='' ;;
+                https-dns-proxy.config.canary_domains_mozilla) MOCK_MOZILLA='' ;;
+                *) return 1 ;;
+            esac
+            printf 'delete %s\n' "$2" >> "$MOCK_LOG"
+            ;;
+        revert)
+            case "${2:-}" in
+                https-dns-proxy.config.canary_domains_icloud) MOCK_ICLOUD="$MOCK_OLD_ICLOUD" ;;
+                https-dns-proxy.config.canary_domains_mozilla) MOCK_MOZILLA="$MOCK_OLD_MOZILLA" ;;
+                *) return 1 ;;
+            esac
+            printf 'revert %s\n' "$2" >> "$MOCK_LOG"
+            ;;
         set)
             case "${2%%=*}" in
                 https-dns-proxy.config.canary_domains_icloud) MOCK_ICLOUD="${2#*=}" ;;
-                https-dns-proxy.config.canary_domains_mozilla) MOCK_MOZILLA="${2#*=}" ;;
+                https-dns-proxy.config.canary_domains_mozilla)
+                    [ "$MOCK_FAIL_MOZILLA" = 0 ] || return 1
+                    MOCK_MOZILLA="${2#*=}" ;;
                 *) return 1 ;;
             esac
             printf 'set %s\n' "$2" >> "$MOCK_LOG"
             ;;
         commit)
             printf 'commit %s\n' "$2" >> "$MOCK_LOG"
+            MOCK_OLD_ICLOUD="$MOCK_ICLOUD"
+            MOCK_OLD_MOZILLA="$MOCK_MOZILLA"
+            awk -v i="$MOCK_ICLOUD" -v m="$MOCK_MOZILLA" '
+                /^config/ { main=($3=="\047config\047"); print; next }
+                main && /canary_domains_(icloud|mozilla)/ { next }
+                { print }
+                main && /KEEP-CANARY/ {
+                    print "    option canary_domains_icloud " i
+                    print "    option canary_domains_mozilla " m
+                }
+            ' "$MOCK_CONFIG" > "$MOCK_CONFIG.new" && mv "$MOCK_CONFIG.new" "$MOCK_CONFIG"
             ;;
         *) return 1 ;;
     esac
@@ -1636,9 +1683,30 @@ apply_encrypted_dns_block || exit 64
 [ "$(grep -c '^commit ' "$MOCK_LOG")" -eq 1 ] || exit 66
 [ "$(grep -c '^restart' "$MOCK_LOG")" -eq 1 ] || exit 67
 [ "$(grep -c 'canary_domains_mozilla=1' "$MOCK_LOG")" -eq 1 ] || exit 68
+# Duplicate and list forms are replaced even if UCI reports desired values.
+printf "%s\n" "config main 'config'" " # KEEP-CANARY" " option canary_domains_icloud '0'" " option canary_domains_icloud '1'" " list canary_domains_mozilla '1'" "config main 'other'" " option canary_domains_icloud 'other'" > "$MOCK_CONFIG"
+: > "$MOCK_LOG"
+apply_encrypted_dns_block || exit 69
+[ "$(hdp_canary_scalar_counts)" = "1 1" ] || exit 70
+[ "$(grep -c '^delete ' "$MOCK_LOG")" -eq 2 ] || exit 71
+[ "$(grep -c '^commit ' "$MOCK_LOG")" -eq 1 ] || exit 72
+grep -Fq "option canary_domains_icloud 'other'" "$MOCK_CONFIG" || exit 73
+# A pending unrelated canary edit or a second write failure must not
+# overwrite either setting or acknowledge a partial result.
+: > "$MOCK_LOG"
+MOCK_PENDING="+https-dns-proxy.config.canary_domains_mozilla=0"
+BLOCK_EXTERNAL_DNS=0
+if apply_encrypted_dns_block; then exit 74; fi
+[ ! -s "$MOCK_LOG" ] || exit 75
+MOCK_PENDING=''
+MOCK_FAIL_MOZILLA=1
+if apply_encrypted_dns_block; then exit 76; fi
+[ "$MOCK_ICLOUD" = 1 ] && [ "$MOCK_MOZILLA" = 1 ] || exit 77
+[ "$(grep -c '^revert ' "$MOCK_LOG")" -eq 2 ] || exit 78
+if grep -Eq '^commit |^restart' "$MOCK_LOG"; then exit 79; fi
 EOF_ENCRYPTED_DNS_IDEMPOTENCE
 chmod +x "$tmp/encrypted_dns_idempotence_runner.sh"
-"$tmp/encrypted_dns_idempotence_runner.sh" "$tmp/encrypted_dns_apply_mock.sh" "$tmp/encrypted_dns_mock.log" || fail "Watchdog repeatedly commits/restarts https-dns-proxy when encrypted-DNS canaries already match"
+"$tmp/encrypted_dns_idempotence_runner.sh" "$tmp/encrypted_dns_apply_mock.sh" "$tmp/encrypted_dns_mock.log" "$_mock_hdp_config" || fail "Watchdog repeatedly commits/restarts https-dns-proxy when encrypted-DNS canaries already match"
 ok "encrypted-DNS Watchdog sync is idempotent and restarts only after a canary changes"
 
 awk '/^remove_dns_dot_block\(\) \{/,/^}/' dns-manager.sh > "$tmp/remove_dot_block.sh"

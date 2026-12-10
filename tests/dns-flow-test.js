@@ -48,7 +48,7 @@ function node(attrs={}){return {attrs,setAttribute(n,v){attrs[n]=v;},getAttribut
 const nodes = Object.fromEntries(['.dm-flow-sample','.dm-flow-grid','.dm-flow-mode','.dm-flow-result a','.dm-flow-upstream strong','.dm-flow-upstream span','.dm-flow-client strong','.dm-flow-client span','.dm-flow-engine span','.dm-flow-history','.dm-flow-details','.dm-flow-legend-note'].map(k=>[k,node()]));
 const grid=nodes['.dm-flow-grid'], sample=nodes['.dm-flow-sample'];
 const panel=Object.assign(node({'data-dm-flow-enabled':'1','data-dm-flow-engine':'dnscrypt'}),{querySelector:k=>nodes[k]});
-const root={querySelector:s=>s==='.dm-dns-flow'||panel.attrs['data-dm-flow-enabled']==='1'?panel:null};
+const root={querySelector:s=>s==='.dm-dns-flow'||s===`.dm-dns-flow[data-dm-flow-enabled="${panel.attrs['data-dm-flow-enabled']}"]`?panel:null};
 function fixture(rows){return {ok:true,flow_engine:'dnscrypt',query_status:'enabled',query_log:rows};}
 async function run(){
   const activity=(forwarded,local,source='dnsmasq')=>({ok:true,dns_activity:{forwarded,local,source}});
@@ -103,7 +103,27 @@ async function run(){
   assert.match(sample.textContent,/выключен/);
   assert.equal(grid.attrs['data-pulse'],undefined);
   assert.match(nodes['.dm-flow-result a'].attrs.href,/network$/);
-  panel.attrs['data-dm-flow-enabled']='1';
+  assert.equal(nodes['.dm-flow-result a'].textContent,'Настроить журнал →');
+  assert.equal(nodes['.dm-flow-details'].hidden,true);
+  const beforeReenable=reads;
+  await scope.applyDnsFlowOverview(root,{},fixture(line2));
+  await scope.applyDnsFlowOverview(root,panel,{...fixture(''),flow_engine:'dnsmasq'});
+  await scope.applyDnsFlowOverview(root,panel,{...fixture(''),query_status:'disabled'});
+  assert.equal(reads,beforeReenable,'stale panel, different engine and disabled state cannot start detailed polling');
+  assert.match(sample.textContent,/Счётчики DNS недоступны/);
+  result=fixture(line2);
+  // No aggregate metrics are needed to detect a newly active journal.
+  await scope.applyDnsFlowOverview(root,panel,fixture(''));
+  assert.equal(reads,beforeReenable+1,'resume detailed polling immediately when enabled');
+  assert.equal(panel.attrs['data-dm-flow-enabled'],'1');
+  assert.equal(nodes['.dm-flow-details'].hidden,false);
+  assert.equal(nodes['.dm-flow-mode'].textContent,'Журнал включён');
+  assert.match(nodes['.dm-flow-result a'].attrs.href,/log$/);
+  assert.equal(grid.attrs['data-flow-activity'],undefined);
+  assert.equal(grid.attrs['data-pulse'],undefined,'stored rows are not fresh traffic');
+  assert.match(sample.textContent,/two\.test/);
+  await scope.applyDnsFlowOverview(root,panel,{...activity(45,34),flow_engine:'dnscrypt',query_status:'disabled'});
+  assert.match(sample.textContent,/two\.test/,'an outdated aggregate result must not overwrite live details');
   panel.attrs['data-dm-flow-engine']='dnsmasq';
   const client='Thu Dec 10 09:53:47 2026 daemon.info dnsmasq[1]: 196 192.168.1.125/62276 query[A] example.org from 192.168.1.125';
   const probe='Thu Dec 10 09:53:51 2026 daemon.info dnsmasq[1]: 198 127.0.0.1/37047 query[A] ya.ru from 127.0.0.1';
@@ -172,6 +192,19 @@ async function run(){
   assert.equal(grid.attrs['data-pulse'],'12','configured destination is not a confirmed hop');
   scope.showDnsFlowEvent(panel,routed,false);
   assert.equal(grid.attrs['data-configured-pulse'],undefined,'historical selection stays static');
+  const dnsmasqResponse={...fixture(client+'\n'+hop),flow_engine:'dnsmasq'};
+  result={...dnsmasqResponse,query_status:'disabled'};
+  await scope.pollDnsFlow(root);
+  assert.equal(panel.attrs['data-dm-flow-enabled'],'0');
+  await scope.applyDnsFlowOverview(root,panel,{...activity(7,11),flow_engine:'dnsmasq',query_status:'disabled'});
+  assert.match(sample.textContent,/ждём следующего обновления/);
+  assert.equal(panel.__dmActivity.forwarded,7);
+  result=dnsmasqResponse;
+  await scope.applyDnsFlowOverview(root,panel,{ok:true,flow_engine:'dnsmasq',query_status:'enabled'});
+  assert.equal(panel.attrs['data-dm-flow-enabled'],'1');
+  assert.equal(panel.__dmActivity,null);
+  assert.equal(grid.attrs['data-configured-pulse'],undefined);
+  assert.match(sample.textContent,/Cloudflare/);
 
   console.log('DNS flow: OK');
 }

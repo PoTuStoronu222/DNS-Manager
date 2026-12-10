@@ -6,7 +6,7 @@ if [ -t 0 ] && [ ! -t 1 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
     exec </dev/tty >/dev/tty 2>&1
 fi
 MANAGER_PATH="/usr/bin/dns-manager"
-VERSION="4.51.12"
+VERSION="4.51.13"
 # 3.86: make LuCI the primary interface and preserve external DNS on removal.
 # 3.85: revalidate Watchdog settings before recovery.
 # 3.84: cap DNS catalog test concurrency by total RAM on small routers.
@@ -3165,7 +3165,60 @@ record_own() {
     _own_line="$(printf '%s|%s|%s|%s' "$1" "$2" "$3" "$4")"
     grep -Fqx -- "$_own_line" "$OWNERSHIP" 2>/dev/null || printf '%s\n' "$_own_line" >> "$OWNERSHIP"
 }
+# UCI get returns only the effective value; it can hide duplicate physical
+# entries. A same-value set has no delta, so commit will not rewrite the file.
+# Count the two managed scalar options only in the proxy's named main section.
+hdp_canary_scalar_counts() {
+    awk '
+        function unquote(s) { gsub(/^["\047]|["\047]$/, "", s); return s }
+        $1=="config" { main=(unquote($2)=="main" && unquote($3)=="config"); next }
+        main && ($1=="option" || $1=="list") {
+            key=unquote($2)
+            if (key=="canary_domains_icloud") { i++; if ($1=="list") i++ }
+            if (key=="canary_domains_mozilla") { m++; if ($1=="list") m++ }
+        }
+        END { printf "%d %d\n", i, m }
+    ' /etc/config/https-dns-proxy
+}
+hdp_stage_canary_options() {
+    local _desired="$1" _pair _name _key _value _count _pending _written=''
+    case "$_desired" in 0|1) ;; *) return 1;; esac
+    HDP_CANARIES_CHANGED=0
+    _pair="$(hdp_canary_scalar_counts)" || return 1
+    _pending="$(uci -q changes https-dns-proxy 2>/dev/null)" || return 1
+    # Don't overwrite independently staged edits to either of our keys.
+    if printf '%s\n' "$_pending" | awk -F = '
+        { sub(/^[+-]/, "", $1) }
+        $1 ~ /^https-dns-proxy[.]config[.]canary_domains_(icloud|mozilla)$/ { found=1 }
+        END { exit !found }
+    '; then
+        return 1
+    fi
+    for _name in canary_domains_icloud canary_domains_mozilla; do
+        _key="https-dns-proxy.config.$_name"
+        case "$_name" in
+            canary_domains_icloud) _count="${_pair%% *}" ;;
+            canary_domains_mozilla) _count="${_pair##* }" ;;
+        esac
+        _value="$(uci -q get "$_key" 2>/dev/null || true)"
+        [ "$_count" = 1 ] && [ "$_value" = "$_desired" ] && continue
+        _written="$_written $_key"
+        if { [ "$_count" -le 1 ] || [ -z "$_value" ] || uci -q delete "$_key"; } &&
+           uci set "$_key=$_desired"; then
+            HDP_CANARIES_CHANGED=1
+            continue
+        fi
+        for _key in $_written; do uci -q revert "$_key" >/dev/null 2>&1 || true; done
+        return 1
+    done
+}
+hdp_canary_options_match() {
+    [ "$(hdp_canary_scalar_counts)" = "1 1" ] &&
+        [ "$(uci -q get https-dns-proxy.config.canary_domains_icloud 2>/dev/null)" = "$1" ] &&
+        [ "$(uci -q get https-dns-proxy.config.canary_domains_mozilla 2>/dev/null)" = "$1" ]
+}
 sync_hdp_force_contract() {
+    local _want _canary_enabled
     _want="${1:-0}"
     case "$_want" in 0|1) ;; *) return 1 ;; esac
     [ -f /etc/config/https-dns-proxy ] || return 0
@@ -3179,9 +3232,7 @@ sync_hdp_force_contract() {
 
     # Keep browser DoH canaries tied to their own setting, never to FORCE_DOH.
     _canary_enabled="${BLOCK_EXTERNAL_DNS:-0}"
-    case "$_canary_enabled" in 0|1) ;; *) return 1 ;; esac
-    uci set "https-dns-proxy.config.canary_domains_icloud=$_canary_enabled" || return 1
-    uci set "https-dns-proxy.config.canary_domains_mozilla=$_canary_enabled" || return 1
+    hdp_stage_canary_options "$_canary_enabled" || return 1
 
     # Steer already owns LAN:53 -> :5300. Do not create a second forced-DNS path.
     if [ "${STEER_DNS_ACTIVE:-0}" = 1 ]; then
@@ -3211,7 +3262,8 @@ sync_hdp_force_contract() {
                 /etc/init.d/https-dns-proxy restart >/dev/null 2>&1 || true
             fi
         fi
-        return 0
+        hdp_canary_options_match "$_canary_enabled"
+        return $?
     fi
 
     # Preserve other package options which may have been configured separately.
@@ -3249,7 +3301,7 @@ sync_hdp_force_contract() {
     if [ -x /etc/init.d/https-dns-proxy ] && /etc/init.d/https-dns-proxy running >/dev/null 2>&1; then
         /etc/init.d/https-dns-proxy restart >/dev/null 2>&1 || return 1
     fi
-    return 0
+    hdp_canary_options_match "$_canary_enabled"
 }
 
 configure_hdp_manager_control() {
@@ -3653,6 +3705,7 @@ apply_dns_force() {
 }
 
 remove_dns_force() {
+    local _canary_counts _canary_repair=0 _canary_desired
     detect_steer_dns_path >/dev/null 2>&1 || true
     _dns_section="$(get_dnsmasq_section)"
     if [ "$(uci -q get https-dns-proxy.config.dnsmasq_config_update 2>/dev/null)" = '*' ] &&
@@ -3665,12 +3718,20 @@ remove_dns_force() {
         return $?
     fi
     [ -f /etc/config/https-dns-proxy ] || return 0
+    # Do not toggle independent protection when force DNS is switched off.
+    # Only repair malformed canary options left by an earlier transaction.
+    _canary_counts="$(hdp_canary_scalar_counts)" || return 1
+    if [ "${_canary_counts%% *}" -gt 1 ] || [ "${_canary_counts##* }" -gt 1 ]; then
+        _canary_desired="${BLOCK_EXTERNAL_DNS:-0}"
+        hdp_stage_canary_options "$_canary_desired" || return 1
+        _canary_repair=1
+    fi
     uci set https-dns-proxy.config.force_dns=0 || return 1
     uci commit https-dns-proxy || return 1
     if [ -x /etc/init.d/https-dns-proxy ] && /etc/init.d/https-dns-proxy running >/dev/null 2>&1; then
         /etc/init.d/https-dns-proxy restart >/dev/null 2>&1 || return 1
     fi
-    return 0
+    [ "$_canary_repair" = 0 ] || hdp_canary_options_match "$_canary_desired"
 }
 # Independent browser hints; never modifies Steer or package rules.
 set_browser_dns_hint() (
@@ -3748,7 +3809,7 @@ sync_dns_manager_canaries() (
     [ ! -x /etc/init.d/dnsmasq ] || /etc/init.d/dnsmasq restart >/dev/null 2>&1
 )
 apply_encrypted_dns_block() {
-    local _want _opt _current _changed
+    local _want
     _want="${BLOCK_EXTERNAL_DNS:-0}"
     case "$_want" in 0|1) ;; *) return 1 ;; esac
 
@@ -3769,20 +3830,14 @@ apply_encrypted_dns_block() {
     # when they are absent, so deleting them would not disable this protection.
     # This helper runs inside each Watchdog cycle; do not commit/restart the
     # entire https-dns-proxy service when both values already match.
-    _changed=0
-    for _opt in canary_domains_icloud canary_domains_mozilla; do
-        _current="$(uci -q get "https-dns-proxy.config.$_opt" 2>/dev/null || true)"
-        [ "$_current" = "$_want" ] && continue
-        uci set "https-dns-proxy.config.$_opt=$_want" || return 1
-        _changed=1
-    done
-    if [ "$_changed" = 1 ]; then
+    hdp_stage_canary_options "$_want" || return 1
+    if [ "$HDP_CANARIES_CHANGED" = 1 ]; then
         uci commit https-dns-proxy || return 1
         if [ -x /etc/init.d/https-dns-proxy ] && /etc/init.d/https-dns-proxy running >/dev/null 2>&1; then
             /etc/init.d/https-dns-proxy restart >/dev/null 2>&1 || return 1
         fi
     fi
-    return 0
+    hdp_canary_options_match "$_want"
 }
 url_host() {
     _u="${1#https://}"
