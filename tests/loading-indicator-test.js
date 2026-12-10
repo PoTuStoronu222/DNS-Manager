@@ -20,7 +20,9 @@ const connectivity=extract('function pollConnectivity(root){','function startAut
 if((connectivity.match(/renderInternetStatus\(root\)/g)||[]).length!==2)throw Error('connectivity check does not mark its start and finish');
 if(!src.includes('.dm-system-card .dm-system-meter-track i{transition:none}'))throw Error('system meters ignore reduced motion');
 const internet=extract('function renderInternetStatus(root){','function buildSystemCard(st){');
-const label={textContent:''},badgeNode={className:'', attrs:{},querySelector:()=>label,
+let badgeClass='', classWrites=0;
+const label={textContent:''},badgeNode={attrs:{},querySelector:()=>label,
+  get className(){return badgeClass;},set className(value){classWrites++;badgeClass=value;},
   setAttribute(n,v){this.attrs[n]=v;},removeAttribute(n){delete this.attrs[n];}};
 const internetCtx={state:{internetPollBusy:true,internetCheck:{reachable:true,latency:'8.1'}}};
 const root={querySelector:s=>{if(s!=='#dm-runtime-internet .dm-badge')throw Error('badge replaced');return badgeNode;}};
@@ -32,6 +34,13 @@ internetCtx.state.internetPollBusy=false;
 internetCtx.state.internetCheck.latency='9.0';
 internetCtx.renderInternetStatus(root);
 if(!badgeNode.className.includes('dm-system-live')||label.textContent!=='9.0 мс · отвечает'||badgeNode.attrs['aria-busy'])throw Error('updating the reading changed the animation state');
+if(classWrites!==1)throw Error('polling restarted the live indicator');
+for(const [check,notice] of [[{reachable:false},'нет ответа'],[{error:true},'не удалось проверить']]){
+  internetCtx.state.internetCheck=check;
+  internetCtx.renderInternetStatus(root);
+  if(badgeNode.className.includes('dm-system-live')||label.textContent!==notice)throw Error('failed check still animates as online');
+}
+if(!src.includes('.dm-system-live .dm-dot:after{content:none;animation:none}'))throw Error('internet pulse ignores reduced motion');
 internetCtx.state.internetCheck=null;
 internetCtx.renderInternetStatus(root);
 if(label.textContent!=='нет данных'||badgeNode.className.includes('dm-system-live'))throw Error('first poll implies a result');

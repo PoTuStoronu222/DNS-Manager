@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.69
+# Version: 3.30.70
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.69"
+VERSION="3.30.70"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.69"
+SELF_VERSION="3.30.70"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6733,7 +6733,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.69
+// DNS Manager LuCI common module version: 3.30.70
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7029,12 +7029,15 @@ function injectStyle(root){
   '@media(prefers-reduced-motion:reduce){.dm-flow-grid[data-flow-activity] .dm-flow-router{animation:none}}'+
   '@keyframes dm-path-local{from{box-shadow:0 0 0 2px var(--path-cache)}to{box-shadow:0 0 0 7px transparent}}'+
   '@media(prefers-reduced-motion:reduce){.dm-dashboard .dm-dns-live,.dm-flow-grid[data-pulse] .dm-flow-wire i,.dm-flow-grid[data-pulse] .dm-flow-cache,.dm-flow-grid[data-pulse*="k"] .dm-flow-engine{animation:none!important}}'+
-  '.dm-dashboard .dm-system-live .dm-dot{animation:dm-system-breathe 3s ease-in-out infinite}.dm-internet-reading{font-variant-numeric:tabular-nums}'+
-  '@keyframes dm-system-breathe{0%,100%{box-shadow:0 0 0 1px color-mix(in srgb,currentColor 22%,transparent)}50%{box-shadow:0 0 0 5px color-mix(in srgb,currentColor 13%,transparent)}}'+
+  '.dm-dashboard #dm-runtime-internet .dm-dot{position:relative}.dm-internet-reading{font-variant-numeric:tabular-nums}'+
+  '.dm-dashboard #dm-runtime-internet .dm-system-live .dm-dot{animation:dm-internet-core 2.8s ease-in-out infinite}'+
+  '.dm-dashboard #dm-runtime-internet .dm-system-live .dm-dot:after{content:"";position:absolute;inset:0;border:1px solid currentColor;border-radius:inherit;pointer-events:none;animation:dm-internet-ring 2.8s cubic-bezier(.22,.52,.36,1) infinite}'+
+  '@keyframes dm-internet-core{0%,100%{transform:scale(1)}33%{transform:scale(1.13)}67%{transform:scale(1)}}'+
+  '@keyframes dm-internet-ring{0%,100%{opacity:0;transform:scale(1)}20%{opacity:.68}76%{opacity:0;transform:scale(2.4)}99%{opacity:0;transform:scale(2.4)}}'+
   '.dm-dashboard .dm-versions-scan{height:3px;margin:6px 0 10px;border-radius:4px;overflow:hidden;background:rgba(127,127,127,.17)}'+
   '.dm-dashboard .dm-versions-scan:before{content:"";display:block;width:40%;height:100%;border-radius:4px;background:linear-gradient(90deg,transparent,#9a71dd,#238755);animation:dm-version-sweep 1.25s ease-in-out infinite}'+
   '@keyframes dm-version-sweep{from{transform:translateX(-100%)}to{transform:translateX(250%)}}'+
-  '@media(prefers-reduced-motion:reduce){.dm-dashboard .dm-system-card .dm-system-meter-track i{transition:none}.dm-dashboard .dm-system-live .dm-dot,.dm-dashboard .dm-versions-scan:before{animation:none}}'+
+  '@media(prefers-reduced-motion:reduce){.dm-dashboard .dm-system-card .dm-system-meter-track i{transition:none}.dm-dashboard #dm-runtime-internet .dm-system-live .dm-dot,.dm-dashboard .dm-versions-scan:before{animation:none}.dm-dashboard #dm-runtime-internet .dm-system-live .dm-dot:after{content:none;animation:none}}'+
   '@keyframes dm-check-pulse{from{opacity:.35}to{opacity:1}}.dm-badge-checking .dm-dot{animation:dm-check-pulse .8s ease-in-out infinite alternate}@media(prefers-reduced-motion:reduce){.dm-badge-checking .dm-dot{animation:none}}'+
   '@keyframes dm-spin{to{transform:rotate(360deg)}}.dm-pending:before,.dm-setting-saving .dm-setting-title:before,.dm-applied.running strong:before{content:"";display:inline-block;width:11px;height:11px;margin-right:7px;vertical-align:-1px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:dm-spin .85s linear infinite}@media(prefers-reduced-motion:reduce){.dm-pending:before,.dm-setting-saving .dm-setting-title:before,.dm-applied.running strong:before{animation:none}}'+
   '.dm-wrap{display:flex;flex-direction:column;gap:12px;width:100%;max-width:none;box-sizing:border-box;padding-bottom:28px}'+
@@ -11309,7 +11312,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.69
+// DNS Manager LuCI version: 3.30.70
 return view.extend({
   load: DM.load,
   render: DM.render,
