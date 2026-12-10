@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.56
+# Version: 3.30.57
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.56"
+VERSION="3.30.57"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.56"
+SELF_VERSION="3.30.57"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6609,7 +6609,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.56
+// DNS Manager LuCI common module version: 3.30.57
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -6885,7 +6885,7 @@ function injectStyle(root){
   '.dm-flow-legend{display:flex;margin-bottom:9px}'+
   '.dm-flow-result{padding:9px 11px;border:1px solid var(--path-line);border-radius:8px;background:var(--path-panel);font-size:12px}'+
   '.dm-flow-sample{min-width:0;overflow-wrap:anywhere}'+
-  '.dm-flow-history:not(:empty){margin-top:13px;border-top:1px solid var(--design-line);padding-top:9px}'+
+  '.dm-flow-details{margin-top:13px;border-top:1px solid var(--design-line);padding-top:8px}.dm-flow-details>summary{cursor:pointer;padding:5px 2px;font-size:12px;font-weight:650}.dm-flow-details>summary::marker{color:var(--path-pulse)}.dm-flow-details>summary:focus-visible{outline:2px solid var(--path-pulse);outline-offset:1px}.dm-flow-details[open] .dm-flow-history{padding-top:5px}'+
   '.dm-flow-history-title{font-size:12px;margin-bottom:5px;min-height:26px}'+
   '.dm-dashboard .dm-flow-logrow,.dm-dashboard .dm-flow-follow{border:1px solid var(--path-line);background:var(--path-node);color:var(--path-ink);border-radius:6px;cursor:pointer}'+
   '.dm-dashboard .dm-flow-follow{padding:4px 8px;font-size:11px}'+
@@ -7525,7 +7525,12 @@ function buildDnsFlow(st,crypt){
       E('span',{'class':'dm-flow-sample'},on?'Читаю последние запросы…':'Журнал выключен · показана схема настроек'),
       E('a',{'href':L.url('admin/services/dns-manager/'+(on?'log':'network'))},on?'Открыть журнал →':'Настройки журнала →')
     ]),
-    E('div',{'class':'dm-flow-history','aria-label':'Последние DNS-запросы'})
+    E('details',{'class':'dm-flow-details','hidden':on?null:'','open':state.flowHistoryOpen?'':null,toggle:function(e){
+      if(e.currentTarget.isConnected)state.flowHistoryOpen=e.currentTarget.open;
+    }},[
+      E('summary',{},'Последние запросы'),
+      E('div',{'class':'dm-flow-history','aria-label':'Последние DNS-запросы'},E('p',{'class':'dm-mini'},'Пока нет записей.'))
+    ])
   ]);
   flow.__dmFlowPorts=crypt?{}:flowDestinations(st);
   return flow;
@@ -7559,13 +7564,12 @@ function showDnsFlowEvent(panel,event,animate){
 function renderDnsFlowHistory(panel,events,selected){
   var list=panel.querySelector('.dm-flow-history');
   list.innerHTML='';
-  if(!events.length)return;
-  list.appendChild(E('div',{'class':'dm-flow-history-title'},[
-    E('strong',{},'Последние запросы'),
-    panel.__dmSelectedKey?E('button',{'type':'button','class':'dm-flow-follow',click:function(){
+  if(!events.length){list.appendChild(E('p',{'class':'dm-mini'},'Пока нет записей.'));return;}
+  if(panel.__dmSelectedKey)list.appendChild(E('div',{'class':'dm-flow-history-title'},[
+    E('button',{'type':'button','class':'dm-flow-follow',click:function(){
       panel.__dmSelectedKey='';showDnsFlowEvent(panel,events[0],false);renderDnsFlowHistory(panel,events,events[0]);list.querySelector('button').focus();
-    }},'К свежим →'):null
-  ].filter(Boolean)));
+    }},'К свежим →')
+  ]));
   list.appendChild(E('div',{'class':'dm-flow-loghead'},[
     E('span',{},'Время'),E('span',{},'Домен'),E('span',{},'Что искали'),E('span',{},'Куда / результат')
   ]));
@@ -7590,10 +7594,13 @@ function paintDnsFlow(panel,r){
     list.innerHTML='';showDnsFlowEvent(panel,null,false);
   }
   if(!r||r.ok!==true||r.flow_engine!==panel.getAttribute('data-dm-flow-engine')){
-    clear();sample.textContent='Данные журнала недоступны · показана схема настроек';return;
+    clear();list.appendChild(E('p',{'class':'dm-mini'},'История пока недоступна.'));
+    sample.textContent='Данные журнала недоступны · показана схема настроек';return;
   }
   if(r.query_status!=='enabled'){
     clear();panel.setAttribute('data-dm-flow-enabled','0');
+    var details=panel.querySelector('.dm-flow-details');
+    if(details)details.hidden=true;
     panel.querySelector('.dm-flow-mode').textContent='Схема настроек';
     var link=panel.querySelector('.dm-flow-result a');
     link.setAttribute('href',L.url('admin/services/dns-manager/network'));link.textContent='Настройки журнала →';
@@ -10961,7 +10968,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.56
+// DNS Manager LuCI version: 3.30.57
 return view.extend({
   load: DM.load,
   render: DM.render,

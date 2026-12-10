@@ -4,7 +4,7 @@ const src = fs.readFileSync(process.argv[2], 'utf8');
 let reads = 0, hidden = false, route = 'dashboard', result, waiter;
 const scope = {
   E: (tag, attrs, children) => ({tag, attrs, children}),
-  L: {url: path => path}, yes: v => v === 1,
+  state:{}, L: {url: path => path}, yes: v => v === 1,
   rootAlive: () => true, document: {get hidden(){ return hidden; }},
   currentRoute: () => route, stripAnsi: String,
   callLog: (...args) => {
@@ -34,8 +34,18 @@ for (const addr of ['::1','127.0.0.1','::ffff:127.0.0.1']) {
 assert.equal(scope.flowLogEvent('dnsmasq','dnsmasq[32]: forwarded dom.test to 127.0.0.1#5053'),null);
 assert.equal(scope.buildDnsFlow({dc_query_log:0},true).attrs['data-dm-flow-enabled'],'0');
 assert.equal(scope.buildDnsFlow({hdp_query_log:1},false).attrs['data-dm-flow-engine'],'dnsmasq');
+const detailsOf=flow=>flow.children.find(x=>x.tag==='details');
+const historyShell=detailsOf(scope.buildDnsFlow({hdp_query_log:1},false));
+assert.equal(historyShell.children[0].tag,'summary');
+assert.equal(historyShell.attrs.open,null);
+assert.equal(detailsOf(scope.buildDnsFlow({hdp_query_log:0},false)).attrs.hidden,'');
+historyShell.attrs.toggle({currentTarget:{isConnected:true,open:true}});
+assert.equal(detailsOf(scope.buildDnsFlow({hdp_query_log:1},false)).attrs.open,'');
+historyShell.attrs.toggle({currentTarget:{isConnected:true,open:false}});
+assert.equal(detailsOf(scope.buildDnsFlow({hdp_query_log:1},false)).attrs.open,null);
+
 function node(attrs={}){return {attrs,setAttribute(n,v){attrs[n]=v;},getAttribute(n){return attrs[n];},removeAttribute(n){delete attrs[n];},contains(){return false;},appendChild(){}};}
-const nodes = Object.fromEntries(['.dm-flow-sample','.dm-flow-grid','.dm-flow-mode','.dm-flow-result a','.dm-flow-upstream strong','.dm-flow-upstream span','.dm-flow-client strong','.dm-flow-client span','.dm-flow-engine span','.dm-flow-history'].map(k=>[k,node()]));
+const nodes = Object.fromEntries(['.dm-flow-sample','.dm-flow-grid','.dm-flow-mode','.dm-flow-result a','.dm-flow-upstream strong','.dm-flow-upstream span','.dm-flow-client strong','.dm-flow-client span','.dm-flow-engine span','.dm-flow-history','.dm-flow-details'].map(k=>[k,node()]));
 const grid=nodes['.dm-flow-grid'], sample=nodes['.dm-flow-sample'];
 const panel=Object.assign(node({'data-dm-flow-enabled':'1','data-dm-flow-engine':'dnscrypt'}),{querySelector:k=>nodes[k]});
 const root={querySelector:s=>s==='.dm-dns-flow'||panel.attrs['data-dm-flow-enabled']==='1'?panel:null};
@@ -111,10 +121,10 @@ async function run(){
   const history=[];
   nodes['.dm-flow-history'].appendChild=x=>history.push(x);
   scope.renderDnsFlowHistory(panel,[cname],cname);
-  assert.deepEqual(Array.from(history[2].children.at(-1).children),[scope.flowRoute(cname,{}).note]);
-  assert.equal(history[2].children.at(-1).attrs.title,'Код ответа: CNAME');
-  assert.equal(history[2].children[2].attrs.title,'Тип записи: A');
-  assert.equal(history[2].children[2].children[0],'IPv4-адрес');
+  assert.deepEqual(Array.from(history[1].children.at(-1).children),[scope.flowRoute(cname,{}).note]);
+  assert.equal(history[1].children.at(-1).attrs.title,'Код ответа: CNAME');
+  assert.equal(history[1].children[2].attrs.title,'Тип записи: A');
+  assert.equal(history[1].children[2].children[0],'IPv4-адрес');
   assert.equal(scope.flowRoute(cached,ports).edges,'1c');
   assert.equal(scope.flowRoute(cached,ports).note,'Ответ из кэша dnsmasq · имя не найдено');
   const local=scope.flowLogEvents('dnsmasq',client+'\n'+tail+'config example.org is 192.168.1.1')[0];
