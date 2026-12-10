@@ -10,7 +10,7 @@ const root={addEventListener:(name,fn)=>{if(name==='click')click=fn;},querySelec
 const pathname='/cgi-bin/luci/admin/services/dns-manager/network';
 const location={pathname,origin:'http://router',href:'http://router'+pathname,assign:()=>{throw Error('unexpected reload');}};
 const next={querySelector:()=>({replaceWith:node=>{if(node!==oldNav)throw Error('navigation was replaced');}})};
-const ctx={URL,state:{},rootAlive:()=>true,cachedRouteStatus:()=>null,managerView:{prototype:{render:st=>{rendered=st;return next;}}},window:{location,history:{pushState:(_a,_b,url)=>{history.push(url);location.pathname=url;location.href=location.origin+url;}},addEventListener:(_n,fn)=>{pop=fn;},removeEventListener:()=>{},scrollTo:()=>{}}};
+const ctx={URL,document:{},state:{},rootAlive:()=>true,cachedRouteStatus:()=>null,managerView:{prototype:{render:st=>{rendered=st;return next;}}},window:{location,history:{pushState:(_a,_b,url)=>{history.push(url);location.pathname=url;location.href=location.origin+url;}},addEventListener:(_n,fn)=>{pop=fn;},removeEventListener:()=>{},scrollTo:()=>{}}};
 vm.createContext(ctx);vm.runInContext(source.slice(begin,end),ctx);ctx.setupPageNavigation(root);
 function event(path){let prevented=false;const link={href:'http://router'+path,target:'',hasAttribute:()=>false};return {button:0,target:{closest:()=>link},preventDefault:()=>{prevented=true;},get prevented(){return prevented;}};}
 const dest='/cgi-bin/luci/admin/services/dns-manager/devices';
@@ -19,3 +19,22 @@ if(!ev.prevented||history[0]!==dest||replaced!==next||!rendered.__dmLoading)thro
 ctx.state.busy=true;ev=event(pathname);click(ev);if(ev.prevented||history.length!==1)throw Error('busy navigation did not use the normal link');
 if(typeof pop!=='function')throw Error('browser history handler missing');
 console.log('Navigation shell and busy fallback: OK');
+
+ctx.state.busy=false;
+const callbacks=[], classes=new Set();
+let skipped=0;
+ctx.document.documentElement={classList:{add:n=>classes.add(n),remove:n=>classes.delete(n)}};
+ctx.document.startViewTransition=cb=>{
+  callbacks.push(cb);
+  return {skipTransition:()=>{skipped++;},ready:Promise.resolve(),finished:new Promise(()=>{})};
+};
+ctx.window.matchMedia=()=>({matches:false});
+click(event(pathname));
+const last='/cgi-bin/luci/admin/services/dns-manager/log';
+click(event(last));
+callbacks.forEach(cb=>cb());
+if(skipped!==1||history.length!==2||history[1]!==last||!classes.has('dm-route-swapping'))throw Error('rapid navigation lost the last link');
+ctx.window.matchMedia=()=>({matches:true});
+click(event(dest));
+if(classes.size||history[2]!==dest||callbacks.length!==2)throw Error('reduced motion did not take the immediate path');
+console.log('Rapid navigation and reduced motion: OK');
