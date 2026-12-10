@@ -19,6 +19,7 @@ ok "shell syntax"
 node tests/catalog-json-test.js || fail "grouped catalog JSON"
 
 sh tests/background-jobs-test.sh || fail "background operation sequences"
+sh tests/background-test-finish-race.sh || fail "background test completion race"
 sh tests/regional-provider-test.sh || fail "regional provider address parsing"
 sh tests/regional-modes-test.sh || fail "regional mode routes"
 sh tests/regional-device-test.sh || fail "regional routes for bound devices"

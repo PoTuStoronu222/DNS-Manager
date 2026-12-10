@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.60
+# Version: 3.30.61
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.60"
+VERSION="3.30.61"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.60"
+SELF_VERSION="3.30.61"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -4940,6 +4940,7 @@ job_state_value() {
     esac
 }
 job_process_alive() {
+    local _inspect="${2:-}"
     _d="$1"; _state="$_d/state"
     [ -r "$_state" ] || return 1
     [ "$(job_state_value "$_state" status)" = running ] || return 1
@@ -4959,6 +4960,7 @@ job_process_alive() {
         _stored_token="$(job_state_value "$_state" pid_start)"
         _current_token="$(job_pid_start_token "$_pid" 2>/dev/null || true)"
         if [ -n "$_stored_token" ] && [ -n "$_current_token" ] && [ "$_stored_token" != "$_current_token" ]; then
+            [ "$_inspect" != inspect ] || return 1
             job_mark_failed "$_id" "$_now" "Фоновая задача DNS Manager стала недействительной: сохранённый PID уже принадлежит другому процессу."
             return 1
         fi
@@ -4974,6 +4976,7 @@ job_process_alive() {
                 update|profile|regional|action|setting|version)
                     if [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null; then return 0; fi ;;
             esac
+            [ "$_inspect" != inspect ] || return 1
             if [ -n "$_pid" ]; then
                 _safe_to_kill=1
                 if [ -n "$_stored_token" ] && [ -n "$_current_token" ]; then
@@ -4993,6 +4996,7 @@ job_process_alive() {
            [ $((_now-_started)) -lt 30 ]; then
             return 0
         fi
+        [ "$_inspect" != inspect ] || return 1
         job_mark_failed "$_id" "$_now" "Фоновая задача DNS Manager не имеет рабочего PID."
         return 1
     fi
@@ -5001,6 +5005,7 @@ job_process_alive() {
         return 0
     fi
 
+    [ "$_inspect" != inspect ] || return 1
     job_mark_failed "$_id" "$_now" "Фоновая задача DNS Manager завершена аварийно: рабочий процесс больше не существует."
     return 1
 }
@@ -5057,20 +5062,37 @@ background_start() {
     printf '{"ok":true,"job":'; json_quote "$DM_BACKGROUND_ID"; printf '}'
 }
 
+# The worker publishes status, result and finished separately. Read them
+# together and accept only a complete terminal record.
+background_test_snapshot() {
+    awk -F= '
+        $1=="status" { status=$2 }
+        $1=="result" { result=$2 }
+        $1=="finished" { finished=$2 }
+        END {
+            if (finished ~ /^[0-9]+$/ && (status=="done" || status=="failed") && (result=="ok" || result=="fail")) {
+                if (status=="done" && result=="ok") print "ok"; else print "fail"
+            }
+        }
+    ' "$1" 2>/dev/null
+}
+
 background_wait_test() {
-    DM_WAIT_ID="$1"
-    DM_WAIT_START="$(date +%s)"
+    local _wait_dir="$JOB_DIR/$1" _wait_start _wait_now _dead=0
+    _wait_start="$(date +%s)"
     while :; do
-        DM_WAIT_STATUS="$(job_state_value "$JOB_DIR/$DM_WAIT_ID/state" status)"
-        DM_WAIT_FINISHED="$(job_state_value "$JOB_DIR/$DM_WAIT_ID/state" finished)"
-        if [ -n "$DM_WAIT_FINISHED" ]; then
-            [ "$DM_WAIT_STATUS" = done ] && [ "$(job_state_value "$JOB_DIR/$DM_WAIT_ID/state" result)" = ok ]
-            return $?
+        case "$(background_test_snapshot "$_wait_dir/state")" in ok) return 0;; fail) return 1;; esac
+        _wait_now="$(date +%s)"
+        [ $((_wait_now-_wait_start)) -lt 600 ] || return 1
+        # The child may have finished between the state and process reads.
+        # Inspect without marking it failed, and give the final writes time
+        # to appear even if the worker has just exited.
+        if (job_process_alive "$_wait_dir" inspect) >/dev/null 2>&1; then
+            _dead=0
+        else
+            _dead=$((_dead+1))
+            [ "$_dead" -lt 3 ] || return 1
         fi
-        DM_WAIT_NOW="$(date +%s)"
-        [ $((DM_WAIT_NOW-DM_WAIT_START)) -lt 600 ] || return 1
-        case "$DM_WAIT_STATUS" in done|failed) sleep 1; continue;; esac
-        if ! (job_process_alive "$JOB_DIR/$DM_WAIT_ID") >/dev/null 2>&1; then return 1; fi
         sleep 1
     done
 }
@@ -6652,7 +6674,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.60
+// DNS Manager LuCI common module version: 3.30.61
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -11069,7 +11091,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.60
+// DNS Manager LuCI version: 3.30.61
 return view.extend({
   load: DM.load,
   render: DM.render,
