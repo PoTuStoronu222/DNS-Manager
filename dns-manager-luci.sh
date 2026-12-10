@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.46
+# Version: 3.30.47
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.46"
+VERSION="3.30.47"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -231,7 +231,7 @@ publish_versioned_assets() {
             _template_tmp="$_template_dir/${_asset_page}.ut.new.$$"
             cat > "$_template_tmp" <<'EOF_DM_HEADER'
 {% include('header', { css: 'body>header,body>footer,#tabmenu{display:none!important}body{background:#f6f7f8;color:#202831}html[data-darkmode="true"] body{background:#101318;color:#edf0f5}#maincontent{width:auto;max-width:none;margin:0;padding:0}#maincontent>.alert-message{box-sizing:border-box;max-width:1160px;margin:12px 36px 0 254px;padding:12px 14px;border:1px solid #e8cc8b;border-radius:10px;background:#fff8e6;color:#60460c}#maincontent>.alert-message h4{margin:0 0 4px;font-size:13px}#maincontent>.alert-message p{margin:0;font-size:12px}#maincontent>.alert-message .right{float:none;margin-top:8px}html[data-darkmode="true"] #maincontent>.alert-message{background:#302817;color:#f2dda7;border-color:#695524}@media(max-width:740px){#maincontent>.alert-message{margin:10px 16px 0}}' }) %}
-<style>#view>.dm-view-loading{display:flex;align-items:center;gap:9px;box-sizing:border-box;margin:24px 36px 0 254px;color:#5d6874;font-size:13px}#view>.dm-view-loading:before{content:"";width:8px;height:8px;border-radius:50%;background:#249455;animation:dm-view-pulse 1s ease-in-out infinite alternate}@keyframes dm-view-pulse{from{opacity:.35}to{opacity:1}}html[data-darkmode="true"] #view>.dm-view-loading{color:#aab3bf}@media(max-width:740px){ #view>.dm-view-loading{margin:16px}}@media(prefers-reduced-motion:reduce){ #view>.dm-view-loading:before{animation:none}}</style>
+<style>.vt-shell>.vt-rail,.vt-shell>.vt-flyout,.vt-shell>.vt-scrim,.vt-frame>.vt-topbar,.vt-frame>.vt-tabs,.vt-frame>.vt-foot,.vt-skip{display:none!important}.vt-shell:before{display:none!important}.vt-frame{margin:0!important;padding:0!important;min-height:100vh}.vt-frame>#maincontent{width:auto;max-width:none;margin:0;padding:0}.dm-dashboard .vt-repeat{position:static!important;width:auto;height:auto;margin:0 0 7px!important;padding:0!important;overflow:visible;clip-path:none;white-space:normal}#view>.dm-view-loading{display:flex;align-items:center;gap:9px;box-sizing:border-box;margin:24px 36px 0 254px;color:#5d6874;font-size:13px}#view>.dm-view-loading:before{content:"";width:8px;height:8px;border-radius:50%;background:#249455;animation:dm-view-pulse 1s ease-in-out infinite alternate}@keyframes dm-view-pulse{from{opacity:.35}to{opacity:1}}html[data-darkmode="true"] #view>.dm-view-loading{color:#aab3bf}@media(max-width:740px){ #view>.dm-view-loading{margin:16px}}@media(prefers-reduced-motion:reduce){ #view>.dm-view-loading:before{animation:none}}</style>
 <div id="view"><div class="dm-view-loading" role="status">Загружаем раздел…</div>
 <script>L.require('ui').then(function(ui) {
 EOF_DM_HEADER
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.46"
+SELF_VERSION="3.30.47"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6556,7 +6556,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.46
+// DNS Manager LuCI common module version: 3.30.47
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -10588,7 +10588,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.46
+// DNS Manager LuCI version: 3.30.47
 return view.extend({
   load: DM.load,
   render: DM.render,
