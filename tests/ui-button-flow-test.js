@@ -327,7 +327,7 @@ async function testFoldState(){
 async function testCustomDnsFeedback(){
   let reply={ok:false,error:'Этот DoH URL уже есть в каталоге: Пример'};
   let savedArgs=null;
-  const ctx={awaitSettingResult:r=>Promise.resolve(r),state:{busy:false,pageNotice:{}},window:{},renderCatalog:()=>{},refresh:()=>Promise.resolve(),setAction:()=>{},withRpcError:(s,e)=>s+e.message,callAddCustomDns:(...args)=>{savedArgs=args;return Promise.resolve(reply);}};
+  const ctx={awaitSettingResult:r=>Promise.resolve(r),state:{busy:false,pageNotice:{}},window:{},dnscryptOptions:st=>({protocol:st.dnscrypt_protocol}),renderCatalog:()=>{},refresh:()=>Promise.resolve(),setAction:()=>{},withRpcError:(s,e)=>s+e.message,callAddCustomDns:(...args)=>{savedArgs=args;return Promise.resolve(reply);}};
   vm.createContext(ctx);vm.runInContext(extract('function saveCustomDns(nameInput,urlInput,root,protocol){','function isUserDnsRecord(d){'),ctx);
   const name={value:'Мой DNS'},url={value:'https://example.org/dns-query'};
   ctx.saveCustomDns(name,url,{});await delay();
@@ -339,6 +339,13 @@ async function testCustomDnsFeedback(){
   if(ctx.state.customDnsNotice.type!=='ok'||ctx.state.customDnsDraft.url||ctx.state.customDnsDraft.name||ctx.state.category!=='custom')throw Error('custom DNS success feedback incorrect');
   reply={ok:true,name:'Мой DNSCrypt'};const stamp={value:'sdns://valid-stamp'};ctx.saveCustomDns({value:'Мой DNSCrypt'},stamp,{},'dnscrypt');await delay();
   if(savedArgs[2]!=='dnscrypt'||ctx.state.catalogProtocol!=='native'||ctx.state.customDnscryptNotice.type!=='ok'||ctx.state.customDnscryptDraft.url)throw Error('custom DNSCrypt flow did not select the native catalog or preserve the result');
+  for(const mode of ['mixed','native']){
+    ctx.window.dmState={dnscrypt_engine:'dnscrypt-proxy2',dnscrypt_protocol:mode};
+    ctx.state.catalogProtocol='native';ctx.state.catalogCountry='de';ctx.state.offset=18;
+    ctx.saveCustomDns(name,url,{},'doh');await delay();
+    const expected=mode==='mixed'?'добавьте в набор DNSCrypt':'нужен режим DNSCrypt';
+    if(savedArgs[2]!=='doh'||ctx.state.catalogProtocol!=='doh'||ctx.state.catalogCountry!=='all'||ctx.state.offset!==0||ctx.state.category!=='custom'||!ctx.state.customDnsNotice.text.includes(expected)||ctx.state.customDnsNotice.text.includes('назначьте в слот'))throw Error('wrong DoH save flow for DNSCrypt '+mode);
+  }
 }
 async function testBootstrapForm(){
   let sent=null;
@@ -884,4 +891,26 @@ async function testDomainDiagnosticStaleResult(){
     assert.equal(result.textContent,edited?'':kind==='reject'?'Не удалось выполнить проверку.':'Тестовая ошибка');
   }
 }
+function testCustomCatalogFormsMatchEngine(){
+  let nodes=[];
+  const pane={classList:{add(){},remove(){}},appendChild(n){nodes.push(n);}};
+  const ctx={
+    window:{dmState:{},dmCatalog:{servers:[]}},state:{pageNotice:{}},L:{url:s=>s},CATEGORY:[],
+    catalogFilterCheckActive:()=>false,catalogCountryControls:()=>null,catalogGroups:()=>[],
+    dnscryptPoolDraft:()=>({items:[]}),dnscryptOptions:()=>({protocol:'native'}),
+    renderTestAgeCommon:()=>null,renderCatalogBody:()=>{},
+    customDnscryptForm:()=>({title:'Добавить свой DNSCrypt'}),
+    card:(title,children)=>({title,children}),foldSection:()=>null,
+    btn:()=>null,E:(tag,attrs,children)=>({tag,attrs,children,appendChild(){},addEventListener(){}})
+  };
+  vm.createContext(ctx);
+  vm.runInContext(extract('function customDohForm(','function customDnscryptForm(')+extract('function renderCatalog(root){','// Group only known catalog entries'),ctx);
+  for(const [engine,expected] of [['https-dns-proxy',['Добавить свой DoH']],['dnscrypt-proxy2',['Добавить свой DoH','Добавить свой DNSCrypt']]]){
+    nodes=[];ctx.window.dmState={dnscrypt_engine:engine};
+    ctx.renderCatalog({querySelector:()=>pane});
+    const forms=nodes.filter(n=>String(n.title||'').startsWith('Добавить свой ')).map(n=>n.title);
+    if(forms.join('|')!==expected.join('|'))throw Error('wrong custom DNS form(s) for '+engine+': '+forms.join(', '));
+  }
+}
+testCustomCatalogFormsMatchEngine();
 Promise.all([testDomainDiagnosticStaleResult(),testRecentJobUsesSingleRequest(),testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testBackgroundStartsAfterStatus(),testAdditionalRouteCache(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testLogAutoRefresh(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});
