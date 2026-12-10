@@ -6,7 +6,7 @@ if [ -t 0 ] && [ ! -t 1 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
     exec </dev/tty >/dev/tty 2>&1
 fi
 MANAGER_PATH="/usr/bin/dns-manager"
-VERSION="4.51.10"
+VERSION="4.51.11"
 # 3.86: make LuCI the primary interface and preserve external DNS on removal.
 # 3.85: revalidate Watchdog settings before recovery.
 # 3.84: cap DNS catalog test concurrency by total RAM on small routers.
@@ -888,12 +888,37 @@ bootstrap_normalize_addresses() {
     END { if(bad || NR!=1) exit 1; print result }'
 }
 
+# Keep saved presets dual-stack. Filter only the list handed to the DoH proxy,
+# based on the router's effective route to each IPv6 bootstrap address.
+bootstrap_route_addresses() {
+    local br_pending="$1" br_addr br_out='' br_route br_check=0
+    if command -v ip >/dev/null 2>&1; then br_check=1; fi
+    while [ -n "$br_pending" ]; do
+        br_addr="$br_pending"
+        case "$br_pending" in
+            *,*) br_addr="${br_pending%%,*}"; br_pending="${br_pending#*,}" ;;
+            *) br_pending='' ;;
+        esac
+        [ -n "$br_addr" ] || continue
+        case "$br_addr" in
+            *:*)
+                if [ "$br_check" = 1 ]; then
+                    br_route="$(ip -6 route get "$br_addr" 2>/dev/null)" || continue
+                    case "$br_route" in ''|unreachable\ *|blackhole\ *|prohibit\ *|throw\ *) continue ;; esac
+                fi
+                ;;
+        esac
+        br_out="$br_out${br_out:+,}$br_addr"
+    done
+    [ -n "$br_out" ] || return 1
+    printf '%s\n' "$br_out"
+}
 # Caller holds the mutation lock and has freshly loaded manager.conf.
 # Only selected manager ports/URLs are touched. The proxy's automatic dnsmasq
 # integration is temporarily disabled during restart, including with Steer.
 bootstrap_metadata_supported() { return 0; }
 bootstrap_apply_selection() {
-    local bs_new bs_old bs_effective bs_dir bs_slot bs_id bs_port bs_url bs_i bs_u bs_p bs_found bs_state bs_value bs_count bs_init bs_integration bs_int_state bs_rc bs_entry bs_oldvalue bs_current bs_current_state bs_query bs_pending bs_ids bs_extra bs_snapshot bs_old_ids bs_old_extra bs_old_snapshot bs_part bs_seen
+    local bs_new bs_old bs_configured bs_effective bs_dir bs_slot bs_id bs_port bs_url bs_i bs_u bs_p bs_found bs_state bs_value bs_count bs_init bs_integration bs_int_state bs_rc bs_entry bs_oldvalue bs_current bs_current_state bs_query bs_pending bs_ids bs_extra bs_snapshot bs_old_ids bs_old_extra bs_old_snapshot bs_part bs_seen
     bs_new="$1"; bs_old="${BOOTSTRAP_DNS_SELECTED:-}"
     bs_ids="${2:-}"; bs_extra="${3:-}"; bs_snapshot=''
     bs_old_ids="${BOOTSTRAP_PRESET_IDS:-}"; bs_old_extra="${BOOTSTRAP_EXTRA:-}"; bs_old_snapshot="${BOOTSTRAP_METADATA_SNAPSHOT:-}"
@@ -921,7 +946,11 @@ bootstrap_apply_selection() {
         # An older cached LuCI may submit the same addresses without metadata.
         bs_ids="$bs_old_ids"; bs_extra="$bs_old_extra"; bs_snapshot="$bs_old_snapshot"
     fi
-    bs_effective="${bs_new:-$BOOTSTRAP_DNS_ALL}"
+    bs_configured="${bs_new:-$BOOTSTRAP_DNS_ALL}"
+    bs_effective="$(bootstrap_route_addresses "$bs_configured")" || {
+        BOOTSTRAP_ERROR='Нет доступного bootstrap DNS: к выбранным IPv6-адресам нет маршрута. Добавьте IPv4-адрес или восстановите IPv6.'
+        return 1
+    }
     bs_pending="$(uci -q changes https-dns-proxy 2>/dev/null)" || { BOOTSTRAP_ERROR='Не удалось проверить изменения UCI.'; return 1; }
     [ -z "$bs_pending" ] || { BOOTSTRAP_ERROR='Есть несохранённые изменения UCI. Сохраните их и повторите.'; return 1; }
     bs_pending="$(uci -q changes dhcp 2>/dev/null)" || { BOOTSTRAP_ERROR='Не удалось проверить изменения UCI.'; return 1; }
@@ -952,7 +981,7 @@ bootstrap_apply_selection() {
         bs_count=$((bs_count+1))
     done
     if [ "$bs_count" = 0 ]; then
-        BOOTSTRAP_DNS_SELECTED="$bs_new"; BOOTSTRAP_DNS="$bs_effective"; BOOTSTRAP_PRESET_IDS="$bs_ids"; BOOTSTRAP_EXTRA="$bs_extra"; BOOTSTRAP_METADATA_SNAPSHOT="$bs_snapshot"
+        BOOTSTRAP_DNS_SELECTED="$bs_new"; BOOTSTRAP_DNS="$bs_configured"; BOOTSTRAP_PRESET_IDS="$bs_ids"; BOOTSTRAP_EXTRA="$bs_extra"; BOOTSTRAP_METADATA_SNAPSHOT="$bs_snapshot"
         if save_config; then rm -rf "$bs_dir"; return 0; fi
         BOOTSTRAP_DNS_SELECTED="$bs_old"; BOOTSTRAP_DNS="${bs_old:-$BOOTSTRAP_DNS_ALL}"; BOOTSTRAP_PRESET_IDS="$bs_old_ids"; BOOTSTRAP_EXTRA="$bs_old_extra"; BOOTSTRAP_METADATA_SNAPSHOT="$bs_old_snapshot"
         BOOTSTRAP_ERROR='Не удалось сохранить bootstrap DNS.'; rm -rf "$bs_dir"; return 1
@@ -999,7 +1028,7 @@ bootstrap_apply_selection() {
         [ "$bs_rc" != 0 ] || uci commit https-dns-proxy || bs_rc=1
     fi
     if [ "$bs_rc" = 0 ]; then
-        BOOTSTRAP_DNS_SELECTED="$bs_new"; BOOTSTRAP_DNS="$bs_effective"; BOOTSTRAP_PRESET_IDS="$bs_ids"; BOOTSTRAP_EXTRA="$bs_extra"; BOOTSTRAP_METADATA_SNAPSHOT="$bs_snapshot"
+        BOOTSTRAP_DNS_SELECTED="$bs_new"; BOOTSTRAP_DNS="$bs_configured"; BOOTSTRAP_PRESET_IDS="$bs_ids"; BOOTSTRAP_EXTRA="$bs_extra"; BOOTSTRAP_METADATA_SNAPSHOT="$bs_snapshot"
         save_config || bs_rc=1
     fi
     if [ "$bs_rc" != 0 ]; then
@@ -3273,10 +3302,11 @@ free_port || return 1
 target="$FREE_PORT_RESULT"
 fi
 fi
-local sec
+local sec b_list="${APPLY_BOOTSTRAP_DNS:-}"
+if [ -z "$b_list" ]; then
+    b_list="$(bootstrap_route_addresses "${BOOTSTRAP_DNS:-1.1.1.1}")" || return 1
+fi
 sec="$(uci add https-dns-proxy https-dns-proxy 2>/dev/null)" || return 1
-local b_list="$BOOTSTRAP_DNS"
-[ -z "$b_list" ] && b_list="1.1.1.1"
 uci set "https-dns-proxy.$sec.bootstrap_dns=$b_list" || return 1
 uci set "https-dns-proxy.$sec.listen_port=$target" || return 1
 uci set "https-dns-proxy.$sec.listen_addr=127.0.0.1" || return 1
@@ -3898,6 +3928,8 @@ verify_selected_doh() {
     return 0
 }
 rebuild_selected_hdp_sections() {
+    local _bl
+    _bl="$(bootstrap_route_addresses "${BOOTSTRAP_DNS:-${BOOTSTRAP_DNS_ALL:-1.1.1.1}}")" || return 1
     case "$DNS_PROFILE" in
         hybrid|custom) ;;
         *) [ -n "$SLOT_1$SLOT_2$SLOT_3$SLOT_4$SLOT_5$SLOT_6$SLOT_RU" ] || return 1 ;;
@@ -3924,7 +3956,6 @@ rebuild_selected_hdp_sections() {
     while IFS='|' read -r _rs _rport _rurl; do
         [ -n "$_rs" ] || continue
         _sec="$(uci add https-dns-proxy https-dns-proxy 2>/dev/null)" || { rm -f "$_keep_file"; return 1; }
-        _bl="${BOOTSTRAP_DNS:-${BOOTSTRAP_DNS_ALL:-1.1.1.1}}"
         uci set "https-dns-proxy.$_sec.bootstrap_dns=$_bl" || { rm -f "$_keep_file"; return 1; }
         uci set "https-dns-proxy.$_sec.listen_addr=127.0.0.1" || { rm -f "$_keep_file"; return 1; }
         uci set "https-dns-proxy.$_sec.listen_port=$_rport" || { rm -f "$_keep_file"; return 1; }
@@ -4605,7 +4636,7 @@ _apply_settings_impl() {
     if [ "${PROFILE_APPLY:-0}" = 1 ]; then
         CORE_ONLY=1
     fi
-    local APPLY_OUTPUT_QUIET=0
+    local APPLY_OUTPUT_QUIET=0 APPLY_BOOTSTRAP_DNS
     clear_screen
     run_discovery
     if [ "$CORE_ONLY" != 1 ] && [ "${FORCE_DOH:-0}" = 1 ]; then
@@ -4698,6 +4729,10 @@ _apply_settings_impl() {
     else
         apply_progress "Текущая DNS-схема отличается; выполняется пересборка выбранного набора DNS Manager."
     fi
+    APPLY_BOOTSTRAP_DNS="$(bootstrap_route_addresses "$BOOTSTRAP_DNS")" || {
+        err_msg "Нет доступного bootstrap DNS: к выбранным IPv6-адресам нет маршрута. Добавьте IPv4-адрес или восстановите IPv6."
+        return 1
+    }
     tx_snapshot_start || { err_msg "Не удалось сохранить копию настроек. Настройки не изменены."; return 1; }
     DEFER_CONFIG_SAVE=1
     log_tx "PLAN" "all" "APPLY" "START" "version=$VERSION"
