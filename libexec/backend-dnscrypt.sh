@@ -99,7 +99,7 @@ dnscrypt_tuning_apply() (
 
 dnscrypt_setting_valid() {
     case "$1:$2" in
-        watchdog:0|watchdog:1|force:0|force:1|browser_dns:0|browser_dns:1|dc_cache:0|dc_cache:1|dc_force_tcp:0|dc_force_tcp:1|dc_block_ipv6:0|dc_block_ipv6:1|dc_block_unqualified:0|dc_block_unqualified:1|dc_block_undelegated:0|dc_block_undelegated:1|dc_query_log:0|dc_query_log:1|dc_cache_size:1000|dc_cache_size:4096|dc_cache_size:10000|dc_cache_ttl:0|dc_cache_ttl:300|dc_cache_ttl:900|dc_cache_ttl:1800) return 0;;
+        watchdog:0|watchdog:1|force:0|force:1|browser_dns:0|browser_dns:1|hdp_query_log:0|hdp_query_log:1|dc_cache:0|dc_cache:1|dc_force_tcp:0|dc_force_tcp:1|dc_block_ipv6:0|dc_block_ipv6:1|dc_block_unqualified:0|dc_block_unqualified:1|dc_block_undelegated:0|dc_block_undelegated:1|dc_query_log:0|dc_query_log:1|dc_cache_size:1000|dc_cache_size:4096|dc_cache_size:10000|dc_cache_ttl:0|dc_cache_ttl:300|dc_cache_ttl:900|dc_cache_ttl:1800) return 0;;
         *) return 1;;
     esac
 }
@@ -109,6 +109,11 @@ dnscrypt_set_setting() {
     name=$(printf '%s' "$input" | jsonfilter -e '@.name' 2>/dev/null)
     enabled=$(printf '%s' "$input" | jsonfilter -e '@.enabled' 2>/dev/null)
     dnscrypt_setting_valid "$name" "$enabled" || { error 'Неверное значение настройки'; return; }
+    # Reuse the dnsmasq-only transaction without restarting the DNSCrypt pool.
+    if [ "$name" = hdp_query_log ]; then
+        printf '%s' "$input" | DNSMGR_SETTING_WORKER=1 "$LEGACY" call set_setting
+        return
+    fi
     load_manager_functions && load_config && acquire_mutation_lock || { error 'Не удалось применить настройку DNS'; return; }
     rc=0
     if [ "${name#dc_}" != "$name" ]; then
@@ -948,6 +953,11 @@ status_extra() {
     input=$(cat)
     base=$(printf '%s' "$input" | "$LEGACY" call "$method") || { error 'Не удалось получить состояние'; return; }
     case "$base" in \{*\}) ;; *) error 'Некорректное состояние'; return;; esac
+    # The dashboard asks for a bounded snapshot, not an engine status refresh.
+    if [ "$method" = log ] && [ "$(printf '%s' "$input" | jsonfilter -e '@.grouped' 2>/dev/null)" = flow ]; then
+        printf '%s\n' "$base"
+        return
+    fi
     . /usr/share/libubox/jshn.sh
     json_init
     json_add_string dnscrypt_engine dnscrypt-proxy2

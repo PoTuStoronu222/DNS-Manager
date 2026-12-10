@@ -770,12 +770,13 @@ async function testDnscryptAutoCatalogNetworkControls(){
   }
   const base={dnscrypt_engine:'dnscrypt-proxy2',dnscrypt_servers:[],dc_cache:1,dc_cache_size:4096,dc_cache_ttl:0};
   const automatic=render({...base,dnscrypt_auto_catalog:1},{busy:false,jobRunning:false});
-  for(const title of ['Кэш DNSCrypt','Только TCP','Блокировать IPv6-ответы','Блокировать короткие имена','Блокировать локальные домены','Журнал запросов']){
+  for(const title of ['Кэш DNSCrypt','Только TCP','Блокировать IPv6-ответы','Блокировать короткие имена','Блокировать локальные домены','Журнал запросов DNSCrypt']){
     const toggle=automatic.toggles.find(x=>x.title===title);if(!toggle||toggle.disabled)throw Error('DNSCrypt network control disabled with automatic catalog: '+title);
   }
   if(!automatic.buttons.some(x=>x.label.includes('10 000')&&!x.attrs.disabled))throw Error('cache size choices disabled with automatic catalog');
   const noPool=render(base,{busy:false,jobRunning:false});
-  for(const title of ['Кэш DNSCrypt','Только TCP','Блокировать IPv6-ответы','Журнал запросов']){
+  if(!noPool.toggles.some(x=>x.title==='Журнал устройств и кэша'&&!x.disabled))throw Error('LAN journal must be available without a DNSCrypt pool');
+  for(const title of ['Кэш DNSCrypt','Только TCP','Блокировать IPv6-ответы','Журнал запросов DNSCrypt']){
     const toggle=noPool.toggles.find(x=>x.title===title);if(!toggle||!toggle.disabled)throw Error('DNSCrypt network control enabled without a server pool: '+title);
   }
 }

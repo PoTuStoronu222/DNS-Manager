@@ -35,7 +35,7 @@ for (const addr of ['::1','127.0.0.1','::ffff:127.0.0.1']) {
 assert.equal(scope.flowLogEvent('dnsmasq','dnsmasq[32]: forwarded dom.test to 127.0.0.1#5053'),null);
 assert.equal(scope.buildDnsFlow({dc_query_log:0},true).attrs['data-dm-flow-enabled'],'0');
 assert.equal(scope.buildDnsFlow({hdp_query_log:1},false).attrs['data-dm-flow-engine'],'dnsmasq');
-const detailsOf=flow=>flow.children.find(x=>x.tag==='details');
+const detailsOf=flow=>flow.children.find(x=>x&&x.tag==='details');
 const historyShell=detailsOf(scope.buildDnsFlow({hdp_query_log:1},false));
 assert.equal(historyShell.children[0].tag,'summary');
 assert.equal(historyShell.attrs.open,null);
@@ -212,6 +212,26 @@ async function run(){
   assert.equal(grid.attrs['data-configured-pulse'],undefined);
   assert.match(sample.textContent,/Cloudflare/);
 
+  // The sources stay separate even for identical names/types and timestamps.
+  panel.attrs['data-dm-flow-engine']='dnscrypt';
+  const cache=tail+'cached example.org is 93.184.216.34';
+  const sources={...fixture(log('48','example.org','quad9')),dnscrypt_log_enabled:1,dnsmasq_log_enabled:1,
+    dnsmasq_log:client+'\n'+cache,dnscrypt_listen_port:'5053'};
+  scope.paintDnsFlow(panel,sources);
+  assert.equal(grid.attrs['data-path'],'1c');
+  assert.match(sample.textContent,/кэша dnsmasq/);
+  assert.doesNotMatch(sample.textContent,/quad9/);
+  scope.selectDnsFlowSource(panel,'dnscrypt');
+  assert.equal(grid.attrs['data-path'],'23');
+  assert.equal(grid.attrs['data-pulse'],undefined,'switching logs does not replay old traffic');
+  assert.match(sample.textContent,/quad9/);
+  scope.paintDnsFlow(panel,{...sources,dnscrypt_log_enabled:0,query_log:'',dnsmasq_log:client+'\n'+hop});
+  assert.equal(grid.attrs['data-path'],'12');
+  assert.match(sample.textContent,/Переслано в DNSCrypt/);
+  assert.equal(nodes['.dm-flow-upstream strong'].textContent,'Резолверы');
+  assert.equal(grid.attrs['data-configured'],undefined);
+  assert.equal(scope.flowRoute(routed,{},'5058').edges,'1d','do not assume the listener port');
+  assert.equal(scope.buildDnsFlow({dc_query_log:0,hdp_query_log:1},true).attrs['data-dm-flow-enabled'],'1');
   console.log('DNS flow: OK');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

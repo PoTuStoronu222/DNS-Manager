@@ -4,12 +4,14 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 awk '/^json_quote\(\) \{/,/^}/' dns-manager-luci.sh > "$tmp/helpers"
 awk '/^dns_flow_engine\(\) \{/,/^}/; /^dns_flow_query_enabled\(\) \{/,/^}/' dns-manager-luci.sh >> "$tmp/helpers"
-awk '/^flow_log_json\(\) \{/,/^}/' dns-manager-luci.sh | sed "s@/tmp/dns-manager-dnscrypt-query.log@$tmp/crypt.log@g" >> "$tmp/helpers"
+awk '/^flow_dnsmasq_rows\(\) \{/,/^}/; /^flow_log_json\(\) \{/,/^}/' dns-manager-luci.sh |
+    sed "s@/tmp/dns-manager-dnscrypt-query.log@$tmp/crypt.log@g; s@/etc/dnscrypt-proxy2/dnscrypt-proxy.toml@$tmp/crypt.toml@g" >> "$tmp/helpers"
 uci() {
     printf '%s\n' "$3" >> "$tmp/uci-calls"
     case "$3" in
       dns-manager.global.active_engine) printf '%s' "$engine";;
-      dns-manager.global.dc_query_log|dns-manager.global.hdp_query_log) printf '%s' "$enabled";;
+      dns-manager.global.dc_query_log) printf "%s" "${dc_enabled:-$enabled}";;
+      dns-manager.global.hdp_query_log) printf '%s' "$enabled";;
       'dhcp.@dnsmasq[0].logqueries') printf '%s' "$native";;
       *) return 1;;
     esac
@@ -128,3 +130,64 @@ assert_metrics 1 '' dnscrypt enabled
 [ ! -e "$tmp/ubus-calls" ]
 [ "$(wc -l < "$tmp/calls")" -eq 1 ]
 echo 'DNS aggregate read-only runtime and journal detection: OK'
+
+# Independent opt-ins and no accidental attribution for a foreign listener.
+engine=dnscrypt-proxy2 enabled=1 native=1 dc_enabled=0
+printf "listen_addresses = ['127.0.0.1:5053']\n" > "$tmp/crypt.toml"
+printf '%s\n' 'only-crypt' > "$tmp/crypt.log"
+assert_sources(){
+    flow_log_json | node -e '
+      const a=require("node:assert/strict"), r=JSON.parse(require("fs").readFileSync(0,"utf8"));
+      const [lan, crypt, listen]=process.argv.slice(1);
+      a.equal(r.flow_engine,"dnscrypt");
+      a.equal(r.query_status,lan==="1"||crypt==="1"?"enabled":"disabled");
+      a.equal(r.dnsmasq_log_enabled,Number(lan));
+      a.equal(r.dnscrypt_log_enabled,Number(crypt));
+      a.equal(r.dnsmasq_log.includes("dnsmasq-row-12"),lan==="1");
+      a.equal(r.query_log.includes("only-crypt"),crypt==="1");
+      a.equal(r.dnscrypt_listen_port,listen);
+    ' "$1" "$2" "$3"
+}
+assert_sources 1 0 5053
+mode=default; assert_metrics 1 '' dnscrypt enabled
+dc_enabled=1; assert_sources 1 1 5053
+native=0; assert_sources 0 1 ''
+enabled=0 native=1; assert_sources 0 1 ''
+dc_enabled=0; assert_sources 0 0 ''
+enabled=1
+printf "listen_addresses = ['127.0.0.1:65536']\n" > "$tmp/crypt.toml"
+assert_sources 1 0 ''
+printf "listen_addresses = ['127.0.0.1:5053', '0.0.0.0:5054']\n" > "$tmp/crypt.toml"
+assert_sources 1 0 ''
+
+# With DNSCrypt selected, only the LAN journal setting goes through the
+# existing dnsmasq transaction. A log poll must not collect catalog status.
+awk '/^dnscrypt_setting_valid\(\) \{/,/^}/; /^dnscrypt_set_setting\(\) \{/,/^}/; /^status_extra\(\) \{/,/^}/' libexec/backend-dnscrypt.sh > "$tmp/crypt-dispatch"
+. "$tmp/crypt-dispatch"
+LEGACY=legacy
+legacy(){
+    [ "$1" = call ]
+    payload=$(cat)
+    printf '%s|%s|%s\n' "${DNSMGR_SETTING_WORKER:-}" "$2" "$payload" >> "$tmp/legacy-calls"
+    printf '{"ok":true}'
+}
+jsonfilter(){
+    if [ "$1" = -e ]; then
+        node -e 'const key=process.argv[1].slice(2);const x=JSON.parse(require("fs").readFileSync(0,"utf8"))[key];if(x!==undefined)console.log(x)' "$2"
+    else
+        return 1
+    fi
+}
+error(){ printf '{"ok":false}'; }
+load_manager_functions(){ printf '%s\n' unexpected >> "$tmp/legacy-calls"; return 1; }
+for enabled in 1 0; do
+    result=$(printf '{"name":"hdp_query_log","enabled":%s}' "$enabled" | dnscrypt_set_setting)
+    [ "$result" = '{"ok":true}' ]
+done
+result=$(printf '{"name":"hdp_query_log","enabled":2}' | dnscrypt_set_setting)
+[ "$result" = '{"ok":false}' ]
+result=$(printf '{"grouped":"flow"}' | status_extra log)
+[ "$result" = '{"ok":true}' ]
+printf '%s\n' '1|set_setting|{"name":"hdp_query_log","enabled":1}' '1|set_setting|{"name":"hdp_query_log","enabled":0}' '|log|{"grouped":"flow"}' > "$tmp/expected"
+cmp "$tmp/expected" "$tmp/legacy-calls"
+echo 'DNSCrypt routing for LAN logging and bounded flow RPC: OK'
