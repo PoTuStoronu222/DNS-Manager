@@ -203,7 +203,16 @@ if [ -f /etc/dnsmasq.d/91-dns-manager-browser.conf ] && [ "$(sed -n '1p' /etc/dn
     set_browser_dns_hint 1 || echo 'Не удалось восстановить подсказку браузерам; проверьте её в LuCI.'
 fi
 if [ "$target" = dnscrypt-proxy2 ]; then
-    (sh "$helpers/dns-manager-dnscrypt-catalog-update.sh" > /tmp/dns-manager-native-catalog.log 2>&1 < /dev/null &)
+    rm -f "$runtime/native-catalog-update.pid"
+    printf 'running\n' > "$runtime/native-catalog-update.status"
+    (
+        if sh "$helpers/dns-manager-dnscrypt-catalog-update.sh" > /tmp/dns-manager-native-catalog.log 2>&1 < /dev/null; then
+            printf 'ok\n' > "$runtime/native-catalog-update.status"
+        else
+            printf 'fail\n' > "$runtime/native-catalog-update.status"
+        fi
+    ) &
+    printf '%s\n' "$!" > "$runtime/native-catalog-update.pid"
 fi
 echo 'Движок переключён. Выберите DNS-профиль.'
 success=1

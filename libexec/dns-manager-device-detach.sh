@@ -35,7 +35,7 @@ if json_select "$name" 2>/dev/null; then
     json_get_var chain chain
     [ "$type" = include ] && [ "$include_type" = nftables ] &&
     [ "$include_path" = "$nft_file" ] && [ "$position" = chain-pre ] &&
-    [ "$chain" = dstnat_lan ] || { echo 'Unrelated firewall include with Manager name' >&2; exit 1; }
+    { [ "$chain" = dstnat ] || [ "$chain" = dstnat_lan ]; } || { echo 'Unrelated firewall include with Manager name' >&2; exit 1; }
     ubus call uci delete "{\"ubus_rpc_session\":\"$sid\",\"config\":\"firewall\",\"section\":\"$name\"}" >/dev/null
     ubus call uci commit "{\"ubus_rpc_session\":\"$sid\",\"config\":\"firewall\"}" >/dev/null
     changed=1

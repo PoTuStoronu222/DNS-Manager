@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.45
+# Version: 3.30.46
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.45"
+VERSION="3.30.46"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -949,7 +949,7 @@ printf 'Service did not become ready: %s\n' "$target" >&2
 exit 1
 EOF_DNSCRYPT_ASSET_8
     fetch_installer_source "$_dc_stage/backend-dnscrypt.sh" "$SOURCE_BASE/libexec/backend-dnscrypt.sh"
-    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "51012725fc57dbddd242a039159dbd58fdd242dafaa065384c8f7025739b0aa6" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
+    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "393c2df6cc564840ed00a93d19d87183ec104fb57a520dcb22fe5420c686e73f" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
     cat > "$_dc_stage/dns-manager-device-detach.sh" <<'EOF_DNSCRYPT_ASSET_10'
 #!/bin/sh
 # Detach the Manager-owned per-device redirect before stopping its listeners.
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.45"
+SELF_VERSION="3.30.46"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6556,7 +6556,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.45
+// DNS Manager LuCI common module version: 3.30.46
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -6683,7 +6683,7 @@ function loadPercent(load1,cores){
   var p=Math.round((n/c)*100);
   return Math.max(0,Math.min(100,p));
 }
-function badge(kind,text){ return E('span',{'class':'dm-badge '+kind},[E('span',{'class':'dm-dot'}),text]); }
+function badge(kind,text,busy){ return E('span',{'class':'dm-badge '+kind+(busy?' dm-badge-checking':''),'role':busy?'status':null},[E('span',{'class':'dm-dot'}),text]); }
 function btn(label,cls,fn,extra){ var a={'class':'cbi-button '+(cls||''),'type':'button','click':function(ev){ if(ev&&ev.preventDefault)ev.preventDefault(); return fn?fn.call(this,ev):undefined; }}; Object.keys(extra||{}).forEach(function(k){ if(k==='disabled'){ if(extra[k]) a.disabled=true; } else if(k==='busy'){ if(extra[k]){a['class']+=' dm-pending';a['aria-busy']='true';} } else { a[k]=extra[k]; } }); return E('button',a,label); }
 function row(label,node){ return E('div',{'class':'dm-row'},[E('span',{'class':'dm-label'},label),E('span',{'class':'dm-row-value'},node)]); }
 function card(title,children,cls){ return E('div',{'class':'dm-card '+(cls||'')},[E('h3',{},title)].concat(children||[])); }
@@ -6753,14 +6753,14 @@ function withRpcError(fallback,err){
 function hasPing(v){ return /^\d+$/.test(String(v===undefined||v===null?'':v)); }
 function stateBadge(status,pingValue){
   var s=String(status||'').toUpperCase();
-  if(s==='RUNNING')return badge('dm-warn','проверяется…');
+  if(s==='RUNNING')return badge('dm-warn','проверяется…',true);
   if(!s)return badge('dm-off','нет данных');
   if(s==='OK')return badge('dm-ok',hasPing(pingValue)?ping(pingValue)+' · доступен':'ответ получен');
   return badge('dm-bad','недоступен');
 }
 function settingName(n){ var m={watchdog:'Проверка DNS',watchdog_autoreplace:'Автозамена DNS',force:'Принудительный DNS',browser_dns:'Подсказка браузерам',encrypted_dns:'Не давать устройствам обходить блокировку',dnsmasq_perf:'Увеличенный кэш DNS',hdp_query_log:'Журнал запросов',dc_cache:'Кэш DNSCrypt',dc_cache_size:'Размер кэша DNSCrypt',dc_cache_ttl:'Время хранения DNSCrypt',dc_force_tcp:'Только TCP',dc_block_ipv6:'Блокировать IPv6-ответы',dc_block_unqualified:'Блокировать короткие имена',dc_block_undelegated:'Блокировать локальные домены',dc_query_log:'Журнал запросов'}; return m[n]||n; }
 function versionState(v,available,latest,checked,okWord,pending,error){
-  if(pending)return badge('dm-warn',(v?shortVal(v)+' · ':'')+'проверяется…');
+  if(pending)return badge('dm-warn',(v?shortVal(v)+' · ':'')+'проверяется…',true);
   if(!v)return badge('dm-bad','не установлена');
   if(error)return E('span',{'class':'dm-version-error'},[badge('dm-bad','ошибка'),E('span',{'class':'dm-version-error-text'},String(error).slice(0,180))]);
   if(yes(checked)&&yes(available))return badge('dm-warn',shortVal(v)+' → '+shortVal(latest||'новая версия')+' · неактуальна');
@@ -6768,7 +6768,7 @@ function versionState(v,available,latest,checked,okWord,pending,error){
   return badge('dm-off',shortVal(v)+' · проверка не выполнена');
 }
 function catalogVersionState(v,rev,total,available,latest,latestRev,checked,pending,error){
-  if(pending)return badge('dm-warn',(v?shortVal(v)+(rev?' rev.'+shortVal(rev):'')+' · ':'')+'проверяется…');
+  if(pending)return badge('dm-warn',(v?shortVal(v)+(rev?' rev.'+shortVal(rev):'')+' · ':'')+'проверяется…',true);
   if(!v)return badge('dm-bad','не установлен');
   if(error)return E('span',{'class':'dm-version-error'},[badge('dm-bad','ошибка'),E('span',{'class':'dm-version-error-text'},String(error).slice(0,180))]);
   var local=shortVal(v)+(rev?' rev.'+shortVal(rev):'');
@@ -6790,6 +6790,7 @@ function hasAvailableUpdates(st){
 
 function injectStyle(root){
   var css = ''+
+  '@keyframes dm-check-pulse{from{opacity:.35}to{opacity:1}}.dm-badge-checking .dm-dot{animation:dm-check-pulse .8s ease-in-out infinite alternate}@media(prefers-reduced-motion:reduce){.dm-badge-checking .dm-dot{animation:none}}'+
   '@keyframes dm-spin{to{transform:rotate(360deg)}}.dm-pending:before,.dm-setting-saving .dm-setting-title:before,.dm-applied.running strong:before{content:"";display:inline-block;width:11px;height:11px;margin-right:7px;vertical-align:-1px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:dm-spin .85s linear infinite}@media(prefers-reduced-motion:reduce){.dm-pending:before,.dm-setting-saving .dm-setting-title:before,.dm-applied.running strong:before{animation:none}}'+
   '.dm-wrap{display:flex;flex-direction:column;gap:12px;width:100%;max-width:none;box-sizing:border-box;padding-bottom:28px}'+
   '.dm-header{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.dm-header h2{margin:0;font-size:13px;font-weight:600}.dm-header-by{font-size:13px;opacity:.60}.dm-header-actions{display:flex;gap:7px;margin-left:auto;flex-wrap:wrap}.dm-header-actions .cbi-button{padding:5px 11px;font-size:12.5px}'+
@@ -7149,7 +7150,7 @@ function buildSystemCard(st){
     row('Платформа',shortVal(st.target)),
     row('OpenWrt',shortVal(st.openwrt)),
     row('Время работы',E('span',{'id':'dm-runtime-uptime','class':'dm-uptime'},uptime(up))),
-    row('Интернет',state.internetCheck==null?badge('dm-muted','проверяю…'):(state.internetCheck.error?badge('dm-muted','не удалось проверить'):(state.internetCheck.reachable?badge('dm-ok',state.internetCheck.latency?state.internetCheck.latency+' мс · отвечает':'отвечает'):badge('dm-warn','нет ответа')))),
+    row('Интернет',state.internetCheck==null?badge('dm-muted','проверяю…',true):(state.internetCheck.error?badge('dm-muted','не удалось проверить'):(state.internetCheck.reachable?badge('dm-ok',state.internetCheck.latency?state.internetCheck.latency+' мс · отвечает':'отвечает'):badge('dm-warn','нет ответа')))),
     row('IPv4',E('span',{'id':'dm-runtime-ipv4'},ipv4)),
     row('IPv6',E('span',{'id':'dm-runtime-ipv6'},ipv6)),
     row('LAN',shortVal(st.lan))
@@ -7358,7 +7359,7 @@ function renderOverview(root,st){
   e.appendChild(E('p',{'class':'dm-overview-subtitle'},'Состояние DNS, настройки и информация о системе.'));
   var dnsOverview=noEngine?card('Начало работы',[E('p',{'class':'dm-hint'},'Выберите DNS-движок, чтобы настроить защищённый DNS.'),btn('Выбрать DNS-движок','cbi-button-action',function(){window.location.href=L.url('admin/services/dns-manager/doh');})]):dnsSlotsCard;
   var statusCard=card('Состояние DNS',[
-    E('div',{'class':'dm-design-status'},[E('span',{'class':'dm-design-status-icon','aria-hidden':'true'},dohState==='ok'?'✓':'•'),E('div',{},[E('strong',{},noEngine?'Движок не выбран':dohState==='ok'?'DNS-служба работает':'DNS-служба остановлена'),E('small',{},'Состояние выбранного DNS-движка')]),doh]),
+    E('div',{'class':'dm-design-status'},[E('span',{'class':'dm-design-status-icon','aria-hidden':'true'},dohState==='ok'?'✓':'•'),E('strong',{},noEngine?'Движок не выбран':dohState==='ok'?'DNS-служба работает':'DNS-служба остановлена')]),
     E('div',{'class':'dm-design-facts'},[E('div',{},[E('small',{},'Движок'),E('strong',{},noEngine?'Не выбран':isDnscrypt?'DNSCrypt Proxy 2':'HTTPS DNS Proxy')]),E('div',{},[E('small',{},'Профиль'),E('strong',{},activeProfileLabel(st))]),E('div',{},[E('small',{},'Последняя проверка'),E('strong',{},dateText(Math.max(Number(st.watchdog_last_check)||0,Number(st.last_full_test)||0)))])]),
     E('a',{'class':'dm-design-open','href':L.url('admin/services/dns-manager/doh')},'Настроить DNS →')
   ]);
@@ -7529,7 +7530,7 @@ function appendUninstall(ch,root){
   ]));
 }
 function dnscryptLatencyBadge(st,index){
-  if(state.busy&&state.dnscryptDiagnosticKind==='test'&&!state.dnscryptDiagnosticResult)return badge('dm-off','Проверяю DNS…');
+  if(state.busy&&state.dnscryptDiagnosticKind==='test'&&!state.dnscryptDiagnosticResult)return badge('dm-off','Проверяю DNS…',true);
   var id=(st.dnscrypt_servers||[])[index], check=(st.dnscrypt_server_checks||{})[id];
   var checked=Number((st.dnscrypt_server_check_times||{})[id]||0), now=Number(st.dnscrypt_check_now||0);
   if(Number(st.dnscrypt_running)===1&&check&&checked>0){
@@ -7988,7 +7989,7 @@ function openSlotPicker(slot,root,requestedCategory,requestedOffset,preserveScro
         var checking=pickerChecking||String(ci.status||'').toUpperCase()==='RUNNING';
         var checked=Number(x.last_check), now=Number(d.server_time), maxAge=Number(d.result_max_age);
         var stale=String(ci.status||'').toUpperCase()==='OK'&&(!checked||!now||d.result_max_age===''||d.result_max_age==null||!isFinite(maxAge)||maxAge<0||checked>now||now-checked>maxAge);
-        var status=checking?badge('dm-warn','проверяется…'):(stale?badge('dm-warn','проверка устарела'):stateBadge(ci.status,ci.ping));
+        var status=checking?badge('dm-warn','проверяется…',true):(stale?badge('dm-warn','проверка устарела'):stateBadge(ci.status,ci.ping));
         var currentMark=x.name===cur?badge('dm-ok','выбран'):null;
         var assignedSlot='',assignedPort='';
         (st.slots||[]).forEach(function(sd){
@@ -8018,7 +8019,7 @@ function openSlotPicker(slot,root,requestedCategory,requestedOffset,preserveScro
               state.slotPickerCheck=null;
             openSlotPicker(slot,root,category,offset,true);
           });
-        },{disabled:checking||!!state.busy||!!state.jobRunning});
+        },{disabled:checking||!!state.busy||!!state.jobRunning,busy:checking});
         var mainChildren=[
           E('div',{'class':'dm-picker-name'},x.name||x.id),
           E('div',{'class':'dm-picker-meta'},[
@@ -8293,7 +8294,7 @@ function renderSlots(root,st){
       E('span',{'class':'dm-slot-id'},d.slot),
       E('span',{'class':'dm-slot-name'},assigned?(d.name||d.id):'Не назначен'),
       E('span',{'class':'dm-slot-endpoint'},d.port?'127.0.0.1:'+d.port:'—'),
-      E('span',{'class':'dm-slot-state'},running?badge('dm-warn','проверяется…'):(assigned?stateBadge(shownStatus,shownPing):badge('dm-off','не назначен'))),
+      E('span',{'class':'dm-slot-state'},running?badge('dm-warn','проверяется…',true):(assigned?stateBadge(shownStatus,shownPing):badge('dm-off','не назначен'))),
       E('span',{'class':'dm-inline'},[
         btn('Выбрать','cbi-button-neutral',function(){openSlotPicker(d.slot,root);},{disabled:running||!!state.busy||!!state.jobRunning}),
         btn(running?'Проверяю…':'Проверить','cbi-button-neutral',function(){if(assigned)testOne(d.id,root);},{disabled:!assigned||running||!!state.busy||!!state.jobRunning,busy:running})
@@ -8663,14 +8664,14 @@ function cacheCard(root,st){
 function renderNetwork(root,st){
 function domainDiagnosticCard(){
   var input=E('input',{'type':'text','placeholder':'example.com','aria-label':'Домен','maxlength':'253'});
-  var result=E('div',{'class':'dm-mini'});
+  var result=E('div',{'class':'dm-mini','role':'status'});
   if(input.addEventListener)input.addEventListener('input',function(){result.textContent='';});
   var button=btn('Проверить','cbi-button',function(){
     var domain=input.value.trim();
     if(!domain){result.textContent='Введите домен.';return;}
-    button.disabled=true;result.textContent='Проверяю…';
+    button.disabled=true;button.classList.add('dm-pending');button.setAttribute('aria-busy','true');result.textContent='Проверяю…';
     callDiagnoseDomain(domain).then(function(r){
-      button.disabled=false;
+      button.disabled=false;button.classList.remove('dm-pending');button.removeAttribute('aria-busy');
       if(input.value.trim()!==domain)return;
       if(!r||!r.ok){result.textContent=(r&&r.error)||'Не удалось выполнить проверку.';return;}
       result.innerHTML='';
@@ -8681,7 +8682,7 @@ function domainDiagnosticCard(){
       result.appendChild(E('p',{},'Проверка Steer:'));
       result.appendChild(E('pre',{},r.steer));
       result.appendChild(E('p',{},'Запрос выполнен с роутера. Путь устройства может отличаться; фактически ответивший внешний DNS не определён.'));
-    }).catch(function(){button.disabled=false;result.textContent='Не удалось выполнить проверку.';});
+    }).catch(function(){button.disabled=false;button.classList.remove('dm-pending');button.removeAttribute('aria-busy');result.textContent='Не удалось выполнить проверку.';});
   });
   return card('Диагностика домена',[E('p',{'class':'dm-mini'},'Проверяет ответ DNS роутера и показывает настроенные правила.'),input,button,result]);
 }
@@ -8959,7 +8960,7 @@ function dnscryptCatalogCard(d,root,draft,nativeOnly){
   var latency=dnscryptCatalogLatency(window.dmState||{},d.id);
   var actions=[btn(checking?'Проверяю…':'Проверить','cbi-button-neutral',function(){refreshDnscryptCatalogLatency(root,d.id);},{disabled:!!state.busy||!!state.jobRunning,busy:checking})];
   if(chosen||(!checking&&latency!==null&&latency>=0))actions.push(btn(chosen?'Убрать из набора':'Добавить в набор','cbi-button-neutral'+(chosen?' active':''),function(){if(chosen)draft.items.splice(index,1);else draft.items.push({id:d.id,name:catalogDisplayName(d)});saveDnscryptPoolDraft(draft);renderCatalog(root);},{disabled:!!state.busy||!!state.jobRunning||(!chosen&&(draft.items.length>=6||(nativeOnly&&!/^sdns:\/\//.test(String(d.url||'')))))}));
-  return E('div',{'class':'dm-card dm-catalog-item'},[E('h4',{},catalogDisplayName(d)),E('div',{'class':'dm-meta'},catName(d.category)),E('div',{'class':'dm-catalog-address'},(/^sdns:\/\//.test(String(d.url||''))?'Протокол DNSCrypt':String(d.url||'').replace(/^https?:\/\//,''))),E('div',{'class':'dm-catalog-status'},[checking?badge('dm-muted','проверяю…'):dnscryptCatalogBadge(window.dmState||{},d.id)]),E('div',{'class':'dm-catalog-controls'},actions)]);
+  return E('div',{'class':'dm-card dm-catalog-item'},[E('h4',{},catalogDisplayName(d)),E('div',{'class':'dm-meta'},catName(d.category)),E('div',{'class':'dm-catalog-address'},(/^sdns:\/\//.test(String(d.url||''))?'Протокол DNSCrypt':String(d.url||'').replace(/^https?:\/\//,''))),E('div',{'class':'dm-catalog-status'},[checking?badge('dm-muted','проверяю…',true):dnscryptCatalogBadge(window.dmState||{},d.id)]),E('div',{'class':'dm-catalog-controls'},actions)]);
 }
 function resumeDnscryptCatalogLatency(root){
   if(state.dnscryptCatalogChecking||(window.dmState||{}).dnscrypt_engine!=='dnscrypt-proxy2')return;
@@ -10587,7 +10588,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.45
+// DNS Manager LuCI version: 3.30.46
 return view.extend({
   load: DM.load,
   render: DM.render,

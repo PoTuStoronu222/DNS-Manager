@@ -126,6 +126,7 @@ dnscrypt_apply_profile_pool() {
                               capture_output=True, env={**env, **(extra or {})})
 
     assert json.loads(run('call', 'set_slot', input='{}').stdout)['ok'] is False
+    assert json.loads(run('call', 'diagnose_domain', input='{"domain":"example.com"}').stdout)['method'] == 'diagnose_domain'
     log_reply = json.loads(run('call', 'log', input='{}').stdout)
     assert log_reply['method'] == 'log' and log_reply['dnscrypt_engine'] == 'dnscrypt-proxy2'
     assert json.loads(run('call', 'set_profile', input='{"profile":"invalid"}').stdout)['ok'] is False
