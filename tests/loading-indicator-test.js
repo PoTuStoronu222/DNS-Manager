@@ -13,7 +13,7 @@ if (!src.includes('@media(prefers-reduced-motion:reduce)')) throw Error('reduced
 console.log('loading indicators: OK');
 const overview=extract('function renderOverview(root,st){','function resolverRows(st,root){');
 if(overview.includes("card('Общий набор'")||!overview.includes('e.appendChild(statusCard)'))throw Error('dashboard pool card was not removed');
-if(!overview.includes('dm-versions-scan')||!src.includes('@keyframes dm-version-sweep'))throw Error('version check has no activity strip');
+if(!extract('function buildVersionsCard','function repaintVersionsCard').includes('dm-versions-scan')||!src.includes('@keyframes dm-version-sweep'))throw Error('version check has no activity strip');
 const meters=extract('function renderSystemCard(root){','/* The saved slot configuration');
 if(meters.includes('old.replaceWith(')||!meters.includes('.style.width=values[i]'))throw Error('system meters must update without replacing the card');
 const connectivity=extract('function pollConnectivity(root){','function startAutoStatus(root){');

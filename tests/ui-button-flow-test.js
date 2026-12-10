@@ -828,13 +828,29 @@ async function testSystemDnsSuccessNotice(){
   }
 }
 async function testVersionCheckBackground(){
-  let resolveJob,refreshed=0,started=0;
-  const ctx={state:{pageNotice:{}},window:{dmState:{}},globalUpdateNotice:()=>{},renderOverview:()=>{},refresh:()=>{refreshed++;return Promise.resolve();},withRpcError:(s,e)=>s+e.message,callUpdateCheck:()=>{started++;return Promise.resolve({ok:true,job:'version'});},awaitSettingResult:()=>new Promise(r=>{resolveJob=r;})};
-  vm.createContext(ctx);vm.runInContext(extract('function checkUpdate(root,force){','function resumeVersionCheck(root){'),ctx);
-  ctx.checkUpdate({},true);await delay();
-  if(started!==1||!ctx.state.versionCheck.running||refreshed)throw Error('version check does not wait for its background job');
-  resolveJob({ok:true});await delay();
-  if(ctx.state.versionCheck.running||refreshed!==1)throw Error('version result was not refreshed');
+  let resolveJob,painted=0,started=0;
+  const root={},st={dnscrypt_engine:'',lan:'192.0.2.1',luci_version:'3.30.72'};
+  const ctx={state:{pageNotice:{}},window:{dmCurrentRoot:root,dmState:st},globalUpdateNotice:()=>{},
+    currentRoute:()=> 'dashboard',rootAlive:()=>true,repaintVersionsCard:()=>{painted++;},yes:v=>Number(v)===1,
+    hasAvailableUpdates:s=>Number(s.luci_update_available)===1,
+    callUpdateCheck:()=>{started++;return Promise.resolve({ok:true,job:'version'});},
+    callJob:()=>Promise.resolve({ok:true,status:'running'}),
+    awaitSettingResult:()=>new Promise(r=>{resolveJob=r;})};
+  vm.createContext(ctx);
+  vm.runInContext(extract('function paintVersionCheckOnDashboard(root){','function backgroundRequest(fn){'),ctx);
+  const pending=ctx.checkUpdate(root,true);
+  ctx.checkUpdate(root,true);
+  await delay();
+  if(started!==1||!ctx.state.versionCheck.running||painted!==1)throw Error('version check does not wait for its background job');
+  resolveJob({ok:true,dnscrypt_engine:'',manager_check_ok:1,luci_update_checked:1,catalog_check_ok:1,luci_update_available:1,lan:'203.0.113.1'});
+  await pending;
+  if(ctx.state.versionCheck.running||painted!==2||ctx.state.versionCheck.type!=='ok'||!ctx.state.versionCheck.message.includes('есть обновления')||ctx.window.dmState.lan!==st.lan)throw Error('version result did not complete locally');
+  const resumed=ctx.resumeVersionCheck(root);
+  await delay();
+  if(!ctx.state.versionCheck.running)throw Error('resumed version check did not display progress');
+  resolveJob({ok:false,error:'Тестовая ошибка'});
+  await resumed;
+  if(ctx.state.versionCheck.running||ctx.state.versionCheck.message!=='Тестовая ошибка'||ctx.state.versionCheck.type!=='error')throw Error('resumed check left loading or hid its failure');
 }
 async function testCatalogProtocolOnFirstOpen(){
   for(const engine of ['dnscrypt-proxy2','https-dns-proxy'])for(const protocol of ['native','doh']){

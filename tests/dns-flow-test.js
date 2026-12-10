@@ -226,7 +226,15 @@ async function run(){
   const cache=tail+'cached example.org is 93.184.216.34';
   const sources={...fixture(log('48','example.org','quad9')),dnscrypt_log_enabled:1,dnsmasq_log_enabled:1,
     dnsmasq_log:client+'\n'+cache,dnscrypt_listen_port:'5053'};
+  const observations=nodes['.dm-flow-observations']=node();
+  const observationLAN=node(), observationCrypt=node();
+  observations.querySelector=k=>k==='.dm-flow-observation-lan'?observationLAN:observationCrypt;
   scope.paintDnsFlow(panel,sources);
+  assert.equal(observations.hidden,false);
+  assert.match(observationLAN.textContent,/example.org.*192.168.1.125.*Из кэша роутера/);
+  assert.doesNotMatch(observationLAN.textContent,/quad9/);
+  assert.match(observationCrypt.textContent,/example.org.*quad9/);
+  assert.doesNotMatch(observationCrypt.textContent,/192.168.1.125/);
   assert.equal(nodes['.dm-flow-sources'].hidden,false);
   assert.equal(nodes['.dm-flow-source'].value,'dnsmasq');
   assert.equal(grid.attrs['data-path'],'1c');
@@ -244,6 +252,9 @@ async function run(){
   assert.match(sample.textContent,/Переслано в DNSCrypt/);
   assert.equal(nodes['.dm-flow-sources'].hidden,true);
   assert.equal(nodes['.dm-flow-source'].value,'dnsmasq');
+  assert.equal(observations.hidden,true);
+  assert.equal(observationLAN.textContent,'');
+  assert.equal(observationCrypt.textContent,'');
   assert.equal(nodes['.dm-flow-upstream strong'].textContent,'Резолверы');
   assert.equal(grid.attrs['data-configured'],undefined);
   scope.paintDnsFlow(panel,{...sources,dnsmasq_log_enabled:0,dnsmasq_log:''});
