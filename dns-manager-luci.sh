@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.73
+# Version: 3.30.74
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.73"
+VERSION="3.30.74"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.73"
+SELF_VERSION="3.30.74"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -3147,65 +3147,76 @@ update_all_json() {
         printf '%s' '}'
     fi
 }
-update_manager_json() {
-    if ! acquire_runtime_lock "$RUNTIME_DIR/manager-update.lock"; then
+update_manager_json() (
+    local stage="$MANAGER_PATH.manager-update-new" saved="$MANAGER_PATH.manager-update-prev"
+    local copy="$MANAGER_PATH.manager-update-copy" lock="$STATE_DIR/auto-update.lock"
+    local installed latest restore=0
+    if ! acquire_runtime_lock "$lock"; then
         json_error "Обновление DNS Manager уже выполняется"; return
     fi
-    trap 'release_runtime_lock "$RUNTIME_DIR/manager-update.lock"' EXIT INT TERM
-    _installed="$(manager_version 2>/dev/null || true)"
-    [ -n "$_installed" ] || { json_error "DNS Manager не найден"; return; }
-    if [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null)" = dnscrypt-proxy2 ]; then
-        _candidate="$TMP_ROOT/dnscrypt-manager-update.$$"
-        _staged="${MANAGER_PATH}.new.$$"
-        if ! fetch_raw_url "$_candidate" "$DM_SOURCE_BASE/dns-manager.sh" ||
-           ! sh -n "$_candidate"; then
-            rm -f "$_candidate"
-            json_error "Не удалось загрузить корректный DNS Manager из выбранной ветки"; return
+    # Fixed paths under the same lock: an interrupted run cannot accumulate copies.
+    trap '
+        if [ "$restore" = 1 ]; then
+            mv -f "$saved" "$MANAGER_PATH" 2>/dev/null || true
         fi
-        _latest="$(sed -n 's/^VERSION="\([^"]*\)"$/\1/p' "$_candidate" | head -n1)"
-        case "$_latest" in ''|*[!0-9.]*) rm -f "$_candidate"; json_error "Не удалось определить версию DNS Manager"; return;; esac
-        if { [ "$_latest" = "$_installed" ] && cmp -s "$_candidate" "$MANAGER_PATH"; } ||
-           { [ "$_latest" != "$_installed" ] && [ "$(version_gt "$_latest" "$_installed")" != 1 ]; }; then
-            rm -f "$_candidate"
-            DNS_MANAGER_NO_UPDATE=1 "$MANAGER_PATH" __watchdog-migrate >/dev/null 2>&1 || { json_error "Перенос проверки DNS не завершён"; return; }
-            printf '{"ok":true,"updated":false,"version":'; json_quote "$_installed"; printf '}'
-            return
+        rm -f "$stage" "$copy" 2>/dev/null || true
+        release_runtime_lock "$lock"
+    ' EXIT
+    trap 'exit 130' HUP INT TERM
+    if [ -e "$saved" ]; then
+        # The previous run stopped before committing the new executable.
+        if ! mv -f "$saved" "$MANAGER_PATH"; then
+            json_error "Не удалось восстановить прежний DNS Manager; резервная копия сохранена"; return
         fi
-        if ! cp "$_candidate" "$_staged" || ! chmod 755 "$_staged" || ! mv -f "$_staged" "$MANAGER_PATH"; then
-            rm -f "$_candidate" "$_staged"
-            json_error "Не удалось установить DNS Manager"; return
-        fi
-        rm -f "$_candidate"
-        DNS_MANAGER_NO_UPDATE=1 "$MANAGER_PATH" __watchdog-migrate >/dev/null 2>&1 || { json_error "DNS Manager обновлён, но перенос проверки DNS не завершён"; return; }
-        printf '{"ok":true,"updated":true,"version":'; json_quote "$_latest"; printf '}'
+    fi
+    if ! rm -f "$stage" "$copy"; then
+        json_error "Не удалось удалить временный файл предыдущего обновления"; return
+    fi
+    installed="$(manager_version 2>/dev/null || true)"
+    [ -n "$installed" ] || { json_error "DNS Manager не найден"; return; }
+    if ! fetch_raw_url "$stage" "$DM_SOURCE_BASE/dns-manager.sh" ||
+       ! sh -n "$stage" ||
+       ! grep -Fxq '__watchdog-migrate)' "$stage"; then
+        json_error "Не удалось загрузить корректный DNS Manager из выбранной ветки"; return
+    fi
+    latest="$(sed -n 's/^VERSION="\([^"]*\)"$/\1/p' "$stage" | head -n1)"
+    if ! printf '%s\n' "$latest" | grep -Eq '^[0-9]+(\.[0-9]+)+$'; then
+        json_error "Не удалось определить версию DNS Manager"; return
+    fi
+    if { [ "$latest" = "$installed" ] && cmp -s "$stage" "$MANAGER_PATH"; } ||
+       { [ "$latest" != "$installed" ] && [ "$(version_gt "$latest" "$installed")" != 1 ]; }; then
+        DNS_MANAGER_NO_UPDATE=1 "$MANAGER_PATH" __watchdog-migrate >/dev/null 2>&1 || { json_error "Перенос проверки DNS не завершён"; return; }
+        printf '{"ok":true,"updated":false,"version":'; json_quote "$installed"; printf '}'
         return
     fi
-    _out="$TMP_ROOT/manager-update.log"
-    rm -f "$_out" 2>/dev/null || true
-    _rc=0
-    DNS_MANAGER_FORCE_UPDATE=1 DNS_MANAGER_UPDATE_NO_EXEC=1 "$MANAGER_PATH" update-check >"$_out" 2>&1 || _rc=$?
-    _after="$(manager_version 2>/dev/null || true)"
-    if [ "$_rc" = 0 ] || [ "$_rc" = 2 ]; then
-        DNS_MANAGER_NO_UPDATE=1 "$MANAGER_PATH" __watchdog-migrate >>"$_out" 2>&1 || _rc=1
+    # Publish a backup only after the whole copy is verified.
+    if ! chmod 755 "$stage" ||
+       ! cp -p "$MANAGER_PATH" "$copy" ||
+       ! cmp -s "$MANAGER_PATH" "$copy" ||
+       ! mv -f "$copy" "$saved"; then
+        json_error "Не удалось подготовить безопасную замену DNS Manager"; return
     fi
-    case "$_rc" in
-        0)
-            [ -n "$_after" ] || _after="$_installed"
-            printf '{"ok":true,"updated":true,"version":'; json_quote "$_after"; printf '}'
-            rm -f "$_out" 2>/dev/null || true
-            return
-            ;;
-        2)
-            printf '{"ok":true,"updated":false,"version":'; json_quote "$_installed"; printf ',"message":'; json_quote "DNS Manager уже актуален"; printf '}'
-            rm -f "$_out" 2>/dev/null || true
-            return
-            ;;
-    esac
-    _detail="$(tail -n 8 "$_out" 2>/dev/null | awk 'BEGIN{ORS=" "} {print}' | cut -c1-700)"
-    rm -f "$_out" 2>/dev/null || true
-    [ -n "$_detail" ] || _detail="Не удалось обновить DNS Manager."
-    json_error "$_detail"
-}
+    restore=1
+    if ! mv -f "$stage" "$MANAGER_PATH"; then
+        json_error "Не удалось установить DNS Manager"; return
+    fi
+    if ! DNS_MANAGER_NO_UPDATE=1 "$MANAGER_PATH" __watchdog-migrate >/dev/null 2>&1; then
+        if mv -f "$saved" "$MANAGER_PATH"; then
+            restore=0
+            json_error "Новый DNS Manager не прошёл перенос проверки DNS; прежний файл восстановлен"
+        else
+            restore=0
+            json_error "Не удалось откатить DNS Manager; резервная копия сохранена"
+        fi
+        return
+    fi
+    # Once this atomic unlink succeeds, there is nothing to roll back.
+    if ! rm -f "$saved"; then
+        json_error "Не удалось завершить обновление и удалить резервную копию"; return
+    fi
+    restore=0
+    printf '{"ok":true,"updated":true,"version":'; json_quote "$latest"; printf '}'
+)
 update_json() {
     if ! acquire_runtime_lock "$RUNTIME_DIR/update.lock"; then
         json_error "Обновление LuCI уже выполняется"; return
@@ -6733,7 +6744,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.73
+// DNS Manager LuCI common module version: 3.30.74
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -11403,7 +11414,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.73
+// DNS Manager LuCI version: 3.30.74
 return view.extend({
   load: DM.load,
   render: DM.render,
