@@ -884,4 +884,26 @@ async function testDomainDiagnosticStaleResult(){
     assert.equal(result.textContent,edited?'':kind==='reject'?'Не удалось выполнить проверку.':'Тестовая ошибка');
   }
 }
+function testCustomCatalogFormsMatchEngine(){
+  let nodes=[];
+  const pane={classList:{add(){},remove(){}},appendChild(n){nodes.push(n);}};
+  const ctx={
+    window:{dmState:{},dmCatalog:{servers:[]}},state:{pageNotice:{}},L:{url:s=>s},CATEGORY:[],
+    catalogFilterCheckActive:()=>false,catalogCountryControls:()=>null,catalogGroups:()=>[],
+    dnscryptPoolDraft:()=>({items:[]}),dnscryptOptions:()=>({protocol:'native'}),
+    renderTestAgeCommon:()=>null,renderCatalogBody:()=>{},
+    customDnscryptForm:()=>({title:'Добавить свой DNSCrypt'}),
+    card:(title,children)=>({title,children}),foldSection:()=>null,
+    btn:()=>null,E:(tag,attrs,children)=>({tag,attrs,children,appendChild(){},addEventListener(){}})
+  };
+  vm.createContext(ctx);
+  vm.runInContext(extract('function renderCatalog(root){','// Group only known catalog entries'),ctx);
+  for(const [engine,title] of [['https-dns-proxy','Добавить свой DoH'],['dnscrypt-proxy2','Добавить свой DNSCrypt']]){
+    nodes=[];ctx.window.dmState={dnscrypt_engine:engine};
+    ctx.renderCatalog({querySelector:()=>pane});
+    const forms=nodes.filter(n=>String(n.title||'').startsWith('Добавить свой ')).map(n=>n.title);
+    if(forms.length!==1||forms[0]!==title)throw Error('wrong custom DNS form(s) for '+engine+': '+forms.join(', '));
+  }
+}
+testCustomCatalogFormsMatchEngine();
 Promise.all([testDomainDiagnosticStaleResult(),testRecentJobUsesSingleRequest(),testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testBackgroundStartsAfterStatus(),testAdditionalRouteCache(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testLogAutoRefresh(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});
