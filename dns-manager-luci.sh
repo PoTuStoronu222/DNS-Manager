@@ -7250,7 +7250,7 @@ function injectStyle(root){
       '.dm-dashboard :is(.dm-fold,.dm-flow-details)>summary,.dm-dashboard :is(.dm-input,.dm-slot-domains-input,.dm-device-dns-option){transition:border-color .2s ease,background-color .2s ease,box-shadow .2s ease,color .2s ease}'+
       '.dm-dashboard :is(.dm-input,.dm-slot-domains-input):focus,.dm-dashboard .dm-device-dns-option:has(input:focus-visible){box-shadow:0 0 0 3px #568ae039}'+
       '@media(hover:hover) and (pointer:fine){.dm-dashboard :is(.dm-design-link,.dm-mobile-link):hover>:is(.dm-design-icon,.dm-mobile-icon){transform:translateY(-2px)}.dm-dashboard :is(.dm-fold,.dm-flow-details)>summary:hover{color:#497dc8}}'+
-      '.dm-dashboard :is(.dm-seg button[aria-pressed],.dm-toggle-card,.dm-device-dns-option):active:not(:disabled){scale:.99}'+
+      '.dm-dashboard :is(.dm-seg button[aria-pressed],.dm-toggle-card,.dm-device-dns-option:has(input:enabled)):active:not(:disabled):not([aria-disabled="true"]){scale:.99}'+
       '.dm-dashboard .dm-device-dns-option:has(input:checked) .dm-device-dns-option-slot{animation:dm-nav-select .26s var(--dm-motion-ease)}'+
       '.dm-dashboard :is(.dm-badge,.dm-dot){transition:background-color .28s ease,color .28s ease,border-color .28s ease}'+
       '.dm-dashboard .dm-setting-saving{background-image:linear-gradient(112deg,transparent 36%,#5197e233 53%,transparent 70%);background-size:230% 100%;animation:dm-action-sweep 1.55s linear infinite}'+
