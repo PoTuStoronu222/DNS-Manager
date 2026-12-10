@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.51
+# Version: 3.30.52
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.51"
+VERSION="3.30.52"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.51"
+SELF_VERSION="3.30.52"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6596,7 +6596,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.51
+// DNS Manager LuCI common module version: 3.30.52
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -6856,12 +6856,12 @@ function injectStyle(root){
   '.dm-flow-sample{min-width:0;overflow-wrap:anywhere}'+
   '@container(max-width:420px){.dm-flow-grid{--dm-flow-motion:dm-flow-y;grid-template-columns:1fr}.dm-flow-node{padding:6px 9px}.dm-flow-node small,.dm-flow-node strong,.dm-flow-node span{display:inline;margin-right:6px}.dm-flow-wire:before{width:1px;height:100%}.dm-flow-wire:after{right:auto;left:calc(50% - 3px);bottom:3px;transform:rotate(135deg)}.dm-flow-wire i{inset:0 auto auto calc(50% - 3px)}}'+
   '@media(prefers-reduced-motion:reduce){.dm-dashboard .dm-dns-live,.dm-flow-grid[data-pulse] .dm-flow-wire i{animation:none!important}}'+
-  '.dm-dashboard .dm-system-recent .dm-dot{animation:dm-system-echo 1.15s ease-out both}'+
-  '@keyframes dm-system-echo{0%{box-shadow:0 0 0 0 currentColor;transform:scale(1.35)}55%{box-shadow:0 0 0 5px transparent}100%{box-shadow:0 0 0 0 transparent;transform:none}}'+
+  '.dm-dashboard .dm-system-probing .dm-dot{animation:dm-system-echo 1.2s ease-out infinite}.dm-dashboard .dm-system-recent .dm-dot{animation:dm-system-echo .9s ease-out both}'+
+  '@keyframes dm-system-echo{0%{box-shadow:0 0 0 1px color-mix(in srgb,currentColor 40%,transparent)}100%{box-shadow:0 0 0 5px transparent}}'+
   '.dm-dashboard .dm-versions-scan{height:3px;margin:6px 0 10px;border-radius:4px;overflow:hidden;background:rgba(127,127,127,.17)}'+
   '.dm-dashboard .dm-versions-scan:before{content:"";display:block;width:40%;height:100%;border-radius:4px;background:linear-gradient(90deg,transparent,#9a71dd,#238755);animation:dm-version-sweep 1.25s ease-in-out infinite}'+
   '@keyframes dm-version-sweep{from{transform:translateX(-100%)}to{transform:translateX(250%)}}'+
-  '@media(prefers-reduced-motion:reduce){.dm-dashboard .dm-system-card .dm-system-meter-track i{transition:none}.dm-dashboard .dm-system-recent .dm-dot,.dm-dashboard .dm-versions-scan:before{animation:none}}'+
+  '@media(prefers-reduced-motion:reduce){.dm-dashboard .dm-system-card .dm-system-meter-track i{transition:none}.dm-dashboard .dm-system-probing .dm-dot,.dm-dashboard .dm-system-recent .dm-dot,.dm-dashboard .dm-versions-scan:before{animation:none}}'+
   '@keyframes dm-check-pulse{from{opacity:.35}to{opacity:1}}.dm-badge-checking .dm-dot{animation:dm-check-pulse .8s ease-in-out infinite alternate}@media(prefers-reduced-motion:reduce){.dm-badge-checking .dm-dot{animation:none}}'+
   '@keyframes dm-spin{to{transform:rotate(360deg)}}.dm-pending:before,.dm-setting-saving .dm-setting-title:before,.dm-applied.running strong:before{content:"";display:inline-block;width:11px;height:11px;margin-right:7px;vertical-align:-1px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:dm-spin .85s linear infinite}@media(prefers-reduced-motion:reduce){.dm-pending:before,.dm-setting-saving .dm-setting-title:before,.dm-applied.running strong:before{animation:none}}'+
   '.dm-wrap{display:flex;flex-direction:column;gap:12px;width:100%;max-width:none;box-sizing:border-box;padding-bottom:28px}'+
@@ -7206,10 +7206,15 @@ function systemMeter(key,label,val,pct){
   ]);
 }
 function internetStatusBadge(finished){
-  var check=state.internetCheck, pending=state.internetPollBusy||check==null;
-  var node=pending?badge('dm-muted','проверяю…',true):check.error?badge('dm-muted','не удалось проверить'):
+  // Keep the last reading and color while the next sample is in flight.
+  var check=state.internetCheck, pending=state.internetPollBusy;
+  var node=check==null?badge('dm-muted','нет данных'):check.error?badge('dm-muted','не удалось проверить'):
     check.reachable?badge('dm-ok',check.latency?check.latency+' мс · отвечает':'отвечает'):badge('dm-warn','нет ответа');
-  if(finished&&!pending&&!check.error)node.classList.add('dm-system-recent');
+  if(pending){
+    node.classList.add('dm-system-probing');
+    node.setAttribute('title','Проверка соединения');
+    node.setAttribute('aria-busy','true');
+  }else if(finished&&check&&!check.error)node.classList.add('dm-system-recent');
   return node;
 }
 function renderInternetStatus(root,finished){
@@ -10754,7 +10759,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.51
+// DNS Manager LuCI version: 3.30.52
 return view.extend({
   load: DM.load,
   render: DM.render,

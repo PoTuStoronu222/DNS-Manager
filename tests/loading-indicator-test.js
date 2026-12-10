@@ -19,3 +19,15 @@ if(meters.includes('old.replaceWith(')||!meters.includes('.style.width=values[i]
 const connectivity=extract('function pollConnectivity(root){','function startAutoStatus(root){');
 if(!connectivity.includes('renderInternetStatus(root,false)')||!connectivity.includes('renderInternetStatus(root,!document.hidden)'))throw Error('connectivity check does not mark its start and finish');
 if(!src.includes('.dm-system-card .dm-system-meter-track i{transition:none}'))throw Error('system meters ignore reduced motion');
+
+const internet=extract('function internetStatusBadge(finished){','function renderInternetStatus(root,finished){');
+const internetCtx={
+  state:{internetPollBusy:true,internetCheck:{reachable:true,latency:'8.1'}},
+  badge:(kind,text)=>({kind,text,classList:{add(){ }},setAttribute(){ }})
+};
+vm.createContext(internetCtx);
+vm.runInContext(internet,internetCtx);
+const last=internetCtx.internetStatusBadge(false);
+if(last.kind!=='dm-ok'||last.text!=='8.1 мс · отвечает')throw Error('polling hid the last network reading');
+internetCtx.state.internetCheck=null;
+if(internetCtx.internetStatusBadge(false).text!=='нет данных')throw Error('first poll implies a result');
