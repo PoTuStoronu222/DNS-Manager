@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.53
+# Version: 3.30.54
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.53"
+VERSION="3.30.54"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.53"
+SELF_VERSION="3.30.54"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6609,7 +6609,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.53
+// DNS Manager LuCI common module version: 3.30.54
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -6871,6 +6871,8 @@ function injectStyle(root){
   '.dm-flow-grid[data-path*="1"] .dm-flow-wire-1,.dm-flow-grid[data-path*="2"] .dm-flow-wire-2,.dm-flow-grid[data-path*="3"] .dm-flow-wire-3,.dm-flow-grid[data-path*="d"] .dm-flow-wire-d{color:var(--path-pulse)}'+
   '.dm-flow-grid[data-path*="c"] .dm-flow-wire-c{color:var(--path-cache)}'+
   '.dm-flow-grid[data-path*="2"] .dm-flow-engine,.dm-flow-grid[data-path*="3"] .dm-flow-upstream,.dm-flow-grid[data-path*="d"] .dm-flow-upstream{border-color:var(--path-pulse)}'+
+  '.dm-flow-grid[data-configured] .dm-flow-wire-3:before{height:0;border-top:1px dashed var(--path-muted);background:none}.dm-flow-grid[data-configured] .dm-flow-wire-3:after{color:var(--path-muted)}'+
+  '@container(max-width:620px){.dm-flow-grid[data-configured] .dm-flow-wire-3:before{height:100%;width:0;border-top:0;border-left:1px dashed var(--path-muted)}}'+
   '.dm-flow-grid[data-path*="c"] .dm-flow-cache{border-color:var(--path-cache)}'+
   '.dm-flow-grid[data-pulse*="1"] .dm-flow-wire-1 i,.dm-flow-grid[data-pulse*="2"] .dm-flow-wire-2 i,.dm-flow-grid[data-pulse*="3"] .dm-flow-wire-3 i,.dm-flow-grid[data-pulse*="d"] .dm-flow-wire-d i{animation:var(--dm-flow-motion) 1.2s ease-out both}'+
   '.dm-flow-grid[data-pulse*="c"] .dm-flow-wire-c i{animation:dm-path-c 1.2s ease-out both}'+
@@ -6893,12 +6895,12 @@ function injectStyle(root){
   '@container(max-width:620px){.dm-flow-grid{--dm-flow-motion:dm-path-y;grid-template-columns:1fr;grid-template-areas:"client" "w1" "router" "w2" "engine" "w3" "wd" "upstream" "cache";padding:12px}.dm-flow-node{padding:7px 9px}.dm-flow-node small,.dm-flow-node strong,.dm-flow-node span{display:inline;margin-right:6px}.dm-flow-cache{margin-top:10px}.dm-flow-wire-c{display:none}.dm-flow-grid[data-pulse*="c"] .dm-flow-cache{animation:dm-path-local 1.2s ease-out both}.dm-flow-wire:before,.dm-flow-wire-c:before{position:static;width:1px;height:100%;background:currentColor;border:0;margin:0}.dm-flow-wire:after,.dm-flow-wire-c:after{right:auto;left:calc(50% - 3px);top:auto;bottom:3px;transform:rotate(135deg)}.dm-flow-wire i,.dm-flow-wire-c i{top:0;left:calc(50% - 3px)}.dm-flow-wire-d{display:none;margin:0}.dm-flow-grid[data-path*="d"] .dm-flow-wire-d{display:grid}.dm-flow-grid[data-pulse*="c"] .dm-flow-wire-c i{animation-name:dm-path-y}.dm-dashboard .dm-flow-logrow{grid-template-columns:54px minmax(0,1fr) 42px}.dm-flow-logrow span{grid-column:2/-1}}'+
   '@keyframes dm-path-local{from{box-shadow:0 0 0 2px var(--path-cache)}to{box-shadow:0 0 0 7px transparent}}'+
   '@media(prefers-reduced-motion:reduce){.dm-dashboard .dm-dns-live,.dm-flow-grid[data-pulse] .dm-flow-wire i,.dm-flow-grid[data-pulse] .dm-flow-cache{animation:none!important}}'+
-  '.dm-dashboard .dm-system-probing .dm-dot{animation:dm-system-echo 1.2s ease-out infinite}.dm-dashboard .dm-system-recent .dm-dot{animation:dm-system-echo .9s ease-out both}'+
-  '@keyframes dm-system-echo{0%{box-shadow:0 0 0 1px color-mix(in srgb,currentColor 40%,transparent)}100%{box-shadow:0 0 0 5px transparent}}'+
+  '.dm-dashboard .dm-system-live .dm-dot{animation:dm-system-breathe 3s ease-in-out infinite}.dm-internet-reading{font-variant-numeric:tabular-nums}'+
+  '@keyframes dm-system-breathe{0%,100%{box-shadow:0 0 0 1px color-mix(in srgb,currentColor 22%,transparent)}50%{box-shadow:0 0 0 5px color-mix(in srgb,currentColor 13%,transparent)}}'+
   '.dm-dashboard .dm-versions-scan{height:3px;margin:6px 0 10px;border-radius:4px;overflow:hidden;background:rgba(127,127,127,.17)}'+
   '.dm-dashboard .dm-versions-scan:before{content:"";display:block;width:40%;height:100%;border-radius:4px;background:linear-gradient(90deg,transparent,#9a71dd,#238755);animation:dm-version-sweep 1.25s ease-in-out infinite}'+
   '@keyframes dm-version-sweep{from{transform:translateX(-100%)}to{transform:translateX(250%)}}'+
-  '@media(prefers-reduced-motion:reduce){.dm-dashboard .dm-system-card .dm-system-meter-track i{transition:none}.dm-dashboard .dm-system-probing .dm-dot,.dm-dashboard .dm-system-recent .dm-dot,.dm-dashboard .dm-versions-scan:before{animation:none}}'+
+  '@media(prefers-reduced-motion:reduce){.dm-dashboard .dm-system-card .dm-system-meter-track i{transition:none}.dm-dashboard .dm-system-live .dm-dot,.dm-dashboard .dm-versions-scan:before{animation:none}}'+
   '@keyframes dm-check-pulse{from{opacity:.35}to{opacity:1}}.dm-badge-checking .dm-dot{animation:dm-check-pulse .8s ease-in-out infinite alternate}@media(prefers-reduced-motion:reduce){.dm-badge-checking .dm-dot{animation:none}}'+
   '@keyframes dm-spin{to{transform:rotate(360deg)}}.dm-pending:before,.dm-setting-saving .dm-setting-title:before,.dm-applied.running strong:before{content:"";display:inline-block;width:11px;height:11px;margin-right:7px;vertical-align:-1px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:dm-spin .85s linear infinite}@media(prefers-reduced-motion:reduce){.dm-pending:before,.dm-setting-saving .dm-setting-title:before,.dm-applied.running strong:before{animation:none}}'+
   '.dm-wrap{display:flex;flex-direction:column;gap:12px;width:100%;max-width:none;box-sizing:border-box;padding-bottom:28px}'+
@@ -7242,21 +7244,22 @@ function systemMeter(key,label,val,pct){
     E('div',{'class':'dm-system-meter-track'},[E('i',{'style':'width:'+p+'%'})])
   ]);
 }
-function internetStatusBadge(finished){
-  // Keep the last reading and color while the next sample is in flight.
-  var check=state.internetCheck, pending=state.internetPollBusy;
-  var node=check==null?badge('dm-muted','нет данных'):check.error?badge('dm-muted','не удалось проверить'):
-    check.reachable?badge('dm-ok',check.latency?check.latency+' мс · отвечает':'отвечает'):badge('dm-warn','нет ответа');
-  if(pending){
-    node.classList.add('dm-system-probing');
-    node.setAttribute('title','Проверка соединения');
-    node.setAttribute('aria-busy','true');
-  }else if(finished&&check&&!check.error)node.classList.add('dm-system-recent');
-  return node;
+function internetStatusBadge(){
+  return E('span',{'class':'dm-badge'},[E('span',{'class':'dm-dot'}),E('span',{'class':'dm-internet-reading'})]);
 }
-function renderInternetStatus(root,finished){
-  var node=root.querySelector('#dm-runtime-internet');
-  if(node){node.innerHTML='';node.appendChild(internetStatusBadge(finished));}
+function renderInternetStatus(root){
+  var badgeNode=root.querySelector('#dm-runtime-internet .dm-badge');
+  if(!badgeNode)return;
+  var check=state.internetCheck, live=check&&!check.error&&check.reachable;
+  var kind=live?'dm-ok':check&&!check.error?'dm-warn':'dm-muted';
+  var cls='dm-badge '+kind+(live?' dm-system-live':'');
+  if(badgeNode.className!==cls)badgeNode.className=cls;
+  if(state.internetPollBusy)badgeNode.setAttribute('aria-busy','true');
+  else badgeNode.removeAttribute('aria-busy');
+  var label=badgeNode.querySelector('.dm-internet-reading');
+  var text=check==null?'нет данных':check.error?'не удалось проверить':live?
+    (check.latency?check.latency+' мс · отвечает':'отвечает'):'нет ответа';
+  if(label.textContent!==text)label.textContent=text;
 }
 function buildSystemCard(st){
   st=st||{};
@@ -7275,7 +7278,7 @@ function buildSystemCard(st){
     row('Платформа',shortVal(st.target)),
     row('OpenWrt',shortVal(st.openwrt)),
     row('Время работы',E('span',{'id':'dm-runtime-uptime','class':'dm-uptime'},uptime(up))),
-    row('Интернет',E('span',{'id':'dm-runtime-internet'},internetStatusBadge(false))),
+    row('Интернет',E('span',{'id':'dm-runtime-internet'},internetStatusBadge())),
     row('IPv4',E('span',{'id':'dm-runtime-ipv4'},ipv4)),
     row('IPv6',E('span',{'id':'dm-runtime-ipv6'},ipv6)),
     row('LAN',shortVal(st.lan))
@@ -7287,13 +7290,15 @@ function buildSystemCard(st){
     if(mp!==null)meters.push(systemMeter('ram','ОЗУ',memory(memTotal,memAvail),mp));
   }
   if(!meters.length)meters.push(E('div',{'class':'dm-system-hint'},'Системные метрики пока недоступны.'));
-  return E('div',{'class':'dm-card dm-system-card','id':'dm-system-card'},[
+  var panel=E('div',{'class':'dm-card dm-system-card','id':'dm-system-card'},[
     E('h3',{},'Система'),
     E('div',{'class':'dm-system-layout'},[
       E('div',{'class':'dm-system-rows'},left),
       E('div',{'class':'dm-system-meters'},meters)
     ])
   ]);
+  renderInternetStatus(panel);
+  return panel;
 }
 function renderSystemCard(root){
   if(!rootAlive(root))return;
@@ -7446,23 +7451,30 @@ function flowDestinations(st){
   return ports;
 }
 function flowRoute(event,ports){
-  var labels=[], proxy=false, other=false;
+  var configured=[], proxies=[], other=[];
   (event.sent||[]).forEach(function(addr){
     var parts=addr.split('#'), label=parts.length===2&&flowLocalAddress(parts[0])&&ports[parts[1]];
-    if(label){proxy=true;labels.push(label+' ('+addr+')');}
-    else{other=true;labels.push(addr);}
+    if(label){
+      if(configured.indexOf(label)<0)configured.push(label);
+      proxies.push(parts[0].indexOf(':')>=0?'['+parts[0]+']:'+parts[1]:parts[0]+':'+parts[1]);
+    }else other.push(addr);
   });
-  var edges=event.edges+(proxy?'2':'')+(other?'d':'')+(event.cached||event.local?'c':'');
+  var edges=event.edges+(proxies.length?'2':'')+(other.length?'d':'')+(event.cached||event.local?'c':'');
   var note=event.source;
-  if(event.server)note='Сервер в журнале: '+event.server+' · '+event.source;
-  else if(labels.length)note='Переслано: '+labels.join(', ')+(proxy?' · имя DoH из настроек':'')+(event.replied?' · ответ виден, сервер не подтверждён':'');
+  if(event.server)note=event.server+' · '+event.source;
+  else if(configured.length||other.length)note=[
+    configured.length?'DoH: '+configured.join(', '):'',other.length?'Переслано: '+other.join(', '):''
+  ].filter(Boolean).join(' · ');
   else if(event.cached)note='Ответ из кэша dnsmasq';
   else if(event.local)note='Локальный ответ dnsmasq';
-  else if(event.replied)note='Ответ виден · маршрут не записан';
-  if(event.result)note+=' · '+event.result;
+  else if(event.replied)note='Ответ получен · маршрут не записан';
+  if(event.result)note+=' · ответ: '+event.result;
+  else if(event.replied&&(configured.length||other.length))note+=' · ответ получен';
   if(event.duration)note+=' · '+event.duration;
-  return {edges:edges,note:note,destination:event.server||(labels.length?labels[0]+(labels.length>1?' +'+(labels.length-1):''):''),
-    destinationLabel:event.server?'Сервер из журнала DNSCrypt':proxy?'Адресаты dnsmasq · имя DoH из настроек':'Адресат пересылки dnsmasq'};
+  var targets=configured.concat(other);
+  return {edges:edges,note:note,configured:configured.length>0,proxyNote:proxies.join(', '),
+    destination:event.server||(targets.length?targets[0]+(targets.length>1?' +'+(targets.length-1):''):''),
+    destinationLabel:event.server?'Сервер из журнала DNSCrypt':configured.length?'Настроено в HTTPS DNS Proxy':'Адресат пересылки dnsmasq'};
 }
 function buildDnsFlow(st,crypt){
   function node(area,tag,title,desc){return E('div',{'class':'dm-flow-node dm-flow-'+area},[
@@ -7481,7 +7493,7 @@ function buildDnsFlow(st,crypt){
       wire('d')
     ]),
     E('div',{'class':'dm-flow-legend'},[
-      E('span',{},'Светящаяся линия: участок подтверждён журналом'),
+      E('span',{},'Сплошная цветная линия: из журнала · пунктир к резолверу: из настроек'),
       E('span',{},'Свежие записи · обновление раз в 5 сек')
     ]),
     E('div',{'class':'dm-flow-result'},[
@@ -7496,11 +7508,15 @@ function buildDnsFlow(st,crypt){
 function showDnsFlowEvent(panel,event,animate){
   var grid=panel.querySelector('.dm-flow-grid'), sample=panel.querySelector('.dm-flow-sample');
   var client=panel.querySelector('.dm-flow-client strong'), clientNote=panel.querySelector('.dm-flow-client span');
+  var proxyNote=panel.querySelector('.dm-flow-engine span');
   var server=panel.querySelector('.dm-flow-upstream strong'), serverNote=panel.querySelector('.dm-flow-upstream span');
   var route=event?flowRoute(event,panel.__dmFlowPorts||{}):null;
   client.textContent=event&&event.client?event.client:'Устройства';
   clientNote.textContent=event&&panel.getAttribute('data-dm-flow-engine')==='dnscrypt'?'Источник по журналу DNSCrypt':'Локальная сеть';
+  proxyNote.textContent=route&&route.proxyNote?route.proxyNote:'Защищённый DNS';
   server.textContent=route&&route.destination?route.destination:'Резолверы';
+  if(route&&route.configured)grid.setAttribute('data-configured','1');
+  else grid.removeAttribute('data-configured');
   serverNote.textContent=route&&route.destination?route.destinationLabel:'Внешний DNS не подтверждён';
   grid.removeAttribute('data-pulse');
   grid.removeAttribute('data-path');
@@ -10736,12 +10752,12 @@ function pollSystem(root){
 function pollConnectivity(root){
   if(!rootAlive(root)||document.hidden||currentRoute()!=='dashboard'||state.internetPollBusy)return;
   state.internetPollBusy=true;
-  renderInternetStatus(root,false);
+  renderInternetStatus(root);
   return callConnectivity().then(function(result){
     state.internetCheck=result&&result.ok?result:{error:true};
   },function(){state.internetCheck={error:true};}).then(function(){
     state.internetPollBusy=false;
-    if(rootAlive(root)&&currentRoute()==='dashboard')renderInternetStatus(root,!document.hidden);
+    if(rootAlive(root)&&currentRoute()==='dashboard')renderInternetStatus(root);
   });
 }
 function startAutoStatus(root){
@@ -10912,7 +10928,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.53
+// DNS Manager LuCI version: 3.30.54
 return view.extend({
   load: DM.load,
   render: DM.render,
