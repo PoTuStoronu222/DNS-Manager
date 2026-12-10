@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.80
+# Version: 3.30.81
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.80"
+VERSION="3.30.81"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.80"
+SELF_VERSION="3.30.81"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6773,7 +6773,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.80
+// DNS Manager LuCI common module version: 3.30.81
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7041,16 +7041,17 @@ function injectStyle(root){
   '.dm-flow-grid[data-path*="1"] .dm-flow-wire-1,.dm-flow-grid[data-path*="2"] .dm-flow-wire-2,.dm-flow-grid[data-path*="3"] .dm-flow-wire-3,.dm-flow-grid[data-path*="d"] .dm-flow-wire-d{color:var(--path-pulse)}'+
   '.dm-flow-grid[data-path*="c"] .dm-flow-wire-c{color:var(--path-cache)}'+
   '.dm-flow-grid[data-path*="2"] .dm-flow-engine,.dm-flow-grid[data-path*="3"] .dm-flow-upstream,.dm-flow-grid[data-path*="d"] .dm-flow-upstream{border-color:var(--path-pulse)}'+
-  '.dm-flow-grid[data-configured-pulse] .dm-flow-wire-3 i{color:var(--path-muted);background:var(--path-panel);border:1px solid currentColor;box-shadow:none;animation:var(--dm-flow-motion) 1.2s ease-out .95s both}'+
+  '.dm-flow-grid[data-dm-flow-burst]{--dm-flow-pulse-duration:.40s;--dm-flow-cache-duration:.40s;--dm-flow-cache-delay:.16s;--dm-flow-configured-delay:.31s;--dm-flow-wire-delay:.16s}'+
+  '.dm-flow-grid[data-configured-pulse] .dm-flow-wire-3 i{color:var(--path-muted);background:var(--path-panel);border:1px solid currentColor;box-shadow:none;animation:var(--dm-flow-motion) var(--dm-flow-pulse-duration,1.2s) ease-out var(--dm-flow-configured-delay,.95s) both}'+
   '.dm-flow-grid[data-configured] .dm-flow-wire-3:before{height:0;border-top:1px dashed var(--path-muted);background:none}.dm-flow-grid[data-configured] .dm-flow-wire-3:after{color:var(--path-muted)}'+
   '@container(max-width:620px){.dm-flow-grid[data-configured] .dm-flow-wire-3:before{height:100%;width:0;border-top:0;border-left:1px dashed var(--path-muted)}}'+
   '.dm-flow-grid[data-path*="c"] .dm-flow-cache,.dm-flow-grid[data-path*="k"] .dm-flow-engine{border-color:var(--path-cache)}'+
-  '.dm-flow-grid[data-pulse*="k"] .dm-flow-engine{animation:dm-path-cache-node 1.15s ease-out .4s both}'+
+  '.dm-flow-grid[data-pulse*="k"] .dm-flow-engine{animation:dm-path-cache-node var(--dm-flow-cache-duration,1.15s) ease-out var(--dm-flow-cache-delay,.4s) both}'+
   '@keyframes dm-path-cache-node{0%,100%{box-shadow:0 3px 12px rgba(0,0,0,.06)}40%{box-shadow:0 0 12px var(--path-cache)}}'+
-  '.dm-flow-grid[data-pulse*="1"] .dm-flow-wire-1 i,.dm-flow-grid[data-pulse*="2"] .dm-flow-wire-2 i,.dm-flow-grid[data-pulse*="3"] .dm-flow-wire-3 i,.dm-flow-grid[data-pulse*="d"] .dm-flow-wire-d i{animation:var(--dm-flow-motion) 1.2s ease-out both}'+
-  '.dm-flow-grid[data-pulse*="c"] .dm-flow-wire-c i{animation:dm-path-c 1.2s ease-out both}'+
-  '.dm-flow-grid[data-pulse^="1"] .dm-flow-wire-2 i,.dm-flow-grid[data-pulse*="c"] .dm-flow-wire-c i{animation-delay:.45s}'+
-  '.dm-flow-grid[data-pulse*="23"] .dm-flow-wire-3 i{animation-delay:.45s}'+
+  '.dm-flow-grid[data-pulse*="1"] .dm-flow-wire-1 i,.dm-flow-grid[data-pulse*="2"] .dm-flow-wire-2 i,.dm-flow-grid[data-pulse*="3"] .dm-flow-wire-3 i,.dm-flow-grid[data-pulse*="d"] .dm-flow-wire-d i{animation:var(--dm-flow-motion) var(--dm-flow-pulse-duration,1.2s) ease-out both}'+
+  '.dm-flow-grid[data-pulse*="c"] .dm-flow-wire-c i{animation:dm-path-c var(--dm-flow-pulse-duration,1.2s) ease-out both}'+
+  '.dm-flow-grid[data-pulse^="1"] .dm-flow-wire-2 i,.dm-flow-grid[data-pulse*="c"] .dm-flow-wire-c i{animation-delay:var(--dm-flow-wire-delay,.45s)}'+
+  '.dm-flow-grid[data-pulse*="23"] .dm-flow-wire-3 i{animation-delay:var(--dm-flow-wire-delay,.45s)}'+
   '@keyframes dm-path-x{0%{left:0;opacity:0}18%,80%{opacity:1}100%{left:calc(100% - 7px);opacity:0}}'+
   '@keyframes dm-path-y{0%{top:0;opacity:0}18%,80%{opacity:1}100%{top:calc(100% - 7px);opacity:0}}'+
   '@keyframes dm-path-c{0%{left:50%;top:0;opacity:0}18%{opacity:1}49%{left:50%;top:55%}80%{opacity:1}100%{left:calc(100% - 7px);top:55%;opacity:0}}'+
@@ -7068,7 +7069,7 @@ function injectStyle(root){
   '.dm-flow-logrow span,.dm-flow-logrow small{color:var(--path-muted)}.dm-flow-qtype{font-variant-numeric:tabular-nums}'+
   '.dm-dashboard .dm-flow-logrow[aria-pressed="true"],.dm-dashboard .dm-flow-logrow:hover,.dm-dashboard .dm-flow-follow:hover{border-color:var(--path-pulse)}'+
   '.dm-dashboard .dm-flow-logrow:focus-visible,.dm-dashboard .dm-flow-follow:focus-visible{outline:2px solid var(--path-pulse);outline-offset:1px}'+
-  '@container(max-width:620px){.dm-flow-grid{--dm-flow-motion:dm-path-y;grid-template-columns:1fr;grid-template-areas:"client" "w1" "router" "w2" "engine" "w3" "wd" "upstream" "cache";padding:12px}.dm-flow-node{padding:7px 9px}.dm-flow-node small,.dm-flow-node strong,.dm-flow-node span{display:inline;margin-right:6px}.dm-flow-cache{margin-top:10px}.dm-flow-wire-c{display:none}.dm-flow-grid[data-pulse*="c"] .dm-flow-cache{animation:dm-path-local 1.2s ease-out both}.dm-flow-wire:before,.dm-flow-wire-c:before{position:static;width:1px;height:100%;background:currentColor;border:0;margin:0}.dm-flow-wire:after,.dm-flow-wire-c:after{right:auto;left:calc(50% - 3px);top:auto;bottom:3px;transform:rotate(135deg)}.dm-flow-wire i,.dm-flow-wire-c i{top:0;left:calc(50% - 3px)}.dm-flow-wire-d{display:none;margin:0}.dm-flow-grid[data-path*="d"] .dm-flow-wire-d{display:grid}.dm-flow-grid[data-pulse*="c"] .dm-flow-wire-c i{animation-name:dm-path-y}.dm-dashboard .dm-flow-logrow{grid-template-columns:54px minmax(0,1fr) minmax(72px,96px)}.dm-flow-logrow span{grid-column:2/-1}}'+
+  '@container(max-width:620px){.dm-flow-grid{--dm-flow-motion:dm-path-y;grid-template-columns:1fr;grid-template-areas:"client" "w1" "router" "w2" "engine" "w3" "wd" "upstream" "cache";padding:12px}.dm-flow-node{padding:7px 9px}.dm-flow-node small,.dm-flow-node strong,.dm-flow-node span{display:inline;margin-right:6px}.dm-flow-cache{margin-top:10px}.dm-flow-wire-c{display:none}.dm-flow-grid[data-pulse*="c"] .dm-flow-cache{animation:dm-path-local var(--dm-flow-pulse-duration,1.2s) ease-out both}.dm-flow-wire:before,.dm-flow-wire-c:before{position:static;width:1px;height:100%;background:currentColor;border:0;margin:0}.dm-flow-wire:after,.dm-flow-wire-c:after{right:auto;left:calc(50% - 3px);top:auto;bottom:3px;transform:rotate(135deg)}.dm-flow-wire i,.dm-flow-wire-c i{top:0;left:calc(50% - 3px)}.dm-flow-wire-d{display:none;margin:0}.dm-flow-grid[data-path*="d"] .dm-flow-wire-d{display:grid}.dm-flow-grid[data-pulse*="c"] .dm-flow-wire-c i{animation-name:dm-path-y}.dm-dashboard .dm-flow-logrow{grid-template-columns:54px minmax(0,1fr) minmax(72px,96px)}.dm-flow-logrow span{grid-column:2/-1}}'+
   '.dm-flow-grid[data-flow-activity] .dm-flow-router{animation:dm-flow-activity 1.75s ease-out both}@keyframes dm-flow-activity{0%,100%{box-shadow:0 3px 12px rgba(0,0,0,.06)}40%{box-shadow:0 0 0 4px color-mix(in srgb,var(--path-pulse) 16%,transparent),0 0 22px color-mix(in srgb,var(--path-pulse) 22%,transparent)}}'+
   '@media(prefers-reduced-motion:reduce){.dm-flow-grid[data-flow-activity] .dm-flow-router{animation:none}}'+
   '@keyframes dm-path-local{from{box-shadow:0 0 0 2px var(--path-cache)}to{box-shadow:0 0 0 7px transparent}}'+
@@ -7784,7 +7785,40 @@ function buildDnsFlow(st,crypt){
   flow.__dmFlowPorts=crypt?{}:flowDestinations(st);
   return flow;
 }
-function showDnsFlowEvent(panel,event,animate){
+function newDnsFlowEvents(previous,events){
+  // Snapshots are newest first. Align the overlapping suffix with the old prefix
+  // so identical DNSCrypt rows are counted without replaying older rows.
+  for(var count=Math.min(previous.length,events.length);count>0;count--){
+    var offset=events.length-count;
+    if(events.slice(offset).every(function(event,i){return event.key===previous[i].key;}))return events.slice(0,offset);
+  }
+  return events;
+}
+function stopDnsFlowBurst(panel){
+  if(panel.__dmBurstId!=null){window.clearTimeout(panel.__dmBurstId);panel.__dmBurstId=null;}
+  var grid=panel.querySelector('.dm-flow-grid');
+  grid.removeAttribute('data-dm-flow-burst');
+}
+function playDnsFlowBurst(panel,fresh,latest){
+  stopDnsFlowBurst(panel);
+  if(fresh.length<2||!window.setTimeout||!window.requestAnimationFrame||document.hidden||
+     (window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches))return false;
+  var queue=fresh.slice().reverse(), grid=panel.querySelector('.dm-flow-grid');
+  grid.setAttribute('data-dm-flow-burst','');
+  function next(){
+    panel.__dmBurstId=null;
+    if(!grid.isConnected)return;
+    if(document.hidden||(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)){
+      stopDnsFlowBurst(panel);showDnsFlowEvent(panel,latest,false);return;
+    }
+    var event=queue.shift();
+    showDnsFlowEvent(panel,event,true,event!==latest);
+    if(queue.length)panel.__dmBurstId=window.setTimeout(next,790);
+  }
+  next();
+  return true;
+}
+function showDnsFlowEvent(panel,event,animate,inBurst){
   var grid=panel.querySelector('.dm-flow-grid'), sample=panel.querySelector('.dm-flow-sample');
   function label(sel,value){var node=panel.querySelector(sel);if(node.textContent!==value)node.textContent=value;}
   function attr(node,name,value){
@@ -7803,7 +7837,7 @@ function showDnsFlowEvent(panel,event,animate){
   grid.removeAttribute('data-pulse');
   grid.removeAttribute('data-configured-pulse');
   if(!event){sample.removeAttribute('title');return;}
-  label('.dm-flow-sample',(panel.__dmSelectedKey?'Выбранный запрос: ':'Последний запрос: ')+event.name+' · '+flowTypeLabel(event.type)+' · '+route.note);
+  label('.dm-flow-sample',(panel.__dmSelectedKey?'Выбранный запрос: ':inBurst?'Запрос в потоке: ':'Последний запрос: ')+event.name+' · '+flowTypeLabel(event.type)+' · '+route.note);
   attr(sample,'title','Тип записи: '+event.type+(route.raw?' · Код ответа: '+route.raw:''));
   if(animate&&route.edges&&window.requestAnimationFrame&&!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)){
     // Restart the short pulse on a painted frame, without forcing a layout.
@@ -7837,7 +7871,7 @@ function renderDnsFlowHistory(panel,events,selected,soften){
     follow=E('div',{'class':'dm-flow-history-title'},[
       E('button',{'type':'button','class':'dm-flow-follow',click:function(){
         var latest=list.__dmLatestEvents;
-        panel.__dmSelectedKey='';showDnsFlowEvent(panel,latest[0],false);renderDnsFlowHistory(panel,latest,latest[0]);
+        stopDnsFlowBurst(panel);panel.__dmSelectedKey='';showDnsFlowEvent(panel,latest[0],false);renderDnsFlowHistory(panel,latest,latest[0]);
         var first=list.querySelector('.dm-flow-logrow');if(first)first.focus({preventScroll:true});
       }},'К свежим →')
     ]);
@@ -7853,7 +7887,7 @@ function renderDnsFlowHistory(panel,events,selected,soften){
       row=E('button',{'type':'button','class':'dm-flow-logrow'+(soften?' dm-flow-log-new':''),
         click:function(ev){
           var current=ev.currentTarget.__dmFlowEvent,currentEvents=ev.currentTarget.__dmFlowEvents;
-          panel.__dmSelectedKey=current.key;
+          stopDnsFlowBurst(panel);panel.__dmSelectedKey=current.key;
           showDnsFlowEvent(panel,current,true);
           renderDnsFlowHistory(panel,currentEvents,current);
         }},[
@@ -7882,7 +7916,7 @@ function renderDnsFlowHistory(panel,events,selected,soften){
   list.__dmHistoryRows=next;
 }
 function clearDnsFlowHistory(panel){
-  panel.__dmFlowRows=null; panel.__dmLastSignature=''; panel.__dmSelectedKey='';
+  stopDnsFlowBurst(panel);panel.__dmFlowEvents=[];panel.__dmFlowRows=null; panel.__dmLastSignature=''; panel.__dmSelectedKey='';
   var list=panel.querySelector('.dm-flow-history');list.innerHTML='';list.__dmHistoryRows=null;list.__dmLatestEvents=[];showDnsFlowEvent(panel,null,false);
 }
 function setDnsFlowJournal(panel,on){
@@ -7910,7 +7944,7 @@ function setDnsFlowJournal(panel,on){
 function selectDnsFlowSource(panel,source){
   if(panel.__dmPreferredSource===source)return;
   panel.__dmPreferredSource=source;
-  panel.__dmFlowRows=null; panel.__dmLastSignature=''; panel.__dmSelectedKey='';
+  stopDnsFlowBurst(panel);panel.__dmFlowEvents=[];panel.__dmFlowRows=null; panel.__dmLastSignature=''; panel.__dmSelectedKey='';
   if(panel.__dmFlowSnapshot){
     var oldSource=panel.__dmActiveSource;
     paintDnsFlow(panel,panel.__dmFlowSnapshot,true);
@@ -8005,11 +8039,18 @@ function paintDnsFlow(panel,r,manual){
   panel.__dmCryptPort=port;
   panel.__dmFlowRows=rows;
   var events=flowLogEvents(source,rows), latest=events[0];
+  var fresh=prev==null?[]:newDnsFlowEvents(panel.__dmFlowEvents||[],events);
+  panel.__dmFlowEvents=events;
   var signature=latest?JSON.stringify(latest):'';
   var chosen=panel.__dmSelectedKey&&events.find(function(event){return event.key===panel.__dmSelectedKey;});
   if(!chosen)panel.__dmSelectedKey='';
   var event=chosen||latest;
-  showDnsFlowEvent(panel,event,!manual&&prev!=null&&!chosen&&signature!==panel.__dmLastSignature);
+  // History retains the actual latest as its default selection throughout playback.
+  var playing=!manual&&!chosen&&playDnsFlowBurst(panel,fresh,latest);
+  if(!playing){
+    stopDnsFlowBurst(panel);
+    showDnsFlowEvent(panel,event,!manual&&prev!=null&&!chosen&&(fresh.length>0||signature!==panel.__dmLastSignature));
+  }
   panel.__dmLastSignature=signature;
   renderDnsFlowHistory(panel,events,event,!manual&&prev!=null);
   if(!event)sample.textContent=source==='dnsmasq'?'Жду запросы от устройств':'В журнале пока нет записей';
@@ -10501,7 +10542,7 @@ function watchBackground(root,id){
       errors=0;var running=String(j.status||'')==='running';
       if(id==='update'){
         state.updatingAll=running;
-        var msg=j.name?'Обновляю: '+j.name+'…':'Обновление выполняется на роутере…';
+        var msg=j.name?'Проверяю и при необходимости обновляю: '+j.name+'…':'Обновление выполняется на роутере…';
         if(!running){
           try {
             var result=JSON.parse(j.output||'{}');
@@ -10546,7 +10587,7 @@ function updateEngine(root){
 }
 function updateAll(root){
   if(state.updatingAll||state.updatingEngine||state.busy||(state.versionCheck&&state.versionCheck.running))return;
-  state.updatingAll=true;globalUpdateNotice('Запускаю обновление на роутере…','info');renderOverview(root,window.dmState||{});
+  state.updatingAll=true;state.versionCheck=null;globalUpdateNotice('Запускаю обновление на роутере…','info');renderOverview(root,window.dmState||{});
   return backgroundRequest(callBackgroundUpdate).then(function(r){
     if(r&&r.ok){watchBackground(root,'update');return;}
     state.updatingAll=false;globalUpdateNotice((r&&r.error)||'Не удалось запустить обновление.','error');renderOverview(root,window.dmState||{});
@@ -11581,7 +11622,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.80
+// DNS Manager LuCI version: 3.30.81
 return view.extend({
   load: DM.load,
   render: DM.render,
@@ -11621,12 +11662,10 @@ EOF_PAGE
     [ -s "${STATE_FILE}.tmp.$$" ] && chmod 600 "${STATE_FILE}.tmp.$$" 2>/dev/null || true
     [ -s "${STATE_FILE}.tmp.$$" ] && mv "${STATE_FILE}.tmp.$$" "$STATE_FILE" 2>/dev/null || rm -f "${STATE_FILE}.tmp.$$" 2>/dev/null || true
     if [ "${DNS_MANAGER_LUCI_SKIP_RPC_RELOAD:-0}" = 1 ]; then
-        # This installer is invoked from the current rpcd request during a
-        # self-update. Restart rpcd only after the update response can return.
-        # Keeping this here also fixes upgrades from older LuCI versions whose
-        # own update_json() did not schedule a restart.
+        # A self-update must let the old request return and keep LuCI sessions.
+        # The stock reload re-registers plugins and preserves sessions via SIGHUP.
         if [ -x /etc/init.d/rpcd ]; then
-            (sleep 2; /etc/init.d/rpcd restart >/dev/null 2>&1 || true) >/dev/null 2>&1 </dev/null &
+            (sleep 2; /etc/init.d/rpcd reload >/dev/null 2>&1 || logger -t dns-manager-luci 'rpcd reload failed after update') >/dev/null 2>&1 </dev/null &
         fi
     elif [ -x /etc/init.d/rpcd ]; then
         /etc/init.d/rpcd reload >/dev/null 2>&1 || /etc/init.d/rpcd restart >/dev/null 2>&1 || true
