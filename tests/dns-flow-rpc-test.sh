@@ -20,6 +20,13 @@ while [ "$i" -le 12 ]; do
     printf 'dnsmasq[1]: %s 192.168.1.125/62276 query[A] dnsmasq-row-%s from 192.168.1.125\n' "$i" "$i" >> "$tmp/dnsmasq.log"
     i=$((i+1))
 done
+cat >> "$tmp/dnsmasq.log" <<'LOG'
+dnsmasq[1]: 12 192.168.1.125/62276 forwarded dnsmasq-row-12 to 127.0.0.1#5053
+dnsmasq[1]: 12 192.168.1.125/62276 reply dnsmasq-row-12 is 93.184.216.34
+dnsmasq[1]: 12 192.168.1.125/62276 cached other-domain is 192.0.2.3
+dnsmasq[2]: 12 192.168.1.125/62276 forwarded dnsmasq-row-12 to 127.0.0.1#5054
+dnsmasq[1]: forwarded dnsmasq-row-12 to 127.0.0.1#5056
+LOG
 # More than one full result window of local probes after the LAN queries.
 for addr in ::1 127.0.0.1 ::ffff:127.0.0.1; do
     i=20
@@ -37,8 +44,12 @@ check() {
       assert.equal(r.query_status,status);
       const lines=r.query_log.split("\n").filter(Boolean);
       assert.equal(lines.length,Number(count));
-      const values=engine==="dnsmasq"?lines.map(line=>line.match(/query\[A\] (\S+) from 192\.168\.1\.125$/)[1]):lines;
-      if(lines.length) assert.deepEqual(values,Array.from({length:8},(_,i)=>engine+"-row-"+(i+5)));
+      const values=engine==="dnsmasq"?lines.filter(line=>line.includes("query[")).map(line=>line.match(/query\[A\] (\S+) from 192\.168\.1\.125$/)[1]):lines;
+      if(lines.length) assert.deepEqual(values,Array.from({length:engine==="dnsmasq"?12:8},(_,i)=>engine+"-row-"+(i+(engine==="dnsmasq"?1:5))));
+      if(engine==="dnsmasq"&&lines.length) {
+        assert.match(lines.at(-2),/forwarded dnsmasq-row-12 to 127\.0\.0\.1#5053$/);
+        assert.match(lines.at(-1),/reply dnsmasq-row-12 is 93\.184\.216\.34$/);
+      }
     ' "$1" "$2" "$3"
 }
 engine=dnscrypt-proxy2 enabled=0 native=0; check dnscrypt disabled 0
@@ -46,6 +57,6 @@ enabled=1; check dnscrypt enabled 8
 rm "$tmp/crypt.log"; check dnscrypt enabled 0
 engine=https-dns-proxy enabled=1 native=0; check dnsmasq disabled 0
 [ ! -e "$tmp/calls" ]
-native=1; check dnsmasq enabled 8
+native=1; check dnsmasq enabled 14
 [ "$(wc -l < "$tmp/calls")" -eq 1 ]
 echo 'DNS flow RPC: OK'

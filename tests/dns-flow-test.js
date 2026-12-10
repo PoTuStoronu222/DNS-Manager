@@ -8,13 +8,13 @@ const scope = {
   rootAlive: () => true, document: {get hidden(){ return hidden; }},
   currentRoute: () => route, stripAnsi: String,
   callLog: (...args) => {
-    assert.deepEqual(args,[8,'','flow']);
+    assert.deepEqual(args,[48,'','flow']);
     reads++;
     return waiter || Promise.resolve(result);
   }
 };
 vm.createContext(scope);
-vm.runInContext(src.slice(src.indexOf('function flowLogEvent('),src.indexOf('function renderOverview(')),scope);
+vm.runInContext(src.slice(src.indexOf('function flowLocalAddress('),src.indexOf('function renderOverview(')),scope);
 const log = (stamp, name, server, status='PASS', source='127.0.0.1') =>
   `[2026-12-10 12:28:${stamp}]\t${source}\t"${name}"\tAAAA\t${status}\t8ms\t"${server}"`;
 const line1 = log('01','one.test','quad9');
@@ -34,8 +34,8 @@ for (const addr of ['::1','127.0.0.1','::ffff:127.0.0.1']) {
 assert.equal(scope.flowLogEvent('dnsmasq','dnsmasq[32]: forwarded dom.test to 127.0.0.1#5053'),null);
 assert.equal(scope.buildDnsFlow({dc_query_log:0},true).attrs['data-dm-flow-enabled'],'0');
 assert.equal(scope.buildDnsFlow({hdp_query_log:1},false).attrs['data-dm-flow-engine'],'dnsmasq');
-function node(attrs={}){return {attrs,setAttribute(n,v){attrs[n]=v;},getAttribute(n){return attrs[n];},removeAttribute(n){delete attrs[n];}};}
-const nodes = Object.fromEntries(['.dm-flow-sample','.dm-flow-grid','.dm-flow-mode','.dm-flow-result a','.dm-flow-upstream strong'].map(k=>[k,node()]));
+function node(attrs={}){return {attrs,setAttribute(n,v){attrs[n]=v;},getAttribute(n){return attrs[n];},removeAttribute(n){delete attrs[n];},contains(){return false;},appendChild(){}};}
+const nodes = Object.fromEntries(['.dm-flow-sample','.dm-flow-grid','.dm-flow-mode','.dm-flow-result a','.dm-flow-upstream strong','.dm-flow-upstream span','.dm-flow-client strong','.dm-flow-client span','.dm-flow-history'].map(k=>[k,node()]));
 const grid=nodes['.dm-flow-grid'], sample=nodes['.dm-flow-sample'];
 const panel=Object.assign(node({'data-dm-flow-enabled':'1','data-dm-flow-engine':'dnscrypt'}),{querySelector:k=>nodes[k]});
 const root={querySelector:s=>s==='.dm-dns-flow'||panel.attrs['data-dm-flow-enabled']==='1'?panel:null};
@@ -82,6 +82,35 @@ async function run(){
   await scope.pollDnsFlow(root);
   assert.match(sample.textContent,/example\.org/);
   assert.equal(grid.attrs['data-pulse'],'1','new LAN request still pulses after newer local probes');
+  const tail='dnsmasq[1]: 196 192.168.1.125/62276 ';
+  const hop=tail+'forwarded example.org to 127.0.0.1#5053';
+  const direct=tail+'forwarded example.org to 1.1.1.1';
+  const reply=tail+'reply example.org is 93.184.216.34';
+  const unrelated='dnsmasq[2]: 196 192.168.1.125/62276 forwarded example.org to 127.0.0.1#5056';
+  const differentName=tail+'forwarded other.org to 127.0.0.1#5058';
+  const differentPort='dnsmasq[1]: 196 192.168.1.125/62275 cached example.org is 93.184.216.34';
+  const ports=scope.flowDestinations({doh_instances:[{port:'5053',name:'Cloudflare'}]});
+  const routed=scope.flowLogEvents('dnsmasq',[client,unrelated,differentName,differentPort,hop,direct,reply].join('\n'))[0];
+  assert.equal(routed.time,'09:53:47');
+  assert.equal(routed.client,'192.168.1.125');
+  assert.deepEqual(Array.from(routed.sent),['127.0.0.1#5053','1.1.1.1']);
+  assert.equal(routed.cached,undefined);
+  assert.match(scope.flowRoute(routed,ports).note,/сервер не подтверждён/);
+  assert.equal(scope.flowRoute(routed,ports).edges,'12d');
+  assert.equal(scope.flowRoute(routed,ports).destination,'Cloudflare (127.0.0.1#5053) +1');
+  const cached=scope.flowLogEvents('dnsmasq',client+'\n'+tail+'cached example.org is NXDOMAIN')[0];
+  assert.equal(scope.flowRoute(cached,ports).edges,'1c');
+  assert.equal(scope.flowRoute(cached,ports).note,'Ответ из кэша dnsmasq · NXDOMAIN');
+  const local=scope.flowLogEvents('dnsmasq',client+'\n'+tail+'config example.org is 192.168.1.1')[0];
+  assert.equal(scope.flowRoute(local,ports).note,'Локальный ответ dnsmasq · 192.168.1.1');
+  const older=scope.flowLogEvents('dnsmasq','dnsmasq[1]: query[A] example.org from 192.168.1.125\n'+hop)[0];
+  assert.equal(scope.flowRoute(older,ports).edges,'1');
+  assert.equal(scope.flowRoute({...routed,sent:['127.0.0.1']},ports).edges,'1d','do not infer a local port from the address');
+  panel.__dmFlowPorts=ports;
+  result.query_log=client+'\n'+hop;
+  await scope.pollDnsFlow(root);
+  assert.equal(grid.attrs['data-pulse'],'12','new route info for the most recent request animates');
+  assert.match(sample.textContent,/Cloudflare/);
   console.log('DNS flow: OK');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});
