@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.70
+# Version: 3.30.71
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.70"
+VERSION="3.30.71"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.70"
+SELF_VERSION="3.30.71"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6733,7 +6733,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.70
+// DNS Manager LuCI common module version: 3.30.71
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7805,7 +7805,16 @@ function selectDnsFlowSource(panel,source){
   if(panel.__dmPreferredSource===source)return;
   panel.__dmPreferredSource=source;
   panel.__dmFlowRows=null; panel.__dmLastSignature=''; panel.__dmSelectedKey='';
-  if(panel.__dmFlowSnapshot)paintDnsFlow(panel,panel.__dmFlowSnapshot,true);
+  if(panel.__dmFlowSnapshot){
+    var oldSource=panel.__dmActiveSource;
+    paintDnsFlow(panel,panel.__dmFlowSnapshot,true);
+    var grid=panel.querySelector('.dm-flow-grid');
+    // A source change highlights the map, not the wires: cached rows are not new traffic.
+    if(panel.__dmActiveSource!==oldSource&&grid&&grid.animate&&window.matchMedia&&window.matchMedia('(prefers-reduced-motion: no-preference)').matches){
+      if(panel.__dmSourceMotion)panel.__dmSourceMotion.cancel();
+      panel.__dmSourceMotion=grid.animate([{opacity:.7},{opacity:1}],{duration:210,easing:'ease-out'});
+    }
+  }
 }
 function dnsFlowSource(panel,r){
   if(r.flow_engine!=='dnscrypt')return 'dnsmasq';
@@ -7814,10 +7823,12 @@ function dnsFlowSource(panel,r){
   var sources=panel.querySelector('.dm-flow-sources');
   if(sources){
     sources.hidden=false;
-    [['.dm-flow-source-lan',lan,'dnsmasq'],['.dm-flow-source-crypt',crypt,'dnscrypt']].forEach(function(item){
+    [['.dm-flow-source-lan',lan,'dnsmasq','Устройства и кэш'],['.dm-flow-source-crypt',crypt,'dnscrypt','DNSCrypt и его кэш']].forEach(function(item){
       var button=panel.querySelector(item[0]);
       button.disabled=!item[1];
       button.setAttribute('aria-pressed',String(source===item[2]));
+      var label=item[3]+(item[1]?'':' · журнал выключен');
+      if(button.textContent!==label)button.textContent=label;
     });
   }
   var note=panel.querySelector('.dm-flow-legend-note');
@@ -11312,7 +11323,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.70
+// DNS Manager LuCI version: 3.30.71
 return view.extend({
   load: DM.load,
   render: DM.render,
