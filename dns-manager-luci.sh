@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.49
+# Version: 3.30.50
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.49"
+VERSION="3.30.50"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.49"
+SELF_VERSION="3.30.50"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6596,7 +6596,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.49
+// DNS Manager LuCI common module version: 3.30.50
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7393,6 +7393,25 @@ function pollDnsFlow(root){
     .finally(function(){root.__dmFlowBusy=false;});
 }
 
+function dnsCacheComponent(st){
+  var crypt=st.dnscrypt_engine==='dnscrypt-proxy2';
+  var title=crypt?'Кэш DNSCrypt':'Кэш DNS';
+  function count(v){
+    return /^(0|[1-9][0-9]*)$/.test(String(v))&&Number.isSafeInteger(Number(v))?Number(v):null;
+  }
+  var limit=count(crypt?st.dc_cache_size:st.dnsmasq_cache_size);
+  if((crypt&&String(st.dc_cache)==='0')||limit===0)
+    return componentItem(title,badge('dm-off','выключен'));
+  // dnsmasq reports cumulative inserts/evictions, not current occupancy.
+  var used=crypt?count(st.dnscrypt_cache_entries):null;
+  if(used!=null&&limit!=null&&used<=limit)
+    return componentItem(title,badge('dm-ok',used+' / '+limit+' записей'));
+  if(used!=null&&limit==null)
+    return componentItem(title,badge('dm-muted','Занято: '+used+' записей'),'Лимит не прочитан.');
+  return componentItem(title,badge('dm-muted',limit==null?'Лимит не прочитан':'Лимит: '+limit+' записей'),
+    crypt?'Занято: нет данных мониторинга.':'Занято: dnsmasq не отдаёт этот счётчик.');
+}
+
 function renderOverview(root,st){
   var e=root.querySelector('#dm-overview');if(!e)return;e.innerHTML='';
   var applied=renderActionStatus();if(applied)e.appendChild(applied);
@@ -7445,12 +7464,11 @@ function renderOverview(root,st){
   var components=card('Компоненты',[
     componentItem('DNS-движок',st.dnscrypt_engine==='dnscrypt-proxy2'?badge(Number(st.dnscrypt_running)===1?'dm-ok':'dm-bad','DNSCrypt Proxy 2 · '+(Number(st.dnscrypt_running)===1?'работает':'остановлен')):Number(st.engine_installed)===0?badge('dm-off','не выбран'):badge(Number(st.engine_running)===1?'dm-ok':'dm-bad','HTTPS DNS Proxy · '+(Number(st.engine_running)===1?'работает':'остановлен'))),
     st.dnscrypt_engine==='dnscrypt-proxy2'?componentItem('Выбор сервера',Number(st.dnscrypt_auto_catalog)===1?badge('dm-ok','официальный каталог'):st.dnscrypt_selected_server?badge('dm-ok',dnscryptServerName(st,st.dnscrypt_selected_server)):badge('dm-muted',Array.isArray(st.dnscrypt_servers)&&st.dnscrypt_servers.length?'автоматически из пула':'серверы не настроены')):null,
-    st.dnscrypt_engine==='dnscrypt-proxy2'&&st.dnscrypt_cache_entries!=null?componentItem('Кэш DNSCrypt',badge('dm-ok',String(st.dnscrypt_cache_entries)+' записей')):null,
     st.dnscrypt_engine==='dnscrypt-proxy2'&&st.dnscrypt_avg_response_ms!=null?componentItem('Среднее время ответа DNS',badge('dm-ok',String(st.dnscrypt_avg_response_ms)+' мс')):null,
     watchdogComponentItem(st,wd,wdDetails),
     st.dnscrypt_engine==='dnscrypt-proxy2'?null:watchdogReplacementComponentItem(wdAuto,wdAutoDetails),
     forceComponentItem(st),
-    st.dnscrypt_engine==='dnscrypt-proxy2'?null:componentItem('Кэш DNS',badge(st.dnsmasq_cache_size==null||String(st.dnsmasq_cache_size)===''||Number(st.dnsmasq_cache_size)===0?'dm-off':'dm-ok',st.dnsmasq_cache_size==null||String(st.dnsmasq_cache_size)===''?'неизвестно':String(st.dnsmasq_cache_size)+' записей')),
+    dnsCacheComponent(st),
   ].filter(Boolean));
 
   var dnsSlotsCard=E('div',{'class':'dm-card'},[
@@ -10742,7 +10760,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.49
+// DNS Manager LuCI version: 3.30.50
 return view.extend({
   load: DM.load,
   render: DM.render,

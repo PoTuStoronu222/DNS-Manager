@@ -426,6 +426,7 @@ node tests/dnscrypt-luci-state-test.js || fail "device DNS and DNSCrypt LuCI sta
 node tests/version-check-display-test.js "$tmp/common.js" || fail "version check display"
 node tests/loading-indicator-test.js "$tmp/common.js" || fail "loading indicators"
 node tests/dns-flow-test.js "$tmp/common.js" || fail "DNS flow map"
+node tests/dns-cache-overview-test.js "$tmp/common.js" || fail "DNS cache overview occupancy"
 sh tests/dns-flow-rpc-test.sh || fail "DNS flow bounded log RPC"
 node tests/catalog-background-display-test.js "$tmp/common.js" || fail "automatic catalog refresh"
 sh tests/catalog-status-race-test.sh || fail "catalog status completion race"
