@@ -45,12 +45,34 @@ historyShell.attrs.toggle({currentTarget:{isConnected:true,open:false}});
 assert.equal(detailsOf(scope.buildDnsFlow({hdp_query_log:1},false)).attrs.open,null);
 
 function node(attrs={}){return {attrs,setAttribute(n,v){attrs[n]=v;},getAttribute(n){return attrs[n];},removeAttribute(n){delete attrs[n];},contains(){return false;},appendChild(){}};}
-const nodes = Object.fromEntries(['.dm-flow-sample','.dm-flow-grid','.dm-flow-mode','.dm-flow-result a','.dm-flow-upstream strong','.dm-flow-upstream span','.dm-flow-client strong','.dm-flow-client span','.dm-flow-engine span','.dm-flow-history','.dm-flow-details'].map(k=>[k,node()]));
+const nodes = Object.fromEntries(['.dm-flow-sample','.dm-flow-grid','.dm-flow-mode','.dm-flow-result a','.dm-flow-upstream strong','.dm-flow-upstream span','.dm-flow-client strong','.dm-flow-client span','.dm-flow-engine span','.dm-flow-history','.dm-flow-details','.dm-flow-legend-note'].map(k=>[k,node()]));
 const grid=nodes['.dm-flow-grid'], sample=nodes['.dm-flow-sample'];
 const panel=Object.assign(node({'data-dm-flow-enabled':'1','data-dm-flow-engine':'dnscrypt'}),{querySelector:k=>nodes[k]});
 const root={querySelector:s=>s==='.dm-dns-flow'||panel.attrs['data-dm-flow-enabled']==='1'?panel:null};
 function fixture(rows){return {ok:true,flow_engine:'dnscrypt',query_status:'enabled',query_log:rows};}
 async function run(){
+  const activity=(forwarded,local,source='dnsmasq')=>({ok:true,dns_activity:{forwarded,local,source}});
+  scope.paintDnsFlowActivity(panel,activity(35,12));
+  assert.match(sample.textContent,/ждём следующего обновления/);
+  assert.equal(grid.attrs['data-flow-activity'],undefined);
+  scope.paintDnsFlowActivity(panel,activity(40,13));
+  assert.match(sample.textContent,/пересылок 5 · локальных ответов 1/);
+  assert.equal(grid.attrs['data-flow-activity'],'1');
+  assert.equal(grid.attrs['data-path'],undefined,'aggregate readings do not assert packet paths');
+  scope.paintDnsFlowActivity(panel,activity(40,13));
+  assert.match(sample.textContent,/Новых пересылок/);
+  assert.equal(grid.attrs['data-flow-activity'],undefined);
+  scope.paintDnsFlowActivity(panel,activity(1,1));
+  assert.match(sample.textContent,/ждём следующего обновления/);
+  assert.equal(grid.attrs['data-flow-activity'],undefined,'reset is baseline only');
+  panel.__dmActivity.at=0;
+  scope.paintDnsFlowActivity(panel,activity(90,91));
+  assert.equal(grid.attrs['data-flow-activity'],undefined,'do not replay a missed period');
+  scope.paintDnsFlowActivity(panel,activity(91,92,'dnsmasq.other'));
+  assert.equal(grid.attrs['data-flow-activity'],undefined,'different process is baseline only');
+  scope.paintDnsFlowActivity(panel,null);
+  assert.match(sample.textContent,/недоступны/);
+  assert.equal(panel.__dmActivity,null);
   hidden=true;await scope.pollDnsFlow(root);
   hidden=false;route='catalog';await scope.pollDnsFlow(root);
   route='dashboard';panel.attrs['data-dm-flow-enabled']='0';await scope.pollDnsFlow(root);

@@ -60,3 +60,46 @@ engine=https-dns-proxy enabled=1 native=0; check dnsmasq disabled 0
 native=1; check dnsmasq enabled 14
 [ "$(wc -l < "$tmp/calls")" -eq 1 ]
 echo 'DNS flow RPC: OK'
+
+awk '/^dns_flow_metrics_json\(\) \{/,/^}/' dns-manager-luci.sh > "$tmp/metrics"
+awk '/^runtime_json\(\) \{/,/^}/' dns-manager-luci.sh >> "$tmp/metrics"
+. "$tmp/metrics"
+runtime_uptime_seconds(){ printf 123; }
+cpu_load_percent(){ printf 4; }
+jsonfilter(){
+    node -e 'const fs=require("fs"),r=JSON.parse(fs.readFileSync(0,"utf8"))[process.argv[1].slice(2)];
+      if(r===undefined)process.exit(1);console.log(String(r));' "$2"
+}
+ubus(){
+    case "$4:$5:${6:-}" in
+      call:dnsmasq:metrics)
+        [ "$mode" = default ] || return 1
+        printf '%s' "$payload" ;;
+      list:dnsmasq.\*:) printf '%s' "$named" ;;
+      call:dnsmasq.lan:metrics) printf '%s' "$payload" ;;
+      *) return 1 ;;
+    esac
+}
+assert_metrics(){
+    runtime_json "$1" | node -e '
+      const assert=require("node:assert/strict");
+      const data=JSON.parse(require("fs").readFileSync(0,"utf8"));
+      const [source]=process.argv.slice(1);
+      assert.equal(data.ok,true);
+      assert.equal(data.cpu_load,4);
+      if(source)assert.deepEqual(data.dns_activity,{source,forwarded:25,local:0});
+      else assert.equal(data.dns_activity,undefined);
+    ' "$2"
+}
+mode=default payload='{"dns_queries_forwarded":25,"dns_local_answered":0}' named=''
+assert_metrics 1 dnsmasq
+assert_metrics 0 ''
+mode=named named=dnsmasq.lan
+assert_metrics 1 dnsmasq.lan
+named="$(printf 'dnsmasq.lan\ndnsmasq.guest')"
+assert_metrics 1 ''
+mode=default payload='{"dns_queries_forwarded":25}'
+assert_metrics 1 ''
+payload='{"dns_queries_forwarded":"07","dns_local_answered":0}'
+assert_metrics 1 ''
+echo 'DNS aggregate read-only runtime: OK'
