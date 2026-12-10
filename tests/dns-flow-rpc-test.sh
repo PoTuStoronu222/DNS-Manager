@@ -202,3 +202,30 @@ dnscrypt_query_normalize < "$tmp/mixed.log" > "$tmp/normalized.log"
 grep -Fqx 'legacy row' "$tmp/normalized.log"
 grep -Fq "$(printf '\tcache.test\tA\tPASS\t3ms\t-\tcached:1')" "$tmp/normalized.log"
 grep -Fq "$(printf '\tremote.test\tA\tPASS\t0ms\tquad9\tcached:0')" "$tmp/normalized.log"
+
+# Optional stock eviction counter. It must not be derived from insertions,
+# read with caching disabled, or returned for the DNSCrypt engine.
+awk '/^dnsmasq_cache_evictions_json\(\) \{/,/^}/' dns-manager-luci.sh > "$tmp/cache-metric"
+. "$tmp/cache-metric"
+dns_flow_engine(){ printf '%s' "$engine"; }
+ubus(){
+    printf '%s\n' call >> "$tmp/eviction-calls"
+    [ "$4:$5:$6" = call:dnsmasq:metrics ] || return 1
+    printf '%s' "$payload"
+}
+jsonfilter(){
+    node -e 'const fs=require("fs"),r=JSON.parse(fs.readFileSync(0,"utf8"))[process.argv[1].slice(2)];
+      if(r===undefined)process.exit(1);console.log(String(r));' "$2"
+}
+engine=dnsmasq payload='{"dns_cache_inserted":247,"dns_cache_live_freed":0}'
+[ "$(dnsmasq_cache_evictions_json 0)" = '' ] && [ ! -e "$tmp/eviction-calls" ]
+engine=dnscrypt
+[ "$(dnsmasq_cache_evictions_json 1000)" = '' ] && [ ! -e "$tmp/eviction-calls" ]
+engine=dnsmasq
+[ "$(dnsmasq_cache_evictions_json 1000)" = ',"dnsmasq_cache_evicted":0' ]
+payload='{"dns_cache_inserted":247,"dns_cache_live_freed":13}'
+[ "$(dnsmasq_cache_evictions_json 1000)" = ',"dnsmasq_cache_evicted":13' ]
+for payload in '{"dns_cache_inserted":247}' '{"dns_cache_live_freed":-3}' '{"dns_cache_live_freed":"00"}' '{"dns_cache_live_freed":"4294967296"}'; do
+    [ -z "$(dnsmasq_cache_evictions_json 1000)" ]
+done
+echo 'Stock dnsmasq eviction counter: OK'

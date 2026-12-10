@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.64
+# Version: 3.30.65
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.64"
+VERSION="3.30.65"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.64"
+SELF_VERSION="3.30.65"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -3592,6 +3592,18 @@ dns_flow_metrics_json() {
     json_quote "$_flow_obj"
     printf '}'
 }
+# Read the stock counter: only evictions of still-valid records, not occupancy.
+dnsmasq_cache_evictions_json() {
+    local _cache_metrics _cache_evicted
+    [ "${1:-}" != 0 ] || return 0
+    [ "$(dns_flow_engine)" = dnsmasq ] || return 0
+    _cache_metrics="$(ubus -S -t 1 call dnsmasq metrics 2>/dev/null)" || return 0
+    _cache_evicted="$(printf '%s' "$_cache_metrics" | jsonfilter -e '@.dns_cache_live_freed' 2>/dev/null)" || return 0
+    case "$_cache_evicted" in ''|*[!0-9]*|0[0-9]*) return 0;; esac
+    [ "${#_cache_evicted}" -le 10 ] || return 0
+    [ "$_cache_evicted" -le 4294967295 ] 2>/dev/null || return 0
+    printf ',"dnsmasq_cache_evicted":%s' "$_cache_evicted"
+}
 runtime_json() {
     _uptime="$(runtime_uptime_seconds 2>/dev/null || true)"
     [ -n "$_uptime" ] || _uptime=0
@@ -4425,6 +4437,7 @@ status_json() {
      printf ']'
      printf ',"dnsmasq_perf_state":%s' "$_dnsmasq_perf_state"
      printf ',"dnsmasq_cache_size":'; json_quote "$_dnsmasq_cache_cur"
+    dnsmasq_cache_evictions_json "$_dnsmasq_cache_cur"
     printf ',"ntp_enabled":%s,"ntp_use_dhcp":%s' "$_ntp_enabled" "$_ntp_use_dhcp"
     printf ',"ntp_preset":'; json_quote "$_ntp_preset"
     printf ',"ntp_servers":'; json_quote "$_ntp_servers"
@@ -6720,7 +6733,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.64
+// DNS Manager LuCI common module version: 3.30.65
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7852,14 +7865,18 @@ function dnsCacheComponent(st){
   var limit=count(crypt?st.dc_cache_size:st.dnsmasq_cache_size);
   if((crypt&&String(st.dc_cache)==='0')||limit===0)
     return componentItem(title,badge('dm-off','выключен'));
-  // dnsmasq reports cumulative inserts/evictions, not current occupancy.
-  var used=crypt?count(st.dnscrypt_cache_entries):null;
+  if(!crypt){
+    var evicted=count(st.dnsmasq_cache_evicted);
+    return componentItem(title,badge('dm-muted',limit==null?'Лимит не прочитан':'Лимит: '+limit+' записей'),
+      evicted==null?'':'Вытеснено до истечения TTL: '+evicted.toLocaleString('ru-RU')+' с последнего сброса кэша.');
+  }
+  var used=count(st.dnscrypt_cache_entries);
   if(used!=null&&limit!=null&&used<=limit)
     return componentItem(title,badge('dm-ok',used+' / '+limit+' записей'));
   if(used!=null&&limit==null)
     return componentItem(title,badge('dm-muted','Занято: '+used+' записей'),'Лимит не прочитан.');
   return componentItem(title,badge('dm-muted',limit==null?'Лимит не прочитан':'Лимит: '+limit+' записей'),
-    crypt?'Занято: нет данных мониторинга.':'Занято: dnsmasq не отдаёт этот счётчик.');
+    'Занято: нет данных мониторинга.');
 }
 
 function renderOverview(root,st){
@@ -11192,7 +11209,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.64
+// DNS Manager LuCI version: 3.30.65
 return view.extend({
   load: DM.load,
   render: DM.render,
