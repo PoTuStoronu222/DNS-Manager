@@ -705,17 +705,12 @@ if (normalizeUrl('https://example.com/path/') !== 'https://example.com/path/') p
 if (normalizeUrl('https://example.com/') !== 'https://example.com') process.exit(1);
 EOF_NORMALIZE_URL
 node "$tmp/normalize_url.js" || fail "LuCI URL normalizer strips a significant DoH path slash"
-grep -Fq '$1!="shecan" {print}' dns-manager-luci.sh || fail "LuCI does not invalidate the changed resolver test result"
 grep -Fq '$1!="shecan" {print}' dns-manager.sh || fail "Manager does not invalidate the changed resolver test result"
 catalog_rev=$(sed -n 's/^# DNSCATREV=//p' catalogs/dns-8.8-FULL-CONFIG-CLEAN.conf)
 grep -Fq "DNSCAT_REVISION=\"$catalog_rev\"" dns-manager.sh || fail "backend catalog revision is not synchronized"
 grep -Fq '_old_astracat_url=' dns-manager.sh || fail "old AstraCat endpoint is not tracked during catalog update"
 grep -Fq '_new_astracat_url=' dns-manager.sh || fail "new AstraCat endpoint is not tracked during catalog update"
 grep -Fq '$1!="astracat" {print}' dns-manager.sh || fail "AstraCat cached test result is not invalidated after endpoint change"
-grep -Fq '_old_astracat_url=' dns-manager-luci.sh || fail "LuCI does not track the old AstraCat endpoint"
-grep -Fq '_new_astracat_url=' dns-manager-luci.sh || fail "LuCI does not track the new AstraCat endpoint"
-grep -Fq '$1!="astracat" {print}' dns-manager-luci.sh || fail "LuCI persisted AstraCat result is not invalidated after endpoint change"
-grep -Fq 'rm -f "$CHECK_DIR/astracat"' dns-manager-luci.sh || fail "LuCI AstraCat endpoint cache is not invalidated"
 grep -Fq "disabled:!!state.busy||!!state.jobRunning||unavailable||checking" dns-manager-luci.sh || fail "catalog assignment is not disabled for unavailable DoH"
 grep -q "'gaming','Игровые DNS'" dns-manager-luci.sh || fail "gaming catalog label missing in LuCI"
 grep -q 'family|gaming|regional' "$tmp/backend.sh" || fail "LuCI catalog validation missing gaming category"

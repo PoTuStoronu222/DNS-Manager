@@ -58,12 +58,18 @@ dataset(){
 reset(){
   dataset 2 original 1 > "$CATALOG_FILE"
   dataset 3 candidate 1 > "$w/remote"
+  for catalog in "$CATALOG_FILE" "$w/remote"; do
+    sed -i 's/^# ENTRIES=1$/# ENTRIES=2/' "$catalog"
+  done
+  printf '%s\n' 'astracat|clean|DOH|DNS|https://old-astracat.example/dns-query|all|QA' >> "$CATALOG_FILE"
+  printf '%s\n' 'astracat|clean|DOH|DNS|https://new-astracat.example/dns-query|all|QA' >> "$w/remote"
   cat "$CATALOG_FILE" > "$w/original"
   printf 'original config\n' > "$CONFIG_FILE"
   for f in "$STATE_DIR/dns-test-results.conf" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
-    printf 'shecan|old\nother|keep\n' > "$f"
+    printf 'shecan|old\nastracat|old\nother|keep\n' > "$f"
   done
   printf keep > "$CHECK_DIR/shecan"
+  printf keep > "$CHECK_DIR/astracat"
   fail=''; export fail
 }
 code(){
@@ -80,6 +86,7 @@ unchanged(){
   [ "$(cat "$CONFIG_FILE")" = 'original config' ]
   grep -qx 'shecan|old' "$STATE_DIR/dns-test-results.conf"
   [ -f "$CHECK_DIR/shecan" ]
+  [ -f "$CHECK_DIR/astracat" ]
 }
 for failure in fetch malformed old backupdir backupcopy migration publish; do
   reset
@@ -93,7 +100,7 @@ for failure in fetch malformed old backupdir backupcopy migration publish; do
   code "$expected"; unchanged; clean
 done
 reset
-dataset 3 original 1 > "$w/remote"
+sed 's/^# DNSCATREV=2$/# DNSCATREV=3/' "$CATALOG_FILE" > "$w/remote"
 component_update_check
 grep -qx 'catalog_available=1' "$UPDATE_STATE"
 fail=backupdir
@@ -110,6 +117,7 @@ code 0
 cmp -s "$w/remote" "$CATALOG_FILE"
 grep -qx migrated "$CONFIG_FILE"
 [ ! -f "$CHECK_DIR/shecan" ]
+[ ! -f "$CHECK_DIR/astracat" ]
 for f in "$STATE_DIR/dns-test-results.conf" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
   [ "$(cat "$f")" = 'other|keep' ]
 done
