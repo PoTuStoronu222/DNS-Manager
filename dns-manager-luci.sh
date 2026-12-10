@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.77
+# Version: 3.30.78
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.77"
+VERSION="3.30.78"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.77"
+SELF_VERSION="3.30.78"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6773,7 +6773,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.77
+// DNS Manager LuCI common module version: 3.30.78
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7268,18 +7268,18 @@ function injectStyle(root){
   '@media(max-width:850px){.dm-wrap .dm-custom-dns-form{grid-template-columns:repeat(2,minmax(0,1fr))}.dm-wrap .dm-custom-dns-form>.cbi-button{grid-column:1/-1}.dm-wrap .dm-doh-row{grid-template-columns:minmax(0,1fr) max-content}.dm-wrap .dm-doh-slot{grid-column:1;grid-row:1}.dm-wrap .dm-doh-name{grid-column:1;grid-row:2;max-width:none}.dm-wrap .dm-doh-state{grid-column:2;grid-row:2;justify-self:end}.dm-wrap .dm-doh-actions{grid-column:1/-1;grid-row:3;justify-content:flex-start}.dm-wrap .dm-slot-row{grid-template-columns:40px minmax(0,1fr) auto}.dm-wrap .dm-slot-endpoint{display:none}.dm-wrap .dm-slot-state{grid-column:2/4;grid-row:2;display:block}.dm-wrap .dm-inline{grid-column:2/4;grid-row:3;justify-content:flex-start}}'+
   '@media(max-width:560px){.dm-wrap{gap:11px}.dm-wrap .dm-header{padding:11px 12px;border-radius:11px}.dm-wrap .dm-header h2{font-size:16px}.dm-wrap .dm-card{padding:13px;border-radius:12px}.dm-wrap .dm-card>h3{margin-bottom:11px;padding-bottom:9px;font-size:13.5px}.dm-wrap .dm-card>h3:before{height:14px}.dm-wrap .dm-grid2,.dm-wrap .dm-grid3,.dm-wrap .dm-grid4{gap:9px}.dm-wrap .dm-row{align-items:flex-start;gap:7px}.dm-wrap .dm-hint{padding:9px 10px}.dm-wrap .dm-doh-row{gap:7px;padding:9px}.dm-wrap .dm-catalog{grid-template-columns:minmax(0,1fr);gap:9px}.dm-wrap .dm-catalog-item{padding:12px}.dm-wrap .dm-custom-dns-form{grid-template-columns:minmax(0,1fr)}.dm-wrap .dm-custom-dns-form>.cbi-button{grid-column:auto;width:100%}.dm-wrap .dm-setting-line{align-items:flex-start}.dm-wrap .dm-setting-controls{justify-content:flex-start}.dm-wrap .dm-watchdog-row{grid-template-columns:minmax(0,1fr) 82px auto;gap:7px}.dm-wrap .dm-watchdog-row .dm-input{width:82px!important}.dm-wrap .dm-picker-item{align-items:flex-start;flex-direction:column}.dm-wrap .dm-picker-actions{width:100%}.dm-wrap .dm-picker-actions .cbi-button{flex:1 1 auto}.dm-wrap .dm-page-tabs{gap:3px}.dm-wrap .dm-page-tab{padding:7px 9px!important;font-size:11.5px!important}.dm-wrap .dm-page-nav{top:0}.dm-wrap .dm-page{margin-top:10px}}';
   css +=
-    '.dm-dashboard :is(button.cbi-button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow){transition:transform .24s cubic-bezier(.22,.68,.26,1),box-shadow .24s ease,border-color .24s ease,background-color .24s ease,color .24s ease,opacity .22s ease}'+
-    '@media(hover:hover) and (pointer:fine){.dm-dashboard :is(button.cbi-button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow):hover:not(:disabled):not([aria-disabled="true"]){transform:translateY(-1px);box-shadow:0 4px 11px #0f172a22}}'+
-    '.dm-dashboard :is(button.cbi-button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow):active:not(:disabled):not([aria-disabled="true"]){transform:scale(.991);box-shadow:inset 0 1px 5px #0f172a22}'+
-    '.dm-dashboard :is(button.cbi-button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow):focus-visible{outline:2px solid #568ae0;outline-offset:2px}'+
+    '.dm-dashboard :is(button.cbi-button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow,.dm-flow-follow){transition:transform .32s cubic-bezier(.24,.62,.27,1),box-shadow .30s ease,border-color .28s ease,background-color .28s ease,color .28s ease,opacity .26s ease}'+
+    '@media(hover:hover) and (pointer:fine){.dm-dashboard :is(button.cbi-button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow,.dm-flow-follow):hover:not(:disabled):not([aria-disabled="true"]){transform:translateY(-2px);box-shadow:0 5px 13px #0f172a29}}'+
+    '.dm-dashboard :is(button.cbi-button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow,.dm-flow-follow):active:not(:disabled):not([aria-disabled="true"]){transform:scale(.976);box-shadow:inset 0 0 0 2px color-mix(in srgb,currentColor 25%,transparent)}'+
+    '.dm-dashboard :is(button.cbi-button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow,.dm-flow-follow):focus-visible{outline:2px solid #568ae0;outline-offset:2px}'+
     '.dm-dashboard [data-dm-version-check]{min-inline-size:12.5rem}.dm-dashboard [data-dm-version-engine]{min-inline-size:12.5rem}.dm-dashboard [data-dm-version-update]{min-inline-size:7rem}'+
     '.dm-dashboard [data-dm-version-actions] button{max-inline-size:100%}'+
     '.dm-dashboard button[aria-disabled="true"]:not(.dm-pending){opacity:.65;cursor:default}'+
     '.dm-dashboard button.dm-pending{background-image:linear-gradient(112deg,transparent 33%,rgba(81,151,226,.20) 50%,transparent 67%);background-size:230% 100%;animation:dm-action-sweep 1.55s linear infinite}'+
     '@keyframes dm-action-sweep{from{background-position:100% 0}to{background-position:-80% 0}}'+
-    '.dm-dashboard .dm-operation-result{animation:dm-operation-enter .24s cubic-bezier(.2,.8,.2,1) both}'+
-    '@keyframes dm-operation-enter{from{opacity:.55;transform:translateY(3px)}to{opacity:1;transform:none}}'+
-    '@media(prefers-reduced-motion:reduce){.dm-dashboard :is(button.cbi-button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow){transition:none!important;transform:none!important}.dm-dashboard button.dm-pending,.dm-dashboard .dm-operation-result{animation:none!important}.dm-dashboard button.dm-pending{background-image:none}}';
+    '.dm-dashboard .dm-operation-result{animation:dm-operation-enter .34s cubic-bezier(.24,.62,.27,1) both}'+
+    '@keyframes dm-operation-enter{from{opacity:.42;transform:translateY(3px)}to{opacity:1;transform:none}}'+
+    '@media(prefers-reduced-motion:reduce){.dm-dashboard :is(button.cbi-button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow,.dm-flow-follow){transition:none!important;transform:none!important}.dm-dashboard button.dm-pending,.dm-dashboard .dm-operation-result{animation:none!important}.dm-dashboard button.dm-pending{background-image:none}}';
   // Nonessential motion lives behind one media query. Keep live labels and
   // measurements stable when periodic status redraws return unchanged data.
   css +=
@@ -7287,8 +7287,10 @@ function injectStyle(root){
     '@media(prefers-reduced-motion:no-preference){'+
       '.dm-dashboard{--dm-motion-ease:cubic-bezier(.22,.68,.26,1)}'+
       '.dm-dashboard.dm-enter>section:not(#dm-header){animation:none}'+
-      '.dm-dashboard.dm-route-fade>section:not(#dm-header){animation:dm-route-settle .20s ease-out both}'+
-      '@keyframes dm-route-settle{from{opacity:.86}to{opacity:1}}'+
+      '.dm-dashboard.dm-route-fade>section:not(#dm-header){animation:dm-route-settle .36s cubic-bezier(.36,.14,.24,1) both}'+
+      '@keyframes dm-route-settle{from{opacity:.56}to{opacity:1}}'+
+      '.dm-dashboard :is(.dm-design-link,.dm-mobile-link){transition:background-color .30s var(--dm-motion-ease),color .28s ease,box-shadow .30s var(--dm-motion-ease)}'+
+      '.dm-dashboard :is(.dm-design-link,.dm-mobile-link)[aria-current="page"]{box-shadow:inset 3px 0 color-mix(in srgb,currentColor 44%,transparent)}'+
       '.dm-dashboard.dm-motion-enter #dm-page-title,.dm-dashboard.dm-motion-enter #dm-overview>.dm-overview-heading{animation:dm-panel-rise .42s var(--dm-motion-ease) backwards}'+
       '.dm-dashboard.dm-motion-enter>section>.dm-card,.dm-dashboard.dm-motion-enter .dm-overview-system>.dm-card{animation:dm-panel-rise .46s var(--dm-motion-ease) .04s backwards}'+
       '.dm-dashboard.dm-motion-enter>section>.dm-card:nth-child(2),.dm-dashboard.dm-motion-enter .dm-overview-system>.dm-card:nth-child(2){animation-delay:.11s}'+
@@ -7317,7 +7319,7 @@ function injectStyle(root){
         '.dm-dashboard :is(.dm-fold,.dm-flow-details)[open]>:not(summary){animation:dm-operation-enter .22s var(--dm-motion-ease)}'+
       '}'+
     '}'+
-    '@media(prefers-reduced-motion:reduce){.dm-dashboard .dm-fold>summary:before,.dm-dashboard .dm-mem-fill{transition:none!important}}';
+    '@media(prefers-reduced-motion:reduce){.dm-dashboard .dm-fold>summary:before,.dm-dashboard .dm-mem-fill,.dm-dashboard :is(.dm-design-link,.dm-mobile-link){transition:none!important}}';
   root.appendChild(E('style',{},css));
 }
 
@@ -10119,7 +10121,7 @@ function render(root,st){
     var coldClass=root.__dmSoftRoute?'dm-route-fade':'dm-motion-enter';
     // The cold Overview already shows the map; don't fade it a second time.
     if(!root.__dmMapPreview)root.classList.add(coldClass);
-    if(typeof window!=='undefined'&&window.setTimeout)window.setTimeout(function(){root.classList.remove(coldClass);},root.__dmSoftRoute?240:800);
+    if(typeof window!=='undefined'&&window.setTimeout)window.setTimeout(function(){root.classList.remove(coldClass);},root.__dmSoftRoute?420:800);
   }
   if(state.statusFromCache){
     var header=root.querySelector('#dm-header');
@@ -11525,7 +11527,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.77
+// DNS Manager LuCI version: 3.30.78
 return view.extend({
   load: DM.load,
   render: DM.render,
