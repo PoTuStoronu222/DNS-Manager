@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.55
+# Version: 3.30.56
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.55"
+VERSION="3.30.56"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.55"
+SELF_VERSION="3.30.56"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6609,7 +6609,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.55
+// DNS Manager LuCI common module version: 3.30.56
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -6889,12 +6889,12 @@ function injectStyle(root){
   '.dm-flow-history-title{font-size:12px;margin-bottom:5px;min-height:26px}'+
   '.dm-dashboard .dm-flow-logrow,.dm-dashboard .dm-flow-follow{border:1px solid var(--path-line);background:var(--path-node);color:var(--path-ink);border-radius:6px;cursor:pointer}'+
   '.dm-dashboard .dm-flow-follow{padding:4px 8px;font-size:11px}'+
-  '.dm-dashboard .dm-flow-logrow,.dm-dashboard .dm-flow-loghead{width:100%;margin-bottom:4px;display:grid;grid-template-columns:64px minmax(110px,1fr) 48px minmax(0,1.8fr);gap:7px;text-align:left;align-items:baseline;font-size:11px;overflow-wrap:anywhere}.dm-dashboard .dm-flow-logrow{padding:6px 8px}.dm-dashboard .dm-flow-loghead{box-sizing:border-box;padding:2px 9px;color:var(--path-muted);font-weight:600}'+
+  '.dm-dashboard .dm-flow-logrow,.dm-dashboard .dm-flow-loghead{width:100%;margin-bottom:4px;display:grid;grid-template-columns:64px minmax(110px,1fr) minmax(120px,.6fr) minmax(0,1.6fr);gap:7px;text-align:left;align-items:baseline;font-size:11px;overflow-wrap:anywhere}.dm-dashboard .dm-flow-logrow{padding:6px 8px}.dm-dashboard .dm-flow-loghead{box-sizing:border-box;padding:2px 9px;color:var(--path-muted);font-weight:600}'+
   '@container(max-width:620px){.dm-dashboard .dm-flow-loghead{display:none}}'+
-  '.dm-flow-logrow span,.dm-flow-logrow small{color:var(--path-muted)}.dm-flow-qtype{font-family:monospace}'+
+  '.dm-flow-logrow span,.dm-flow-logrow small{color:var(--path-muted)}.dm-flow-qtype{font-variant-numeric:tabular-nums}'+
   '.dm-dashboard .dm-flow-logrow[aria-pressed="true"],.dm-dashboard .dm-flow-logrow:hover,.dm-dashboard .dm-flow-follow:hover{border-color:var(--path-pulse)}'+
   '.dm-dashboard .dm-flow-logrow:focus-visible,.dm-dashboard .dm-flow-follow:focus-visible{outline:2px solid var(--path-pulse);outline-offset:1px}'+
-  '@container(max-width:620px){.dm-flow-grid{--dm-flow-motion:dm-path-y;grid-template-columns:1fr;grid-template-areas:"client" "w1" "router" "w2" "engine" "w3" "wd" "upstream" "cache";padding:12px}.dm-flow-node{padding:7px 9px}.dm-flow-node small,.dm-flow-node strong,.dm-flow-node span{display:inline;margin-right:6px}.dm-flow-cache{margin-top:10px}.dm-flow-wire-c{display:none}.dm-flow-grid[data-pulse*="c"] .dm-flow-cache{animation:dm-path-local 1.2s ease-out both}.dm-flow-wire:before,.dm-flow-wire-c:before{position:static;width:1px;height:100%;background:currentColor;border:0;margin:0}.dm-flow-wire:after,.dm-flow-wire-c:after{right:auto;left:calc(50% - 3px);top:auto;bottom:3px;transform:rotate(135deg)}.dm-flow-wire i,.dm-flow-wire-c i{top:0;left:calc(50% - 3px)}.dm-flow-wire-d{display:none;margin:0}.dm-flow-grid[data-path*="d"] .dm-flow-wire-d{display:grid}.dm-flow-grid[data-pulse*="c"] .dm-flow-wire-c i{animation-name:dm-path-y}.dm-dashboard .dm-flow-logrow{grid-template-columns:54px minmax(0,1fr) 42px}.dm-flow-logrow span{grid-column:2/-1}}'+
+  '@container(max-width:620px){.dm-flow-grid{--dm-flow-motion:dm-path-y;grid-template-columns:1fr;grid-template-areas:"client" "w1" "router" "w2" "engine" "w3" "wd" "upstream" "cache";padding:12px}.dm-flow-node{padding:7px 9px}.dm-flow-node small,.dm-flow-node strong,.dm-flow-node span{display:inline;margin-right:6px}.dm-flow-cache{margin-top:10px}.dm-flow-wire-c{display:none}.dm-flow-grid[data-pulse*="c"] .dm-flow-cache{animation:dm-path-local 1.2s ease-out both}.dm-flow-wire:before,.dm-flow-wire-c:before{position:static;width:1px;height:100%;background:currentColor;border:0;margin:0}.dm-flow-wire:after,.dm-flow-wire-c:after{right:auto;left:calc(50% - 3px);top:auto;bottom:3px;transform:rotate(135deg)}.dm-flow-wire i,.dm-flow-wire-c i{top:0;left:calc(50% - 3px)}.dm-flow-wire-d{display:none;margin:0}.dm-flow-grid[data-path*="d"] .dm-flow-wire-d{display:grid}.dm-flow-grid[data-pulse*="c"] .dm-flow-wire-c i{animation-name:dm-path-y}.dm-dashboard .dm-flow-logrow{grid-template-columns:54px minmax(0,1fr) minmax(72px,96px)}.dm-flow-logrow span{grid-column:2/-1}}'+
   '@keyframes dm-path-local{from{box-shadow:0 0 0 2px var(--path-cache)}to{box-shadow:0 0 0 7px transparent}}'+
   '@media(prefers-reduced-motion:reduce){.dm-dashboard .dm-dns-live,.dm-flow-grid[data-pulse] .dm-flow-wire i,.dm-flow-grid[data-pulse] .dm-flow-cache{animation:none!important}}'+
   '.dm-dashboard .dm-system-live .dm-dot{animation:dm-system-breathe 3s ease-in-out infinite}.dm-internet-reading{font-variant-numeric:tabular-nums}'+
@@ -7401,7 +7401,7 @@ function flowLogEvent(engine,line){
     if(f.length<5||!/^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\]$/.test(f[0])||!f[2]||!f[3]||!f[4])return null;
     var server=(f[6]||'').replace(/^"(.*)"$/,'$1');
     var named=server&&server!=='-'&&!/^(SYNTH|CLOAK|PARSE_ERROR|DROP|REJECT|NOT_READY)$/.test(f[4]);
-    return {key:line,name:f[2].replace(/^"(.*)"$/,'$1'),type:f[3],source:'DNSCrypt · '+f[4],
+    return {key:line,name:f[2].replace(/^"(.*)"$/,'$1'),type:f[3],source:'DNSCrypt · '+flowCryptLabel(f[4]),code:f[4],
       time:f[0].slice(12,20),client:flowLocalAddress(f[1])?'':f[1],duration:/^\d+ms$/.test(f[5])?f[5].replace('ms',' мс'):'',
       server:named?server:'',edges:(flowLocalAddress(f[1])?'2':'')+(named?'3':'')};
   }
@@ -7454,6 +7454,20 @@ function flowDestinations(st){
   });
   return ports;
 }
+function flowTypeLabel(type){
+  var labels={A:'IPv4-адрес',AAAA:'IPv6-адрес',HTTPS:'Параметры подключения',SVCB:'Параметры сервиса',
+    PTR:'Имя по адресу',CNAME:'Псевдоним',MX:'Почтовый сервер',TXT:'Текстовые данные',SRV:'Адрес и порт службы',
+    NS:'DNS-серверы домена',SOA:'Сведения о DNS-зоне',DNSKEY:'Ключ DNSSEC',DS:'Отпечаток ключа DNSSEC',
+    CAA:'Центры сертификации',TLSA:'Данные TLS-сертификата',NAPTR:'Правила поиска сервиса',ANY:'Любой тип записи'};
+  return labels[String(type||'').toUpperCase()]||'Другой тип записи';
+}
+function flowCryptLabel(status){
+  var labels={PASS:'ответ обработан',FORWARD:'запрос переслан',NXDOMAIN:'имя не найдено',
+    SERVFAIL:'ошибка DNS',SERVER_TIMEOUT:'сервер не ответил вовремя',NETWORK_ERROR:'ошибка сети',
+    DROP:'запрос отброшен',REJECT:'запрос отклонён',SYNTH:'локальный ответ',CLOAK:'локальная подмена адреса',
+    PARSE_ERROR:'ошибка разбора запроса',RESPONSE_ERROR:'ошибка ответа',NOT_READY:'служба не готова'};
+  return labels[String(status||'').toUpperCase()]||'запись в журнале';
+}
 function flowRoute(event,ports){
   var configured=[], proxies=[], other=[];
   (event.sent||[]).forEach(function(addr){
@@ -7467,21 +7481,23 @@ function flowRoute(event,ports){
   var note=event.source;
   if(event.server)note=event.server+' · '+event.source;
   else if(configured.length||other.length)note=[
-    configured.length?'DoH: '+configured.join(', '):'',other.length?'Переслано: '+other.join(', '):''
+    configured.length?'Защищённый DNS: '+configured.join(', '):'',other.length?'Переслано: '+other.join(', '):''
   ].filter(Boolean).join(' · ');
   else if(event.cached)note='Ответ из кэша dnsmasq';
   else if(event.local)note='Локально на роутере';
   else if(event.replied)note='Ответ получен · маршрут не записан';
   var result=String(event.result||''), code=result.toUpperCase();
-  if(code==='NXDOMAIN')note+=' · имя не найдено (NXDOMAIN)';
-  else if(/^NODATA/.test(code))note+=' · нет записи этого типа (NODATA)';
-  else if(code==='SERVFAIL')note+=' · ошибка DNS (SERVFAIL)';
-  else if(code==='REFUSED')note+=' · запрос отклонён (REFUSED)';
-  else if(result)note+=' · ответ: '+(code==='<CNAME>'?'псевдоним (CNAME)':result);
+  if(code==='NXDOMAIN')note+=' · имя не найдено';
+  else if(/^NODATA/.test(code))note+=' · нет записи этого типа';
+  else if(code==='SERVFAIL')note+=' · ошибка DNS';
+  else if(code==='REFUSED')note+=' · запрос отклонён';
+  else if(code==='<CNAME>')note+=' · имя ссылается на другое';
+  else if(result)note+=' · ответ: '+result;
   else if(event.replied&&(configured.length||other.length))note+=' · ответ получен';
   if(event.duration)note+=' · '+event.duration;
   var targets=configured.concat(other);
-  return {edges:edges,note:note,configured:configured.length>0,proxyNote:proxies.join(', '),
+  var raw=event.code||(/^(?:NXDOMAIN|NODATA.*|SERVFAIL|REFUSED|<CNAME>)$/.test(code)?code.replace(/[<>]/g,''):'');
+  return {edges:edges,note:note,raw:raw,configured:configured.length>0,proxyNote:proxies.join(', '),
     destination:event.server||(targets.length?targets[0]+(targets.length>1?' +'+(targets.length-1):''):''),
     destinationLabel:event.server?'Сервер из журнала DNSCrypt':configured.length?'Настроено в HTTPS DNS Proxy':'Адресат пересылки dnsmasq'};
 }
@@ -7530,8 +7546,9 @@ function showDnsFlowEvent(panel,event,animate){
   grid.removeAttribute('data-pulse');
   grid.removeAttribute('data-configured-pulse');
   grid.removeAttribute('data-path');
-  if(!event)return;
-  sample.textContent=(panel.__dmSelectedKey?'Выбранный запрос: ':'Последний запрос: ')+event.name+' · '+event.type+' · '+route.note;
+  if(!event){sample.removeAttribute('title');return;}
+  sample.textContent=(panel.__dmSelectedKey?'Выбранный запрос: ':'Последний запрос: ')+event.name+' · '+flowTypeLabel(event.type)+' · '+route.note;
+  sample.setAttribute('title','Тип записи: '+event.type+(route.raw?' · Код ответа: '+route.raw:''));
   grid.setAttribute('data-path',route.edges);
   if(animate&&route.edges){
     void grid.offsetWidth;
@@ -7550,7 +7567,7 @@ function renderDnsFlowHistory(panel,events,selected){
     }},'К свежим →'):null
   ].filter(Boolean)));
   list.appendChild(E('div',{'class':'dm-flow-loghead'},[
-    E('span',{},'Время'),E('span',{},'Домен'),E('span',{},'Тип'),E('span',{},'Куда / результат')
+    E('span',{},'Время'),E('span',{},'Домен'),E('span',{},'Что искали'),E('span',{},'Куда / результат')
   ]));
   events.forEach(function(event,index){
     var route=flowRoute(event,panel.__dmFlowPorts||{});
@@ -7561,7 +7578,8 @@ function renderDnsFlowHistory(panel,events,selected){
     }},[
       // LuCI treats a bare string as HTML; an array renders text nodes.
       E('small',{},[event.time||'—']),E('strong',{},[event.name]),
-      E('small',{'class':'dm-flow-qtype'},[event.type]),E('span',{},[route.note])
+      E('small',{'class':'dm-flow-qtype','title':'Тип записи: '+event.type},[flowTypeLabel(event.type)]),
+      E('span',{'title':route.raw?'Код ответа: '+route.raw:null},[route.note])
     ]));
   });
 }
@@ -10943,7 +10961,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.55
+// DNS Manager LuCI version: 3.30.56
 return view.extend({
   load: DM.load,
   render: DM.render,
