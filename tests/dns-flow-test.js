@@ -55,7 +55,7 @@ historyShell.attrs.toggle({currentTarget:{isConnected:true,open:false}});
 assert.equal(detailsOf(scope.buildDnsFlow({hdp_query_log:1},false)).attrs.open,null);
 
 function node(attrs={}){return {attrs,setAttribute(n,v){attrs[n]=v;},getAttribute(n){return attrs[n];},removeAttribute(n){delete attrs[n];},contains(){return false;},matches(){return !!this.hovered;},appendChild(){}};}
-const nodes = Object.fromEntries(['.dm-flow-sample','.dm-flow-grid','.dm-flow-mode','.dm-flow-result a','.dm-flow-upstream strong','.dm-flow-upstream span','.dm-flow-client strong','.dm-flow-client span','.dm-flow-engine span','.dm-flow-history','.dm-flow-details','.dm-flow-legend-note'].map(k=>[k,node()]));
+const nodes = Object.fromEntries(['.dm-flow-sample','.dm-flow-grid','.dm-flow-mode','.dm-flow-result a','.dm-flow-upstream strong','.dm-flow-upstream span','.dm-flow-client strong','.dm-flow-client span','.dm-flow-engine span','.dm-flow-history','.dm-flow-details','.dm-flow-legend-note','.dm-flow-sources','.dm-flow-source'].map(k=>[k,node()]));
 const grid=nodes['.dm-flow-grid'], sample=nodes['.dm-flow-sample'];
 const panel=Object.assign(node({'data-dm-flow-enabled':'1','data-dm-flow-engine':'dnscrypt'}),{querySelector:k=>nodes[k]});
 const root={querySelector:s=>s==='.dm-dns-flow'||s===`.dm-dns-flow[data-dm-flow-enabled="${panel.attrs['data-dm-flow-enabled']}"]`?panel:null};
@@ -227,18 +227,33 @@ async function run(){
   const sources={...fixture(log('48','example.org','quad9')),dnscrypt_log_enabled:1,dnsmasq_log_enabled:1,
     dnsmasq_log:client+'\n'+cache,dnscrypt_listen_port:'5053'};
   scope.paintDnsFlow(panel,sources);
+  assert.equal(nodes['.dm-flow-sources'].hidden,false);
+  assert.equal(nodes['.dm-flow-source'].value,'dnsmasq');
   assert.equal(grid.attrs['data-path'],'1c');
   assert.match(sample.textContent,/кэша dnsmasq/);
   assert.doesNotMatch(sample.textContent,/quad9/);
+  const readsBeforeSwitch=reads;
   scope.selectDnsFlowSource(panel,'dnscrypt');
+  assert.equal(reads,readsBeforeSwitch,'source switch must not wait for another journal request');
+  assert.equal(nodes['.dm-flow-source'].value,'dnscrypt');
   assert.equal(grid.attrs['data-path'],'23');
   assert.equal(grid.attrs['data-pulse'],undefined,'switching logs does not replay old traffic');
   assert.match(sample.textContent,/quad9/);
   scope.paintDnsFlow(panel,{...sources,dnscrypt_log_enabled:0,query_log:'',dnsmasq_log:client+'\n'+hop});
   assert.equal(grid.attrs['data-path'],'12');
   assert.match(sample.textContent,/Переслано в DNSCrypt/);
+  assert.equal(nodes['.dm-flow-sources'].hidden,true);
+  assert.equal(nodes['.dm-flow-source'].value,'dnsmasq');
   assert.equal(nodes['.dm-flow-upstream strong'].textContent,'Резолверы');
   assert.equal(grid.attrs['data-configured'],undefined);
+  scope.paintDnsFlow(panel,{...sources,dnsmasq_log_enabled:0,dnsmasq_log:''});
+  assert.equal(nodes['.dm-flow-sources'].hidden,true);
+  assert.equal(grid.attrs['data-path'],'23');
+  scope.paintDnsFlow(panel,sources);
+  assert.equal(nodes['.dm-flow-sources'].hidden,false);
+  assert.equal(nodes['.dm-flow-source'].value,'dnscrypt','restore manually selected source when both become available');
+  scope.paintDnsFlow(panel,{...sources,query_status:'disabled'});
+  assert.equal(nodes['.dm-flow-sources'].hidden,true);
   assert.equal(scope.flowRoute(routed,{},'5058').edges,'1d','do not assume the listener port');
   assert.equal(scope.buildDnsFlow({dc_query_log:0,hdp_query_log:1},true).attrs['data-dm-flow-enabled'],'1');
   console.log('DNS flow: OK');
