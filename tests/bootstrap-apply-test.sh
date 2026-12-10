@@ -4,6 +4,7 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 awk '/^bootstrap_normalize_addresses\(\) \{/,/^}/' "$ROOT/dns-manager.sh" > "$tmp/functions"
 awk '/^bootstrap_route_addresses\(\) \{/,/^}/' "$ROOT/dns-manager.sh" >> "$tmp/functions"
+awk '/^bootstrap_verify_runtime\(\) \{/,/^}/' "$ROOT/dns-manager.sh" >> "$tmp/functions"
 awk '/^bootstrap_apply_selection\(\) \{/,/^}/' "$ROOT/dns-manager.sh" >> "$tmp/functions"
 . "$tmp/functions"
 TMP_DIR="$tmp" BOOTSTRAP_DNS_ALL='1.1.1.1,8.8.8.8' BOOTSTRAP_DNS_SELECTED='' BOOTSTRAP_DNS='1.1.1.1,8.8.8.8'
@@ -12,6 +13,7 @@ printf '*' > "$tmp/integration"; printf '8.8.8.8' > "$tmp/boot0"; printf 'unrela
 dns_url() { printf 'https://dns.example/query'; }
 normalize_url() { printf '%s' "$1"; }
 listener_port_exists() { return 0; }
+log_msg() { printf '%s\n' "$*" >> "$tmp/journal"; }
 local_dns_query_ok() { if [ -e "$tmp/trigger-move" ]; then : > "$tmp/moved"; return 1; fi; [ ! -e "$tmp/fail-query" ]; }
 detect_steer_dns_path() { STEER_DNS_ACTIVE="${TEST_STEER:-0}"; }
 save_config() { [ ! -e "$tmp/fail-save" ] || return 1; printf '%s' "$BOOTSTRAP_DNS_SELECTED" > "$tmp/saved"; printf '%s' "${BOOTSTRAP_PRESET_IDS:-}" > "$tmp/saved-ids"; printf '%s' "${BOOTSTRAP_EXTRA:-}" > "$tmp/saved-extra"; printf '%s' "${BOOTSTRAP_METADATA_SNAPSHOT:-}" > "$tmp/saved-snapshot"; }
@@ -83,7 +85,7 @@ if bootstrap_apply_selection '8.8.8.8'; then exit 19; fi
 : > "$tmp/trigger-move"
 if bootstrap_apply_selection '8.8.4.4'; then exit 21; fi
 [ "$(cat "$tmp/boot0")" = '8.8.4.4' ] && [ "$(cat "$tmp/boot1")" = unrelated ] || exit 22
-case "$BOOTSTRAP_ERROR" in *'откат не завершён'*) ;; *) exit 23;; esac
+case "$BOOTSTRAP_ERROR" in *'Откат не подтверждён'*) ;; *) exit 23;; esac
 rm -f "$tmp/trigger-move" "$tmp/moved" "$tmp/boot0"; : > "$tmp/fail-query"
 if bootstrap_apply_selection '8.8.4.4'; then exit 24; fi
 [ ! -e "$tmp/boot0" ] && [ ! -e "$tmp/integration" ] || exit 25
@@ -148,4 +150,64 @@ rm -f "$tmp/fail-query"
 BOOTSTRAP_DNS_ALL="$dual"
 bootstrap_apply_selection '' || exit 58
 [ "$(cat "$tmp/boot0")" = '9.9.9.9,149.112.112.112' ] && [ ! -s "$tmp/saved" ] || exit 59
-echo 'OK: bootstrap applies to selected DNS and rolls back after failed probe'
+
+# Slow procd startup must not trigger an immediate second restart (rollback).
+: > "$tmp/listener-probes"
+: > "$tmp/sleeps"
+before="$(wc -l < "$tmp/restarts")"
+sleep() { printf 'wait\n' >> "$tmp/sleeps"; }
+listener_port_exists() {
+    printf '%s\n' "$1" >> "$tmp/listener-probes"
+    [ "$(wc -l < "$tmp/listener-probes")" -gt 1 ]
+}
+local_dns_query_ok() { return 0; }
+bootstrap_apply_selection '1.0.0.1' || exit 60
+[ "$(cat "$tmp/boot0")" = '1.0.0.1' ] || exit 61
+[ "$(wc -l < "$tmp/restarts")" -eq "$((before+1))" ] || exit 62
+[ "$(wc -l < "$tmp/sleeps")" -eq 1 ] || exit 63
+
+# If the new port never opens, respect the wait limit. After rollback,
+# confirm DNS over the original configuration before claiming recovery.
+: > "$tmp/sleeps"; : > "$tmp/dns-probes"; : > "$tmp/journal"
+listener_port_exists() { [ "$(cat "$tmp/boot0")" = '1.0.0.1' ]; }
+local_dns_query_ok() { printf '%s|%s|%s\n' "$1" "$2" "$(cat "$tmp/boot0")" >> "$tmp/dns-probes"; }
+if bootstrap_apply_selection '8.8.8.8'; then exit 64; fi
+[ "$(wc -l < "$tmp/sleeps")" -eq 8 ] || exit 65
+grep -qx '5053|example.com|1.0.0.1' "$tmp/dns-probes" &&
+    grep -qx '53|example.com|1.0.0.1' "$tmp/dns-probes" || exit 66
+grep -Fq 'слот 1: локальный порт 5053 не открылся' "$tmp/journal" || exit 67
+grep -Fq 'Прежние настройки восстановлены, DNS отвечает.' "$tmp/journal" || exit 68
+
+# A listener can open without ever returning a DNS answer. When both new
+# and old settings fail DNS, don't describe the rollback as recovered.
+: > "$tmp/dns-probes"; : > "$tmp/journal"
+listener_port_exists() { return 0; }
+local_dns_query_ok() { printf '%s\n' "$(cat "$tmp/boot0")" >> "$tmp/dns-probes"; return 1; }
+if bootstrap_apply_selection '8.8.8.8'; then exit 69; fi
+[ "$(cat "$tmp/dns-probes")" = "$(printf '8.8.8.8\n1.0.0.1')" ] || exit 70
+grep -Fq 'порт 5053 открыт, но DNS не ответил' "$tmp/journal" || exit 71
+grep -Fq 'Откат не подтверждён' "$tmp/journal" || exit 72
+
+# A restored proxy is not sufficient if router DNS still does not answer.
+: > "$tmp/journal"
+local_dns_query_ok() { [ "$1" != 53 ] && [ "$(cat "$tmp/boot0")" = '1.0.0.1' ]; }
+if bootstrap_apply_selection '8.8.8.8'; then exit 79; fi
+grep -Fq 'Откат не подтверждён: DNS роутера на порту 53 не ответил' "$tmp/journal" || exit 80
+
+# Preserve distinct errors for restart and manager-config persistence failures.
+local_dns_query_ok() { return 0; }
+: > "$tmp/fail-once"; : > "$tmp/journal"
+if bootstrap_apply_selection '8.8.8.8'; then exit 73; fi
+grep -Fq 'не удалось перезапустить https-dns-proxy' "$tmp/journal" || exit 74
+: > "$tmp/fail-save"; : > "$tmp/journal"
+if bootstrap_apply_selection '8.8.8.8'; then exit 75; fi
+grep -Fq 'не удалось сохранить настройки DNS Manager' "$tmp/journal" || exit 76
+rm -f "$tmp/fail-save"
+
+# The regional slot participates in readiness and uses its regional test domain.
+SLOT_RU=yandex_ru PORT_RU=5059
+: > "$tmp/dns-probes"
+local_dns_query_ok() { printf '%s|%s\n' "$1" "$2" >> "$tmp/dns-probes"; }
+bootstrap_verify_runtime || exit 77
+grep -qx '5059|yandex.ru' "$tmp/dns-probes" || exit 78
+echo 'OK: bootstrap apply, IPv6 routing, slow startup, error log and verified rollback'
