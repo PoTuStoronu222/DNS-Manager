@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.58
+# Version: 3.30.59
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.58"
+VERSION="3.30.59"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.58"
+SELF_VERSION="3.30.59"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6632,7 +6632,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.58
+// DNS Manager LuCI common module version: 3.30.59
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -8064,6 +8064,14 @@ function dnsPoolInfo(st){
   }
   return content;
 }
+function currentDnsCheckNotice(test){
+  if(!test)return null;
+  var running=test.status==='RUNNING', success=test.status==='DONE'&&(!test.result||test.result==='ok');
+  if(success&&!test.message)return null;
+  var message=running?'Проверка текущих DNS…':test.message||
+    (test.status==='UNKNOWN'?'Результат проверки пока неизвестен.':test.total===0?'Текущих DNS для проверки нет.':'Проверка текущих DNS завершилась с ошибками.');
+  return E('div',{'class':'dm-inline-msg dm-current-test-notice '+(running||success?'info':'error')},[message]);
+}
 function renderDoH(root,st){
   var e=root.querySelector('#dm-doh');if(!e)return;e.innerHTML='';
   var uninstall=root.querySelector('#dm-uninstall');
@@ -8121,9 +8129,8 @@ function renderDoH(root,st){
     btn('Вернуть начальные серверы','cbi-button-neutral',function(){resetDnsCore(root,'default');},{disabled:!!state.busy||!!state.jobRunning}),
     btn(state.currentTest&&state.currentTest.status==='RUNNING'?'Проверяю…':'Проверить текущие DNS','cbi-button-action',function(){testCurrent(root);},{disabled:!!state.busy||!!state.jobRunning,busy:!!(state.currentTest&&state.currentTest.status==='RUNNING')})
   ]));
-  if(state.currentTest && !(state.currentTest.status==='DONE' && (!state.currentTest.result || state.currentTest.result==='ok')))ch.push(E('div',{'class':'dm-inline-msg '+(state.currentTest.status==='RUNNING'?'info':'error')},
-    state.currentTest.status==='RUNNING'?'Проверка текущих DNS выполняется…':state.currentTest.status==='UNKNOWN'?'Результат проверки пока неизвестен.':state.currentTest.total===0?'Текущих DNS для проверки нет.':'Проверка текущих DNS завершилась с ошибками.'));
-
+  var testNotice=currentDnsCheckNotice(state.currentTest);
+  if(testNotice)ch.push(testNotice);
   var fm=forceMode(st);
   var forceButtons=E('div',{'class':'dm-seg dm-force-seg'},[
     btn('Авто (рекомендуется)',fm==='auto'?'active cbi-button':'cbi-button',function(){setForceMode('auto',root);},{disabled:!!state.busy||!!state.jobRunning||fm==='auto','aria-pressed':fm==='auto'?'true':'false'}),
@@ -8162,7 +8169,7 @@ function renderDoH(root,st){
   } else if(Number(st.steer_running)===1 && Number(st.steer_dns_active)!==1){
     ch.push(E('div',{'class':'dm-inline-msg info'},'Steer запущен, но активный перехват DNS :53→:5300 не обнаружен. Поэтому DNS Manager не считает Steer владельцем forced-DNS и сохраняет обычную схему принудительного DNS.'));
   }
-  if(state.pageNotice.doh && state.pageNotice.doh!=='Проверка текущих DNS завершена.' && !(state.currentTest && ['Текущих DNS для проверки нет.','Проверяю текущие DNS…','Проверяю системные DNS…','Проверка текущих DNS завершена с ошибками.'].indexOf(state.pageNotice.doh)!==-1))ch.push(E('div',{'class':'dm-inline-msg info'},state.pageNotice.doh));
+  if(state.pageNotice.doh)ch.push(E('div',{'class':'dm-inline-msg info'},[state.pageNotice.doh]));
   e.appendChild(card('DNS over HTTPS',ch));
   e.appendChild(renderBootstrap(root,st));
 }
@@ -9958,7 +9965,7 @@ function watchBackground(root,id){
     if(!rootAlive(root)){root.__dmBackgroundWatch=null;return;}
     backgroundRequest(function(){return callJob(id);}).then(function(j){
       if(!rootAlive(root)){root.__dmBackgroundWatch=null;return;}
-      if(!j||!j.ok){root.__dmBackgroundWatch=null;if(id==='update'&&state.updatingAll){state.updatingAll=false;globalUpdateNotice('Не удалось получить состояние обновления; проверьте версии перед повтором.','error');renderOverview(root,window.dmState||{});}else if(id==='combined'&&state.jobRunning){state.jobRunning=false;state.currentTest={status:'UNKNOWN'};state.pageNotice.doh='Не удалось получить состояние проверки; она может продолжаться.';renderDoH(root,window.dmState||{});}return;}
+      if(!j||!j.ok){root.__dmBackgroundWatch=null;if(id==='update'&&state.updatingAll){state.updatingAll=false;globalUpdateNotice('Не удалось получить состояние обновления; проверьте версии перед повтором.','error');renderOverview(root,window.dmState||{});}else if(id==='combined'&&state.jobRunning){state.jobRunning=false;state.currentTest={status:'UNKNOWN',message:'Не удалось получить состояние проверки. Она может продолжаться на роутере.'};renderDoH(root,window.dmState||{});}return;}
       errors=0;var running=String(j.status||'')==='running';
       if(id==='update'){
         state.updatingAll=running;
@@ -9970,7 +9977,7 @@ function watchBackground(root,id){
         renderOverview(root,window.dmState||{});
       }else{
         state.jobRunning=running;state.currentTest={status:running?'RUNNING':(j.result==='ok'?'DONE':'FAILED'),result:j.result||''};
-        state.pageNotice.doh=running?'Проверка текущих DNS выполняется на роутере…':(j.result==='ok'?'':'Проверка текущих DNS завершилась с ошибками.');renderDoH(root,window.dmState||{});
+        renderDoH(root,window.dmState||{});
       }
       if(running)window.setTimeout(poll,1500);else{root.__dmBackgroundWatch=null;refresh(root,true);}
     }).catch(function(){
@@ -9978,7 +9985,7 @@ function watchBackground(root,id){
       if(++errors<5){window.setTimeout(poll,1500);return;}
       root.__dmBackgroundWatch=null;
       if(id==='update'){state.updatingAll=false;globalUpdateNotice('Не удалось получить состояние обновления. Оно может продолжаться на роутере.','error');renderOverview(root,window.dmState||{});}
-      else{state.jobRunning=false;state.currentTest={status:'UNKNOWN'};state.pageNotice.doh='Не удалось получить состояние проверки. Она может продолжаться на роутере.';renderDoH(root,window.dmState||{});}
+      else{state.jobRunning=false;state.currentTest={status:'UNKNOWN',message:'Не удалось получить состояние проверки. Она может продолжаться на роутере.'};renderDoH(root,window.dmState||{});}
     });
   }poll();
 }
@@ -10498,17 +10505,22 @@ function testOne(id,root,origin,done){
 function testCurrent(root){
   if(state.jobRunning||state.busy)return;
   var targets=displayDnsRows(window.dmState||{}).filter(function(d){return d&&((d.slot&&d.id)||(!d.slot&&d.url&&d.port));});
+  state.pageNotice.doh='';
+  state.currentTest={status:'RUNNING'};
   if(!targets.length){
-    state.busy=true;state.currentTest=null;state.pageNotice.doh='Проверяю системный DNS…';renderDoH(root,window.dmState||{});
-    return callSystemDnsTest().then(waitDnsHealth).then(function(r){state.pageNotice.doh=r&&r.ok?(String(r.output||'').trim()==='Ожидание подключения к сети.'?'Ожидание подключения к сети.':''):((r&&r.output)||'Не удалось проверить системный DNS.');})
-      .catch(function(err){state.pageNotice.doh=withRpcError('Не удалось проверить системный DNS.',err);})
+    state.busy=true;renderDoH(root,window.dmState||{});
+    return callSystemDnsTest().then(waitDnsHealth).then(function(r){
+      var output=String(r&&r.output||'').trim();
+      state.currentTest=r&&r.ok?{status:'DONE',result:'ok',message:output==='Ожидание подключения к сети.'?output:''}:
+        {status:'FAILED',message:output||'Не удалось проверить системный DNS.'};
+    }).catch(function(err){state.currentTest={status:'FAILED',message:withRpcError('Не удалось проверить системный DNS.',err)};})
       .then(function(){state.busy=false;renderDoH(root,window.dmState||{});});
   }
-  state.jobRunning=true;state.currentTest={status:'RUNNING'};state.pageNotice.doh='Запускаю проверку на роутере…';renderDoH(root,window.dmState||{});
+  state.jobRunning=true;renderDoH(root,window.dmState||{});
   return backgroundRequest(callCombinedTest).then(function(r){
     if(r&&r.ok){watchBackground(root,'combined');return;}
-    state.jobRunning=false;state.currentTest={status:'FAILED'};state.pageNotice.doh=(r&&r.error)||'Не удалось запустить проверку.';renderDoH(root,window.dmState||{});
-  }).catch(function(){state.jobRunning=false;state.pageNotice.doh='Ответ о запуске не получен. Проверяю состояние задачи.';watchBackground(root,'combined');});
+    state.jobRunning=false;state.currentTest={status:'FAILED',message:(r&&r.error)||'Не удалось запустить проверку.'};renderDoH(root,window.dmState||{});
+  }).catch(function(){watchBackground(root,'combined');});
 }
 function pollJob(root,job,meta,done){
   var jobId=(typeof job==='string')?job:(job&&job.id)||'';
@@ -11013,7 +11025,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.58
+// DNS Manager LuCI version: 3.30.59
 return view.extend({
   load: DM.load,
   render: DM.render,

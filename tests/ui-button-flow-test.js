@@ -474,7 +474,7 @@ async function testBackgroundUnknown(){
     callJob:()=>Promise.resolve({ok:false,error:'missing'}),globalUpdateNotice:()=>{},renderOverview:()=>{},renderDoH:()=>{},refresh:()=>Promise.resolve()};
   vm.createContext(ctx);vm.runInContext(extract('function backgroundRequest(fn){','function uninstallManager(root){'),ctx);
   ctx.watchBackground(root,'combined');await delay();
-  if(state.jobRunning||state.currentTest.status!=='UNKNOWN'||!state.pageNotice.doh.includes('может продолжаться'))throw Error('unknown DNS result locked button or reported success');
+  if(state.jobRunning||state.currentTest.status!=='UNKNOWN'||!state.currentTest.message.includes('может продолжаться'))throw Error('unknown DNS result locked button or reported success');
 }
 async function testBackgroundStartTimeout(){
   for(const id of ['update','combined']){
@@ -714,11 +714,20 @@ async function testTestAgePresets(){
   buttons.find(b=>b.text==='1 день').click();await delay();if(JSON.stringify(calls)!=='[["all",24]]'||state.busy||refreshes!==1)throw Error('age preset not saved');
 }
 async function testCurrentDnsNotice(){
-  let panel=extract("  if(state.currentTest && !(state.currentTest.status==='DONE'",'\n\n  var fm=forceMode(st);');
-  for(const [status,result,count,word] of [['DONE','ok',0,''],['RUNNING','',1,'выполняется'],['FAILED','fail',1,'ошибками'],['UNKNOWN','',1,'неизвестен'],['DONE','fail',1,'ошибками']]){
-    let ch=[],ctx={state:{currentTest:{status,result}},ch,E:(tag,attrs,text)=>({text})};vm.createContext(ctx);vm.runInContext(panel,ctx);
-    if(ch.length!==count||(count&&!ch[0].text.includes(word)))throw Error('incorrect current DNS notice: '+status+'/'+result);
+  const panel=extract('function currentDnsCheckNotice(test){','function renderDoH(root,st){');
+  const ctx={E:(tag,attrs,text)=>({tag,attrs,text:text[0]})};
+  vm.createContext(ctx);vm.runInContext(panel,ctx);
+  for(const [status,result,word] of [['DONE','ok',''],['RUNNING','','Проверка текущих DNS…'],['FAILED','fail','ошибками'],['UNKNOWN','','неизвестен'],['DONE','fail','ошибками']]){
+    const node=ctx.currentDnsCheckNotice({status,result});
+    if(!word&&node||word&&(!node||!node.text.includes(word)))throw Error('incorrect current DNS notice: '+status+'/'+result);
   }
+  const exact=ctx.currentDnsCheckNotice({status:'FAILED',message:'Ошибка запуска'});
+  if(exact.text!=='Ошибка запуска')throw Error('specific DNS error is lost');
+  const waiting=ctx.currentDnsCheckNotice({status:'DONE',result:'ok',message:'Ожидание подключения к сети.'});
+  if(!waiting.attrs.class.endsWith('info'))throw Error('informational DNS result looks like an error');
+  const job=extract('function watchBackground(root,id){','function updateEngine(root){');
+  const start=extract('function testCurrent(root){','function pollJob(root,job,meta,done){');
+  if(job.includes('state.pageNotice.doh')||/state\.pageNotice\.doh\s*=\s*[^;]*[А-Яа-я]/.test(start))throw Error('DNS check also sets a second notice');
 }
 async function testForcedDnsControls(){
   const snippet=extract('  var fm=forceMode(st);','  var encryptedEnabled=yes(st.encrypted_dns);');
@@ -807,7 +816,7 @@ async function testSystemDnsSuccessNotice(){
     const ctx={state,window:{dmState:{}},displayDnsRows:()=>[],renderDoH:()=>{},callSystemDnsTest:()=>Promise.resolve({}),waitDnsHealth:()=>Promise.resolve({ok:result,output}),withRpcError:(s,e)=>s+e.message};
     vm.createContext(ctx);vm.runInContext(extract('function testCurrent(root){','function pollJob(root,job,meta,done){'),ctx);
     await ctx.testCurrent(root);
-    if(state.busy||state.pageNotice.doh!==expected)throw Error('incorrect system DNS result notice');
+    if(state.busy||state.pageNotice.doh||state.currentTest.message!==expected)throw Error('incorrect system DNS result notice');
   }
 }
 async function testVersionCheckBackground(){
