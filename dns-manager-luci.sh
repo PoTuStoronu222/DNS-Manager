@@ -7035,6 +7035,7 @@ function injectStyle(root){
   '.dm-dashboard #dm-runtime-internet .dm-system-live .dm-dot:after{content:"";position:absolute;inset:0;border:1px solid currentColor;border-radius:inherit;pointer-events:none;animation:dm-internet-ring 2.8s cubic-bezier(.22,.52,.36,1) infinite}'+
   '@keyframes dm-internet-core{0%,100%{transform:scale(1)}33%{transform:scale(1.13)}67%{transform:scale(1)}}'+
   '@keyframes dm-internet-ring{0%,100%{opacity:0;transform:scale(1)}20%{opacity:.68}76%{opacity:0;transform:scale(2.4)}99%{opacity:0;transform:scale(2.4)}}'+
+  '.dm-versions-card [data-dm-version-check][aria-disabled="true"]{opacity:.65;cursor:progress}'+
   '.dm-dashboard .dm-versions-scan{height:3px;margin:6px 0 10px;border-radius:4px;overflow:hidden;background:rgba(127,127,127,.17)}'+
   '.dm-dashboard .dm-versions-scan:before{content:"";display:block;width:40%;height:100%;border-radius:4px;background:linear-gradient(90deg,transparent,#9a71dd,#238755);animation:dm-version-sweep 1.25s ease-in-out infinite}'+
   '@keyframes dm-version-sweep{from{transform:translateX(-100%)}to{transform:translateX(250%)}}'+
@@ -7977,6 +7978,77 @@ function dnsCacheComponent(st){
     'Занято: нет данных мониторинга.');
 }
 
+function buildVersionsCard(root,st){
+  var check=state.versionCheck, running=!!(check&&check.running);
+  return card('Версии',[
+    E('div',{'data-dm-version-rows':''},[
+    running?E('div',{'class':'dm-versions-scan','aria-hidden':'true'}):null,
+    E('div',{'class':'dm-version-line'},[
+      E('span',{'class':'dm-version-name'},'DNS Manager'),
+      E('span',{'class':'dm-version-state'},versionState(st.manager_version,st.manager_update_available,st.manager_latest_version,st.manager_check_ok,'актуальна',running,st.manager_update_error))
+    ]),
+    E('div',{'class':'dm-version-line'},[
+      E('span',{'class':'dm-version-name'},'LuCI'),
+      E('span',{'class':'dm-version-state'},versionState(st.luci_version,st.luci_update_available,st.luci_latest_version,st.luci_update_checked,'актуальна',running,st.luci_update_error))
+    ]),
+    E('div',{'class':'dm-version-line'},[
+      E('span',{'class':'dm-version-name'},st.dnscrypt_engine==='dnscrypt-proxy2'?'DNSCrypt Proxy 2':'HTTPS DNS Proxy'),
+      E('span',{'class':'dm-version-state'},versionState(st.hdp_version,st.hdp_update_available,st.hdp_latest_version,st.hdp_check_ok,'актуален',running,st.hdp_update_error))
+    ]),
+    E('div',{'class':'dm-version-line'},[
+      E('span',{'class':'dm-version-name'},'Каталог DNS'),
+      E('span',{'class':'dm-version-state'},catalogVersionState(st.catalog_version,st.catalog_revision,st.catalog_total,st.catalog_update_available,st.catalog_latest_version,st.catalog_latest_rev,st.catalog_check_ok,running,st.catalog_update_error))
+    ]),
+    E('div',{'class':'dm-version-line'},[
+      E('span',{'class':'dm-version-name'},'Каталог DNSCrypt'),
+      E('span',{'class':'dm-version-state'},running&&Number(st.native_catalog_updater)===1
+        ?badge('dm-warn',(st.native_catalog_count==null||st.native_catalog_count===''?'':String(st.native_catalog_count)+' серверов · ')+'проверяется…',true)
+        :Number(st.native_catalog_updater)===0
+          ?badge('dm-muted','не обновляется · DNSCrypt Proxy 2 или модуль обновления не установлен')
+        :st.native_catalog_check==='fail'
+          ?badge('dm-warn','не удалось обновить · сохранён прежний список')
+          :st.native_catalog_source==='none'||st.native_catalog_count==null||st.native_catalog_count===''
+            ?badge('dm-muted','нет данных')
+            :badge(st.native_catalog_check==='ok'?'dm-ok':'dm-muted',String(st.native_catalog_count)+' серверов · '+(st.native_catalog_source==='builtin'?'встроенный набор':'загружен')+(st.native_catalog_updated?' · '+dateText(st.native_catalog_updated):'')))
+    ]),
+    row(running?'Предыдущая проверка':'Проверено',dateText(st.components_checked_at))
+    ].filter(Boolean)),
+    E('div',{'class':'dm-actions','data-dm-version-actions':''},[
+      btn(running?'Проверяю актуальность…':'Проверить актуальность','cbi-button-neutral',function(){checkUpdate(root,true);},{'data-dm-version-check':'','aria-disabled':state.updatingAll||running?'true':null,busy:running}),
+      (state.updatingEngine||yes(st.hdp_check_ok)&&yes(st.hdp_update_available)) ? btn(state.updatingEngine?'Обновляю DNS-движок…':'Обновить DNS-движок','cbi-button-positive',function(){updateEngine(root);},{disabled:!!state.updatingEngine||!!state.updatingAll||!!state.busy||running,busy:!!state.updatingEngine}) : null,
+      (state.updatingAll||hasAvailableUpdates(st)) ?
+        btn(state.updatingAll?'Обновляю…':'Обновить','cbi-button-positive',function(){updateAll(root);},{disabled:!!state.updatingAll||!!state.busy||running,busy:!!state.updatingAll}) :
+        null
+    ].filter(Boolean)),
+    E('div',{'data-dm-version-notices':''},[
+      state.updateNotice?E('div',{'class':'dm-inline-msg '+state.updateNotice.type},[state.updateNotice.text]):null,
+      state.pageNotice.overview?E('div',{'class':'dm-inline-msg error'},[state.pageNotice.overview]):null
+    ].filter(Boolean)),
+    E('div',{'data-dm-version-result':'','role':'status','aria-atomic':'true',
+      'class':check&&check.message?'dm-inline-msg '+check.type+' dm-operation-result':''},[check&&check.message||''])
+  ],'dm-versions-card');
+}
+
+function repaintVersionsCard(root,st){
+  var old=root.querySelector('.dm-versions-card');if(!old)return;
+  var next=buildVersionsCard(root,st);
+  ['[data-dm-version-rows]','[data-dm-version-notices]'].forEach(function(sel){
+    old.querySelector(sel).replaceWith(next.querySelector(sel));
+  });
+  // Keep the focusable check button and its live region mounted.
+  var actions=old.querySelector('[data-dm-version-actions]'), button=actions.querySelector('[data-dm-version-check]');
+  var updated=next.querySelector('[data-dm-version-check]');
+  button.textContent=updated.textContent;button.className=updated.className;
+  ['aria-busy','aria-disabled'].forEach(function(key){
+    if(updated.hasAttribute(key))button.setAttribute(key,updated.getAttribute(key));else button.removeAttribute(key);
+  });
+  Array.from(actions.children).forEach(function(node){if(node!==button)node.remove();});
+  Array.from(next.querySelector('[data-dm-version-actions]').children).forEach(function(node){if(node!==updated)actions.appendChild(node);});
+  var result=old.querySelector('[data-dm-version-result]'), newResult=next.querySelector('[data-dm-version-result]');
+  result.className=newResult.className;
+  if(result.textContent!==newResult.textContent)result.textContent=newResult.textContent;
+}
+
 function renderOverview(root,st){
   var e=root.querySelector('#dm-overview');if(!e)return;e.innerHTML='';
   var applied=renderActionStatus();if(applied)e.appendChild(applied);
@@ -8012,48 +8084,7 @@ function renderOverview(root,st){
     dnsCacheComponent(st),
   ].filter(Boolean));
 
-  var verCard=card('Версии',[
-    state.versionCheck&&state.versionCheck.running?E('div',{'class':'dm-versions-scan','aria-hidden':'true'}):null,
-    E('div',{'class':'dm-version-line'},[
-      E('span',{'class':'dm-version-name'},'DNS Manager'),
-      E('span',{'class':'dm-version-state'},versionState(st.manager_version,st.manager_update_available,st.manager_latest_version,st.manager_check_ok,'актуальна',state.versionCheck&&state.versionCheck.manager==='running',st.manager_update_error))
-    ]),
-    E('div',{'class':'dm-version-line'},[
-      E('span',{'class':'dm-version-name'},'LuCI'),
-      E('span',{'class':'dm-version-state'},versionState(st.luci_version,st.luci_update_available,st.luci_latest_version,st.luci_update_checked,'актуальна',state.versionCheck&&state.versionCheck.luci==='running',st.luci_update_error))
-    ]),
-    E('div',{'class':'dm-version-line'},[
-      E('span',{'class':'dm-version-name'},st.dnscrypt_engine==='dnscrypt-proxy2'?'DNSCrypt Proxy 2':'HTTPS DNS Proxy'),
-      E('span',{'class':'dm-version-state'},versionState(st.hdp_version,st.hdp_update_available,st.hdp_latest_version,st.hdp_check_ok,'актуален',state.versionCheck&&state.versionCheck.hdp==='running',st.hdp_update_error))
-    ]),
-    E('div',{'class':'dm-version-line'},[
-      E('span',{'class':'dm-version-name'},'Каталог DNS'),
-      E('span',{'class':'dm-version-state'},catalogVersionState(st.catalog_version,st.catalog_revision,st.catalog_total,st.catalog_update_available,st.catalog_latest_version,st.catalog_latest_rev,st.catalog_check_ok,state.versionCheck&&state.versionCheck.catalog==='running',st.catalog_update_error))
-    ]),
-    E('div',{'class':'dm-version-line'},[
-      E('span',{'class':'dm-version-name'},'Каталог DNSCrypt'),
-      E('span',{'class':'dm-version-state'},state.versionCheck&&state.versionCheck.running&&Number(st.native_catalog_updater)===1
-        ?badge('dm-warn',(st.native_catalog_count==null||st.native_catalog_count===''?'':String(st.native_catalog_count)+' серверов · ')+'проверяется…',true)
-        :Number(st.native_catalog_updater)===0
-          ?badge('dm-muted','не обновляется · DNSCrypt Proxy 2 или модуль обновления не установлен')
-        :st.native_catalog_check==='fail'
-          ?badge('dm-warn','не удалось обновить · сохранён прежний список')
-          :st.native_catalog_source==='none'||st.native_catalog_count==null||st.native_catalog_count===''
-            ?badge('dm-muted','нет данных')
-            :badge(st.native_catalog_check==='ok'?'dm-ok':'dm-muted',String(st.native_catalog_count)+' серверов · '+(st.native_catalog_source==='builtin'?'встроенный набор':'загружен')+(st.native_catalog_updated?' · '+dateText(st.native_catalog_updated):'')))
-    ]),
-    row(state.versionCheck&&state.versionCheck.running?'Предыдущая проверка':'Проверено',dateText(st.components_checked_at)),
-    E('div',{'class':'dm-actions'},[
-      btn(state.versionCheck&&state.versionCheck.running?'Проверяю актуальность…':'Проверить актуальность','cbi-button-neutral',function(){checkUpdate(root,true);},{disabled:!!state.updatingAll||!!(state.versionCheck&&state.versionCheck.running),busy:!!(state.versionCheck&&state.versionCheck.running)}),
-      (state.updatingEngine||yes(st.hdp_check_ok)&&yes(st.hdp_update_available)) ? btn(state.updatingEngine?'Обновляю DNS-движок…':'Обновить DNS-движок','cbi-button-positive',function(){updateEngine(root);},{disabled:!!state.updatingEngine||!!state.updatingAll||!!state.busy||!!(state.versionCheck&&state.versionCheck.running),busy:!!state.updatingEngine}) : null,
-      (state.updatingAll||hasAvailableUpdates(st)) ?
-        btn(state.updatingAll?'Обновляю…':'Обновить','cbi-button-positive',function(){updateAll(root);},{disabled:!!state.updatingAll||!!state.busy||!!(state.versionCheck&&state.versionCheck.running),busy:!!state.updatingAll}) :
-        null
-    ].filter(Boolean)),
-    state.updateNotice?E('div',{'class':'dm-inline-msg '+state.updateNotice.type},state.updateNotice.text):null,
-    state.pageNotice.overview?E('div',{'class':'dm-inline-msg error'},state.pageNotice.overview):null
-  ].filter(Boolean));
-
+  var verCard=buildVersionsCard(root,st);
   var sysCard=buildSystemCard(st);
   e.appendChild(E('h2',{'class':'dm-overview-heading'},'Обзор'));
   e.appendChild(E('p',{'class':'dm-overview-subtitle'},'Состояние DNS, настройки и информация о системе.'));
@@ -10215,53 +10246,65 @@ function scheduleBackgroundStatus(root,initial){
     });
   },0);
 }
+function paintVersionCheckOnDashboard(root){
+  if(currentRoute()!=='dashboard')return;
+  var target=window.dmCurrentRoot||root;
+  if(rootAlive(target))repaintVersionsCard(target,window.dmState||{});
+}
+
+function finishVersionCheck(root,result,error){
+  var check=state.versionCheck;
+  check.running=false;
+  check.type='error';
+  if(error)check.message=withRpcError('Результат проверки актуальности не подтверждён.',error);
+  else if(!result||!result.ok)check.message=(result&&result.error)||'Проверка актуальности не выполнена.';
+  else{
+    // The version worker returns status_json; merge only version fields so
+    // finishing a check never repaints DNS state or replaces the open map.
+    function withVersions(st){
+      var copy=Object.assign({},st);
+      Object.keys(result).forEach(function(key){
+        if(/^(?:manager_(?:version|latest_version|check_ok|update_available|update_error)|luci_(?:version|latest_version|update_checked(?:_at)?|update_available|update_error)|hdp_(?:version|latest_version|check_ok|update_available|update_error)|catalog_(?:version|revision|total|latest_(?:version|rev|total)|check_ok|update_available|update_error)|native_catalog_(?:count|updated|source|check|updater)|components_checked_at)$/.test(key)){
+          if(key.indexOf('hdp_')===0&&(st.dnscrypt_engine==='dnscrypt-proxy2')!==(result.dnscrypt_engine==='dnscrypt-proxy2'))return;
+          copy[key]=result[key];
+        }
+      });
+      return copy;
+    }
+    var cached=window.dmRouteCache&&window.dmRouteCache.dashboard;
+    if(cached&&cached.data)cached.data=withVersions(cached.data);
+    if(currentRoute()==='dashboard'&&window.dmState)window.dmState=withVersions(window.dmState);
+    if(result.manager_update_error||result.luci_update_error||result.hdp_update_error||result.catalog_update_error||(yes(result.native_catalog_updater)&&result.native_catalog_check==='fail')){
+      check.type='info';check.message='Проверка завершена не по всем источникам. Подробности в строках выше.';
+    }else if(!yes(result.manager_check_ok)||!yes(result.luci_update_checked)||!yes(result.catalog_check_ok)||(result.hdp_version&&!yes(result.hdp_check_ok))){
+      check.type='info';check.message='Проверка завершена. По части компонентов нет результата.';
+    }else{
+      check.type='ok';check.message=hasAvailableUpdates(result)||(yes(result.hdp_check_ok)&&yes(result.hdp_update_available))?'Проверка завершена: есть обновления.':'Проверка завершена. Новых версий не найдено.';
+    }
+  }
+  paintVersionCheckOnDashboard(root);
+}
+
 function checkUpdate(root,force){
   if(state.updatingAll||(state.versionCheck&&state.versionCheck.running))return;
   globalUpdateNotice('', 'info');
-  state.versionCheck={running:true,manager:'running',luci:'running',hdp:'running',catalog:'running',started:Date.now(),job:''};
-  renderOverview(root,window.dmState||{});
-  callUpdateCheck(force?1:0).then(awaitSettingResult).then(function(r){
-    state.versionCheck.manager='done';
-    state.versionCheck.luci='done';
-    state.versionCheck.hdp='done';
-    state.versionCheck.catalog='done';
-    state.versionCheck.running=false;
-    state.versionCheck.error=!(r&&r.ok);
-    if(r&&r.ok){
-      state.pageNotice.overview='';
-      return refresh(root,true);
-    }else{
-      state.pageNotice.overview=(r&&r.error)||'Проверка актуальности не выполнена.';
-      renderOverview(root,window.dmState||{});
-    }
-  }).catch(function(err){
-    state.versionCheck.manager='done';
-    state.versionCheck.luci='done';
-    state.versionCheck.hdp='done';
-    state.versionCheck.catalog='done';
-    state.versionCheck.running=false;
-    state.versionCheck.error=true;
-    state.pageNotice.overview=withRpcError('Проверка актуальности не выполнена.',err);
-    renderOverview(root,window.dmState||{});
-  });
+  state.versionCheck={running:true};
+  paintVersionCheckOnDashboard(root);
+  return callUpdateCheck(force?1:0).then(awaitSettingResult).then(function(r){
+    finishVersionCheck(root,r);
+  },function(err){finishVersionCheck(root,null,err);});
 }
 
 function resumeVersionCheck(root){
   if(state.versionResumeStarted||!rootAlive(root))return;
   state.versionResumeStarted=true;
-  callJob('version').then(function(j){
+  return callJob('version').then(function(j){
     if(!j||!j.ok||j.status!=='running'||state.updatingAll||(state.versionCheck&&state.versionCheck.running))return;
-    state.versionCheck={running:true,manager:'running',luci:'running',hdp:'running',catalog:'running',job:'version'};
-    renderOverview(root,window.dmState||{});
+    state.versionCheck={running:true};
+    paintVersionCheckOnDashboard(root);
     return awaitSettingResult({ok:true,job:'version'}).then(function(r){
-      state.versionCheck.running=false;
-      if(!r||!r.ok)state.pageNotice.overview=(r&&r.error)||'Проверка актуальности не выполнена.';
-      return refresh(root,true);
-    }).catch(function(err){
-      state.versionCheck.running=false;
-      state.pageNotice.overview=withRpcError('Результат проверки версий неизвестен.',err);
-      if(rootAlive(root))renderOverview(root,window.dmState||{});
-    });
+      finishVersionCheck(root,r);
+    },function(err){finishVersionCheck(root,null,err);});
   }).catch(function(){});
 }
 
