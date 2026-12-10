@@ -7575,13 +7575,9 @@ function buildDnsFlow(st,crypt){
     ]),
     E('details',{'class':'dm-flow-details','hidden':on?null:'','open':state.flowHistoryOpen?'':null,toggle:function(e){
       if(e.currentTarget.isConnected)state.flowHistoryOpen=e.currentTarget.open;
-      if(!e.currentTarget.open)flow.__dmHistoryHover=false;
     }},[
       E('summary',{},'Последние запросы'),
-      E('div',{'class':'dm-flow-history','aria-label':'Последние DNS-запросы',
-        pointerenter:function(e){if(e.pointerType==='mouse')flow.__dmHistoryHover=true;},
-        pointerleave:function(e){if(e.pointerType==='mouse')flow.__dmHistoryHover=false;}
-      },E('p',{'class':'dm-mini'},'Пока нет записей.'))
+      E('div',{'class':'dm-flow-history','aria-label':'Последние DNS-запросы'},E('p',{'class':'dm-mini'},'Пока нет записей.'))
     ])
   ]);
   flow.__dmFlowPorts=crypt?{}:flowDestinations(st);
@@ -7640,7 +7636,7 @@ function renderDnsFlowHistory(panel,events,selected){
   });
 }
 function clearDnsFlowHistory(panel){
-  panel.__dmFlowRows=null; panel.__dmLastSignature=''; panel.__dmSelectedKey=''; panel.__dmHistoryHover=false;
+  panel.__dmFlowRows=null; panel.__dmLastSignature=''; panel.__dmSelectedKey='';
   panel.querySelector('.dm-flow-history').innerHTML='';showDnsFlowEvent(panel,null,false);
 }
 function setDnsFlowJournal(panel,on){
@@ -7667,7 +7663,8 @@ function paintDnsFlow(panel,r){
   var sample=panel.querySelector('.dm-flow-sample'), list=panel.querySelector('.dm-flow-history');
   // Do not move rows under the pointer or tear down the focused control while it is in use.
   // Leave the previous response intact; the next poll paints the newest snapshot on release.
-  var held=panel.__dmFlowRows!=null&&(panel.__dmHistoryHover||list.contains(document.activeElement));
+  var hovered=window.matchMedia&&window.matchMedia('(hover: hover)').matches&&list.matches(':hover');
+  var held=panel.__dmFlowRows!=null&&(hovered||list.contains(document.activeElement));
   if(!r||r.ok!==true||r.flow_engine!==panel.getAttribute('data-dm-flow-engine')){
     if(held)return;
     clearDnsFlowHistory(panel);list.appendChild(E('p',{'class':'dm-mini'},'История пока недоступна.'));

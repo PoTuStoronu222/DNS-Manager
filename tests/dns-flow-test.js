@@ -5,6 +5,7 @@ let reads = 0, hidden = false, route = 'dashboard', result, waiter;
 const scope = {
   E: (tag, attrs, children) => ({tag, attrs, children}),
   state:{}, L: {url: path => path}, yes: v => v === 1,
+  window:{matchMedia:() => ({matches:true})},
   rootAlive: () => true, document: {get hidden(){ return hidden; }},
   currentRoute: () => route, stripAnsi: String,
   callLog: (...args) => {
@@ -44,7 +45,7 @@ assert.equal(detailsOf(scope.buildDnsFlow({hdp_query_log:1},false)).attrs.open,'
 historyShell.attrs.toggle({currentTarget:{isConnected:true,open:false}});
 assert.equal(detailsOf(scope.buildDnsFlow({hdp_query_log:1},false)).attrs.open,null);
 
-function node(attrs={}){return {attrs,setAttribute(n,v){attrs[n]=v;},getAttribute(n){return attrs[n];},removeAttribute(n){delete attrs[n];},contains(){return false;},appendChild(){}};}
+function node(attrs={}){return {attrs,setAttribute(n,v){attrs[n]=v;},getAttribute(n){return attrs[n];},removeAttribute(n){delete attrs[n];},contains(){return false;},matches(){return !!this.hovered;},appendChild(){}};}
 const nodes = Object.fromEntries(['.dm-flow-sample','.dm-flow-grid','.dm-flow-mode','.dm-flow-result a','.dm-flow-upstream strong','.dm-flow-upstream span','.dm-flow-client strong','.dm-flow-client span','.dm-flow-engine span','.dm-flow-history','.dm-flow-details','.dm-flow-legend-note'].map(k=>[k,node()]));
 const grid=nodes['.dm-flow-grid'], sample=nodes['.dm-flow-sample'];
 const panel=Object.assign(node({'data-dm-flow-enabled':'1','data-dm-flow-engine':'dnscrypt'}),{querySelector:k=>nodes[k]});
@@ -82,10 +83,11 @@ async function run(){
   assert.equal(grid.attrs['data-pulse'],undefined,'historical entries must not animate');
   assert.match(sample.textContent,/one\.test/);
   result=fixture(line1+'\n'+line2);
-  panel.__dmHistoryHover=true;await scope.pollDnsFlow(root);
+  const list=nodes['.dm-flow-history'];
+  list.hovered=true;await scope.pollDnsFlow(root);
   assert.match(sample.textContent,/one\.test/,'history is stationary until the pointer leaves');
   assert.equal(panel.__dmFlowRows,line1);
-  panel.__dmHistoryHover=false;await scope.pollDnsFlow(root);
+  list.hovered=false;await scope.pollDnsFlow(root);
   assert.equal(grid.attrs['data-pulse'],'23');
   assert.equal(nodes['.dm-flow-upstream strong'].textContent,'cloudflare');
   result=fixture(line2+'\n<invalid>');await scope.pollDnsFlow(root);
