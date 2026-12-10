@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.74
+# Version: 3.30.75
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.74"
+VERSION="3.30.75"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.74"
+SELF_VERSION="3.30.75"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -2701,27 +2701,39 @@ fetch_raw_url() {
     return 0
 }
 
-fetch_url() {
-    _out="$1"
-    rm -f "$_out" 2>/dev/null || true
-    _cb="$(date +%s 2>/dev/null || printf 0)-$$"
-    case "$COMPANION_URL" in
-        *\?*) _fetch_url="${COMPANION_URL}&_dmcb=$_cb" ;;
-        *) _fetch_url="${COMPANION_URL}?_dmcb=$_cb" ;;
-    esac
-    if command -v curl >/dev/null 2>&1; then
-        curl -fsSL --connect-timeout 5 --max-time 30 -H 'User-Agent: DNS-Manager-LuCI' -H 'Cache-Control: no-cache' -o "$_out" "$_fetch_url" >/dev/null 2>&1
-    elif command -v wget >/dev/null 2>&1; then
-        wget -q -T 30 --header='User-Agent: DNS-Manager-LuCI' --header='Cache-Control: no-cache' -O "$_out" "$_fetch_url" >/dev/null 2>&1
-    elif command -v uclient-fetch >/dev/null 2>&1; then
-        uclient-fetch -q -O "$_out" "$_fetch_url" >/dev/null 2>&1
-    else
-        return 1
-    fi
-    [ -s "$_out" ] || return 1
-    [ "$(wc -c < "$_out" 2>/dev/null | tr -d ' ')" -le 2097152 ] 2>/dev/null || return 1
-    return 0
-}
+fetch_url() (
+    target="$1"
+    attempt=1
+    while [ "$attempt" -le 2 ]; do
+        rm -f "$target" || return 1
+        limit=20
+        [ "$attempt" = 1 ] || limit=10
+        cache_key="$(date +%s 2>/dev/null || printf 0)-$$-$attempt"
+        case "$COMPANION_URL" in
+            *\?*) url="$COMPANION_URL&_dmcb=$cache_key" ;;
+            *) url="$COMPANION_URL?_dmcb=$cache_key" ;;
+        esac
+        rc=0
+        if command -v curl >/dev/null 2>&1; then
+            curl -fsSL --connect-timeout 5 --max-time "$limit" -H 'User-Agent: DNS-Manager-LuCI' -H 'Cache-Control: no-cache' -o "$target" "$url" >/dev/null 2>&1 || rc=$?
+        elif command -v wget >/dev/null 2>&1; then
+            wget -q -T "$limit" --header='User-Agent: DNS-Manager-LuCI' --header='Cache-Control: no-cache' -O "$target" "$url" >/dev/null 2>&1 || rc=$?
+        elif command -v uclient-fetch >/dev/null 2>&1; then
+            uclient-fetch -q -T "$limit" -O "$target" "$url" >/dev/null 2>&1 || rc=$?
+        else
+            return 1
+        fi
+        if [ "$rc" = 0 ] && [ -s "$target" ]; then
+            size="$(wc -c < "$target" 2>/dev/null | tr -d ' ')"
+            if [ "$size" -le 2097152 ] 2>/dev/null; then return 0; fi
+            rm -f "$target"
+            return 2
+        fi
+        attempt=$((attempt + 1))
+    done
+    rm -f "$target"
+    return 1
+)
 validate_candidate() {
     _f="$1"
     head -n1 "$_f" 2>/dev/null | grep -q '^#!/bin/sh$' || return 1
@@ -3080,6 +3092,8 @@ update_all_json() {
     fi
     _message=""
     _failed=""
+    _any_changed=false
+    _luci_changed=false
 
     [ "${DM_BACKGROUND_ID:-}" != update ] || job_write update name 'DNS Manager'
     _old_m="$(manager_version 2>/dev/null || true)"
@@ -3087,6 +3101,7 @@ update_all_json() {
     _new_m="$(manager_version 2>/dev/null || true)"
     case "$(json_update_state "$_mr")" in
         updated)
+            _any_changed=true
             if [ -n "$_old_m" ] && [ -n "$_new_m" ] && [ "$_new_m" != "$_old_m" ]; then append_update_message "DNS Manager $_old_m → $_new_m"; else append_update_message "DNS Manager обновлён"; fi
             ;;
         current) append_update_message "DNS Manager $_old_m · актуален" ;;
@@ -3101,6 +3116,7 @@ update_all_json() {
         _new_h="$(package_version https-dns-proxy 2>/dev/null || true)"
         case "$(json_update_state "$_hr")" in
             updated)
+                _any_changed=true
                 if [ -n "$_old_h" ] && [ -n "$_new_h" ] && [ "$_new_h" != "$_old_h" ]; then append_update_message "Защищённый DNS $_old_h → $_new_h"; else append_update_message "Защищённый DNS обновлён"; fi
                 ;;
             current) append_update_message "Защищённый DNS $_old_h · актуален" ;;
@@ -3117,7 +3133,7 @@ update_all_json() {
         _new_cv="$(catalog_version 2>/dev/null || true)"
         _new_cr="$(catalog_revision 2>/dev/null || true)"
         case "$_rc" in
-            0) append_update_message "Каталог DNS $_old_cv rev.$_old_cr → $_new_cv rev.$_new_cr" ;;
+            0) _any_changed=true; append_update_message "Каталог DNS $_old_cv rev.$_old_cr → $_new_cv rev.$_new_cr" ;;
             2) append_update_message "Каталог DNS $_old_cv rev.$_old_cr · актуален" ;;
             *) append_failure_message "Каталог DNS: не удалось обновить" ;;
         esac
@@ -3128,6 +3144,8 @@ update_all_json() {
     _new_l="$(read_installed_luci_version)"
     case "$(json_update_state "$_lr")" in
         updated)
+            _any_changed=true
+            _luci_changed=true
             if [ -n "$_old_l" ] && [ -n "$_new_l" ] && [ "$_new_l" != "$_old_l" ]; then append_update_message "LuCI $_old_l → $_new_l"; else append_update_message "LuCI обновлена"; fi
             ;;
         current) append_update_message "LuCI $_old_l · актуальна" ;;
@@ -3138,12 +3156,16 @@ update_all_json() {
     if [ -n "$_failed" ]; then
         [ -n "$_message" ] && _message="$_message; "
         _message="$_message""Ошибки: $_failed"
-        printf '%s' '{"ok":false,"updated":false,"message":'
+        printf '{"ok":false,"updated":%s,"reload":%s,"message":' "$_any_changed" "$_luci_changed"
         json_quote "$_message"
         printf '%s' '}'
     else
-        printf '%s' '{"ok":true,"updated":true,"message":'
-        json_quote "${_message:-Обновление завершено.}"
+        printf '{"ok":true,"updated":%s,"reload":%s,"message":' "$_any_changed" "$_luci_changed"
+        if [ "$_any_changed" = false ]; then
+            json_quote "Обновления не нужны. ${_message}"
+        else
+            json_quote "${_message:-Обновление завершено.}"
+        fi
         printf '%s' '}'
     fi
 }
@@ -3217,16 +3239,24 @@ update_manager_json() (
     restore=0
     printf '{"ok":true,"updated":true,"version":'; json_quote "$latest"; printf '}'
 )
-update_json() {
+update_json() (
     if ! acquire_runtime_lock "$RUNTIME_DIR/update.lock"; then
         json_error "Обновление LuCI уже выполняется"; return
     fi
-    trap 'release_runtime_lock "$RUNTIME_DIR/update.lock"' EXIT INT TERM
-    _installed="$(read_installed_luci_version)"
     _tmp="$TMP_ROOT/companion-update.$$"
-    if ! fetch_url "$_tmp" || ! validate_candidate "$_tmp"; then
-        rm -f "$_tmp" 2>/dev/null || true
-        json_error "Новая версия не прошла проверку"; return
+    _log="$TMP_ROOT/companion-update.log"
+    trap 'rm -f "$_tmp" "$_log"; release_runtime_lock "$RUNTIME_DIR/update.lock"' EXIT
+    trap 'exit 130' HUP INT TERM
+    _installed="$(read_installed_luci_version)"
+    _fetch_rc=0
+    fetch_url "$_tmp" || _fetch_rc=$?
+    case "$_fetch_rc" in
+        0) ;;
+        2) json_error "Файл обновления LuCI превышает допустимый размер"; return ;;
+        *) json_error "Не удалось скачать обновление LuCI с GitHub после повторной попытки"; return ;;
+    esac
+    if ! validate_candidate "$_tmp"; then
+        json_error "Скачанный файл обновления LuCI не прошёл проверку"; return
     fi
     _latest="$(sed -n 's/^# Version:[[:space:]]*//p' "$_tmp" 2>/dev/null | head -n1)"
     if [ -z "$_latest" ] || [ "$(version_gt "$_latest" "$_installed")" != 1 ]; then
@@ -3234,7 +3264,6 @@ update_json() {
         printf '{"ok":true,"updated":false,"version":'; json_quote "$_installed"; printf ',"message":'; json_quote "DNS Manager LuCI уже актуальна"; printf '}'
         return
     fi
-    _log="$TMP_ROOT/companion-update.log"
     rm -f "$_log" 2>/dev/null || true
     if ! DNS_MANAGER_SOURCE_REF="$_dm_ref" DNS_MANAGER_LUCI_SKIP_RPC_RELOAD=1 sh "$_tmp" update >"$_log" 2>&1; then
         _detail="$(tail -n 12 "$_log" 2>/dev/null | awk 'BEGIN{ORS=" "} {print}' | cut -c1-900)"
@@ -3261,7 +3290,7 @@ update_json() {
     printf 'installed=%s\nlatest=%s\navailable=0\nchecked_at=%s\n' "$_after" "$_after" "$_update_ts" >> "$_state_tmp"
     mv "$_state_tmp" "$UPDATE_STATE" 2>/dev/null || rm -f "$_state_tmp" 2>/dev/null || true
     printf '{"ok":true,"updated":true,"version":'; json_quote "$_after"; printf '}'
-}
+)
 
 result_for_id() {
     _id="$1"
@@ -6744,7 +6773,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.74
+// DNS Manager LuCI common module version: 3.30.75
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -10349,7 +10378,13 @@ function watchBackground(root,id){
       if(id==='update'){
         state.updatingAll=running;
         var msg=j.name?'Обновляю: '+j.name+'…':'Обновление выполняется на роутере…';
-        if(!running){try {var result=JSON.parse(j.output||'{}');msg=result.message||result.error||'Обновление завершено.';}catch(e){msg=j.result==='ok'?'Обновление завершено.':'Не удалось завершить обновление.';}if(j.result==='ok')msg+=' Обновите страницу для загрузки нового интерфейса.';}
+        if(!running){
+          try {
+            var result=JSON.parse(j.output||'{}');
+            msg=result.message||result.error||(j.result==='ok'?'Обновление завершено.':'Не удалось завершить обновление.');
+            if(result.reload===true)msg+=' Обновите страницу для загрузки нового интерфейса.';
+          } catch(e) {msg=j.result==='ok'?'Обновление завершено.':'Не удалось завершить обновление.';}
+        }
         if(running)globalUpdateNotice(msg,'info');
         else if(j.result==='ok')showUpdateResult(root,j,msg);
         else globalUpdateNotice(msg,'error');
@@ -11414,7 +11449,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.74
+// DNS Manager LuCI version: 3.30.75
 return view.extend({
   load: DM.load,
   render: DM.render,

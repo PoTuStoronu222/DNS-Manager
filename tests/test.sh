@@ -544,7 +544,7 @@ awk '/^update_hdp_json\(\) \{/ { capture=1 }
      capture { print }
      /^update_catalog_json\(\) \{/ && capture { exit }' "$tmp/backend.sh" > "$tmp/update_hdp.sh"
 grep -Fq 'package_update_index ||' "$tmp/update_hdp.sh" || fail "https-dns-proxy update does not refresh package index before candidate lookup"
-awk '/^update_json\(\) \{/ { capture=1 }
+awk '/^update_json\(\) \(/ { capture=1 }
      capture { print }
      /^result_for_id\(\) \{/ && capture { exit }' "$tmp/backend.sh" > "$tmp/luci_self_update.sh"
 if grep -Fq '/etc/init.d/rpcd restart' "$tmp/luci_self_update.sh"; then
@@ -673,6 +673,7 @@ awk '/^catalog_validate_file\(\) \{/,/^}/' dns-manager.sh > "$tmp/catalog_valida
 sh tests/catalog-audit-update-test.sh || fail "catalog upgrade or fallback failed"
 sh tests/catalog-update-engines-test.sh "$tmp/backend.sh" || fail "catalog update with both engines"
 python3 tests/manager-atomic-update-test.py || fail "atomic manager update"
+python3 tests/luci-update-result-test.py || fail "LuCI update result, fetch and cleanup"
 sh tests/watchdog-migration-settings-test.sh || fail "watchdog migration settings"
 sed -n '/^DNSCAT_REF=/,/^DNSCAT_URL=/p' dns-manager.sh > "$tmp/catalog_ref.sh"
 ( DNS_MANAGER_SOURCE_REF=test/doh-catalog-audit; . "$tmp/catalog_ref.sh"; case "$DNSCAT_URL" in */test/doh-catalog-audit/catalogs/*) :;; *) exit 1;; esac ) || fail "test installer does not load its own catalog"

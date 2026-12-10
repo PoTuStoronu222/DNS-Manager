@@ -8,7 +8,7 @@ import tempfile
 
 root = Path(__file__).resolve().parent.parent
 luci = (root / "dns-manager-luci.sh").read_text()
-fn = luci[luci.index("update_manager_json() ("):luci.index("update_json() {", luci.index("update_manager_json() ("))]
+fn = luci[luci.index("update_manager_json() ("):luci.index("\n)\n", luci.index("update_manager_json() (")) + 3]
 core = (root / "dns-manager.sh").read_text()
 auto = core[core.index("auto_update_manager() {"):core.index("# ==========================================\nlog_msg()")]
 old = '#!/bin/sh\nVERSION="4.51.13"\ncase "$1" in\n__watchdog-migrate)\n exit 0;;\nesac\n'
