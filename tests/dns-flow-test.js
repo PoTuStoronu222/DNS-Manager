@@ -1,0 +1,74 @@
+'use strict';
+const fs = require('fs'), vm = require('vm'), assert = require('node:assert/strict');
+const src = fs.readFileSync(process.argv[2], 'utf8');
+let reads = 0, hidden = false, route = 'dashboard', result, waiter;
+const scope = {
+  E: (tag, attrs, children) => ({tag, attrs, children}),
+  L: {url: path => path}, yes: v => v === 1,
+  rootAlive: () => true, document: {get hidden(){ return hidden; }},
+  currentRoute: () => route, stripAnsi: String,
+  callLog: (...args) => {
+    assert.deepEqual(args,[8,'','flow']);
+    reads++;
+    return waiter || Promise.resolve(result);
+  }
+};
+vm.createContext(scope);
+vm.runInContext(src.slice(src.indexOf('function flowLogEvent('),src.indexOf('function renderOverview(')),scope);
+const log = (stamp, name, server, status='PASS', source='127.0.0.1') =>
+  `[2026-12-10 12:28:${stamp}]\t${source}\t"${name}"\tAAAA\t${status}\t8ms\t"${server}"`;
+const line1 = log('01','one.test','quad9');
+const line2 = log('02','two.test','cloudflare');
+assert.equal(scope.flowLogEvent('dnscrypt',line1).edges,'23');
+assert.equal(scope.flowLogEvent('dnscrypt',log('01','cache.test','-')).server,'');
+assert.equal(scope.flowLogEvent('dnscrypt',log('01','cache.test','-')).edges,'2');
+assert.equal(scope.flowLogEvent('dnscrypt',log('01','blocked.test','quad9','CLOAK')).server,'');
+assert.equal(scope.flowLogEvent('dnscrypt',log('01','direct.test','quad9','PASS','192.0.2.2')).edges,'3');
+assert.equal(scope.flowLogEvent('dnscrypt',line1.split('\t').slice(0,5).join('\t')).edges,'2');
+assert.equal(scope.flowLogEvent('dnscrypt','broken row'),null);
+assert.equal(scope.flowLogEvent('dnsmasq','Thu user.info dnsmasq[32]: query[A] dom.test from 192.0.2.1').edges,'1');
+assert.equal(scope.flowLogEvent('dnsmasq','dnsmasq[32]: 5 192.0.2.1/4262 query[AAAA] dom.test from 192.0.2.1').edges,'1');
+assert.equal(scope.flowLogEvent('dnsmasq','dnsmasq[32]: query[A] dom.test from ::1').edges,'');
+assert.equal(scope.flowLogEvent('dnsmasq','dnsmasq[32]: forwarded dom.test to 127.0.0.1#5053'),null);
+assert.equal(scope.buildDnsFlow({dc_query_log:0},true).attrs['data-dm-flow-enabled'],'0');
+assert.equal(scope.buildDnsFlow({hdp_query_log:1},false).attrs['data-dm-flow-engine'],'dnsmasq');
+function node(attrs={}){return {attrs,setAttribute(n,v){attrs[n]=v;},getAttribute(n){return attrs[n];},removeAttribute(n){delete attrs[n];}};}
+const nodes = Object.fromEntries(['.dm-flow-sample','.dm-flow-grid','.dm-flow-mode','.dm-flow-result a','.dm-flow-upstream strong'].map(k=>[k,node()]));
+const grid=nodes['.dm-flow-grid'], sample=nodes['.dm-flow-sample'];
+const panel=Object.assign(node({'data-dm-flow-enabled':'1','data-dm-flow-engine':'dnscrypt'}),{querySelector:k=>nodes[k]});
+const root={querySelector:s=>s==='.dm-dns-flow'||panel.attrs['data-dm-flow-enabled']==='1'?panel:null};
+function fixture(rows){return {ok:true,flow_engine:'dnscrypt',query_status:'enabled',query_log:rows};}
+async function run(){
+  hidden=true;await scope.pollDnsFlow(root);
+  hidden=false;route='catalog';await scope.pollDnsFlow(root);
+  route='dashboard';panel.attrs['data-dm-flow-enabled']='0';await scope.pollDnsFlow(root);
+  assert.equal(reads,0);
+  panel.attrs['data-dm-flow-enabled']='1';
+  result=fixture(line1);await scope.pollDnsFlow(root);
+  assert.equal(grid.attrs['data-pulse'],undefined,'historical entries must not animate');
+  assert.match(sample.textContent,/one\.test/);
+  result=fixture(line1+'\n'+line2);await scope.pollDnsFlow(root);
+  assert.equal(grid.attrs['data-pulse'],'23');
+  assert.equal(nodes['.dm-flow-upstream strong'].textContent,'cloudflare');
+  result=fixture(line2+'\n<invalid>');await scope.pollDnsFlow(root);
+  assert.equal(grid.attrs['data-pulse'],undefined,'unparsed rows must not replay old events');
+  result=fixture(line2+'\n'+log('03','local.test','-'));await scope.pollDnsFlow(root);
+  assert.equal(grid.attrs['data-pulse'],'2');
+  assert.equal(nodes['.dm-flow-upstream strong'].textContent,'Резолверы');
+  let respond;
+  waiter=new Promise(resolve=>{respond=resolve;});
+  const pending=scope.pollDnsFlow(root);
+  const started=reads;await scope.pollDnsFlow(root);assert.equal(reads,started,'overlapping polls');
+  hidden=true;respond(fixture(log('04','hidden.test','quad9')));await pending;
+  assert.match(sample.textContent,/local\.test/);
+  waiter=null;hidden=false;panel.__dmFlowPollAt=0;
+  result=fixture(line1);await scope.pollDnsFlow(root);
+  assert.equal(grid.attrs['data-pulse'],undefined,'do not replay while returning from background');
+  result={...fixture(line2),query_status:'disabled'};await scope.pollDnsFlow(root);
+  assert.equal(panel.attrs['data-dm-flow-enabled'],'0');
+  assert.match(sample.textContent,/выключен/);
+  assert.equal(grid.attrs['data-pulse'],undefined);
+  assert.match(nodes['.dm-flow-result a'].attrs.href,/network$/);
+  console.log('DNS flow: OK');
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});

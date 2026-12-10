@@ -425,6 +425,8 @@ node tests/navigation-test.js "$tmp/common.js" || fail "navigation and busy fall
 node tests/dnscrypt-luci-state-test.js || fail "device DNS and DNSCrypt LuCI state"
 node tests/version-check-display-test.js "$tmp/common.js" || fail "version check display"
 node tests/loading-indicator-test.js "$tmp/common.js" || fail "loading indicators"
+node tests/dns-flow-test.js "$tmp/common.js" || fail "DNS flow map"
+sh tests/dns-flow-rpc-test.sh || fail "DNS flow bounded log RPC"
 node tests/catalog-background-display-test.js "$tmp/common.js" || fail "automatic catalog refresh"
 sh tests/catalog-status-race-test.sh || fail "catalog status completion race"
 ok "button result and error display across dashboard, profiles and catalog"
