@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.48
+# Version: 3.30.49
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.48"
+VERSION="3.30.49"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.48"
+SELF_VERSION="3.30.49"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -5702,7 +5702,17 @@ flow_log_json() {
         if [ "$(uci -q get dns-manager.global.hdp_query_log 2>/dev/null || :)" = 1 ] &&
            [ "$(uci -q get 'dhcp.@dnsmasq[0].logqueries' 2>/dev/null || :)" = 1 ]; then
             _flow_status=enabled
-            _flow_rows="$(logread -e 'dnsmasq.*query\[' 2>/dev/null | tail -n 8 | cut -c1-1024)"
+            # Keep LAN request samples even when periodic router probes fill
+            # the end of the log. Filter loopback before taking the last rows.
+            _flow_rows="$(logread -e 'dnsmasq.*query\[' 2>/dev/null | awk '
+                {
+                    for (i=1;i+3<=NF;i++) if ($i ~ /^query\[/ && $(i+2)=="from") {
+                        addr=tolower($(i+3))
+                        if (addr !~ /^(127\.|::ffff:127\.)/ && addr != "::1") print
+                        break
+                    }
+                }
+            ' | tail -n 8 | cut -c1-1024)"
         fi
     fi
     printf '{"ok":true,"flow_engine":"%s","query_status":"%s","query_log":' "$_flow_engine" "$_flow_status"
@@ -6586,7 +6596,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.48
+// DNS Manager LuCI common module version: 3.30.49
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -6837,7 +6847,7 @@ function injectStyle(root){
   '.dm-flow-wire:before{content:"";height:1px;width:100%;background:var(--design-line)}'+
   '.dm-flow-wire:after{content:"";position:absolute;right:2px;width:5px;height:5px;border-right:1px solid var(--design-line);border-top:1px solid var(--design-line);transform:rotate(45deg)}'+
   '.dm-flow-wire i{position:absolute;inset:auto auto auto 0;width:7px;height:7px;border-radius:50%;background:var(--dm-flow-accent);box-shadow:0 0 12px var(--dm-flow-accent);opacity:0}'+
-  '.dm-flow-grid[data-pulse*="1"] .dm-flow-wire-1 i,.dm-flow-grid[data-pulse*="2"] .dm-flow-wire-2 i,.dm-flow-grid[data-pulse*="3"] .dm-flow-wire-3 i{animation:var(--dm-flow-motion) .7s ease-out both}'+
+  '.dm-flow-grid[data-pulse*="1"] .dm-flow-wire-1 i,.dm-flow-grid[data-pulse*="2"] .dm-flow-wire-2 i,.dm-flow-grid[data-pulse*="3"] .dm-flow-wire-3 i{animation:var(--dm-flow-motion) 1.6s ease-out both}'+
   '.dm-flow-grid[data-pulse*="3"] .dm-flow-upstream{border-color:var(--dm-flow-accent)}'+
   '.dm-flow-grid[data-pulse="23"] .dm-flow-wire-3 i{animation-delay:.45s}'+
   '@keyframes dm-flow-x{0%{left:0;opacity:0}20%,80%{opacity:1}100%{left:calc(100% - 7px);opacity:0}}'+
@@ -7308,7 +7318,7 @@ function flowLogEvent(engine,line){
     return {name:f[2].replace(/^"(.*)"$/,'$1'),type:f[3],source:'DNSCrypt · '+f[4],server:named?server:'',edges:(/^127\.|^::1$/.test(f[1])?'2':'')+(named?'3':'')};
   }
   var q=line.match(/\bdnsmasq(?:-dhcp)?(?:\[\d+\])?:\s+(?:\d+\s+\S+\s+)?query\[([^\]]+)\]\s+(\S+)\s+from\s+(\S+)/);
-  return q?{name:q[2],type:q[1],source:'Запрос в dnsmasq',server:'',edges:/^127\.|^::1$/.test(q[3])?'':'1'}:null;
+  return q&&!/^(127\.|::ffff:127\.|::1$)/i.test(q[3])?{name:q[2],type:q[1],source:'Запрос устройства в dnsmasq',server:'',edges:'1'}:null;
 }
 function buildDnsFlow(st,crypt){
   function node(n,title,desc,cls){
@@ -7363,7 +7373,7 @@ function paintDnsFlow(panel,r){
   }
   var latest=lastEvent(rows),event=latest.event;
   server.textContent=event&&event.server?event.server:'Резолверы';
-  sample.textContent=event?'Последняя запись: '+event.name+' · '+event.type+' · '+event.source+(event.server?' · сервер указан в журнале':''):'В журнале пока нет записей';
+  sample.textContent=event?'Последняя запись: '+event.name+' · '+event.type+' · '+event.source+(event.server?' · сервер указан в журнале':''):(r.flow_engine==='dnsmasq'?'Жду запросы от устройств':'В журнале пока нет записей');
   grid.removeAttribute('data-pulse');
   // The initial snapshot is history. Replay only when a read sees a new entry.
   if(prev!=null&&event&&event.edges&&lastEvent(prev).row!==latest.row){
@@ -10732,7 +10742,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.48
+// DNS Manager LuCI version: 3.30.49
 return view.extend({
   load: DM.load,
   render: DM.render,

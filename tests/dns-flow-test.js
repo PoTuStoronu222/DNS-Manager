@@ -28,7 +28,9 @@ assert.equal(scope.flowLogEvent('dnscrypt',line1.split('\t').slice(0,5).join('\t
 assert.equal(scope.flowLogEvent('dnscrypt','broken row'),null);
 assert.equal(scope.flowLogEvent('dnsmasq','Thu user.info dnsmasq[32]: query[A] dom.test from 192.0.2.1').edges,'1');
 assert.equal(scope.flowLogEvent('dnsmasq','dnsmasq[32]: 5 192.0.2.1/4262 query[AAAA] dom.test from 192.0.2.1').edges,'1');
-assert.equal(scope.flowLogEvent('dnsmasq','dnsmasq[32]: query[A] dom.test from ::1').edges,'');
+for (const addr of ['::1','127.0.0.1','::ffff:127.0.0.1']) {
+  assert.equal(scope.flowLogEvent('dnsmasq',`dnsmasq[32]: 201 ${addr}/37047 query[AAAA] ya.ru from ${addr}`),null);
+}
 assert.equal(scope.flowLogEvent('dnsmasq','dnsmasq[32]: forwarded dom.test to 127.0.0.1#5053'),null);
 assert.equal(scope.buildDnsFlow({dc_query_log:0},true).attrs['data-dm-flow-enabled'],'0');
 assert.equal(scope.buildDnsFlow({hdp_query_log:1},false).attrs['data-dm-flow-engine'],'dnsmasq');
@@ -69,6 +71,17 @@ async function run(){
   assert.match(sample.textContent,/выключен/);
   assert.equal(grid.attrs['data-pulse'],undefined);
   assert.match(nodes['.dm-flow-result a'].attrs.href,/network$/);
+  panel.attrs['data-dm-flow-enabled']='1';
+  panel.attrs['data-dm-flow-engine']='dnsmasq';
+  const client='Thu Dec 10 09:53:47 2026 daemon.info dnsmasq[1]: 196 192.168.1.125/62276 query[A] example.org from 192.168.1.125';
+  const probe='Thu Dec 10 09:53:51 2026 daemon.info dnsmasq[1]: 198 127.0.0.1/37047 query[A] ya.ru from 127.0.0.1';
+  result={...fixture(probe),flow_engine:'dnsmasq'};
+  await scope.pollDnsFlow(root);
+  assert.match(sample.textContent,/Жду запросы/);
+  result.query_log=client+'\n'+probe;
+  await scope.pollDnsFlow(root);
+  assert.match(sample.textContent,/example\.org/);
+  assert.equal(grid.attrs['data-pulse'],'1','new LAN request still pulses after newer local probes');
   console.log('DNS flow: OK');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});
