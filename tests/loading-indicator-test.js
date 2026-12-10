@@ -65,3 +65,7 @@ if(toggle.attrs.class.includes('dm-setting-saving')||toggle.attrs['aria-busy'])
   throw Error('unrelated toggle must not look busy');
 if(!src.includes('prefers-reduced-motion:reduce){.dm-flow-details[open] .dm-flow-history{animation:none}}'))
   throw Error('history reveal must respect reduced motion');
+
+const map=extract('function buildDnsFlow(st,crypt){','function showDnsFlowEvent(');
+const resultRow=map.slice(map.indexOf("'dm-flow-result'"),map.indexOf("'dm-flow-details'"));
+if(!resultRow.includes('preview?null:')||!resultRow.includes('].filter(Boolean)'))throw Error('map preview must not render a null link as text');
