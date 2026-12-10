@@ -487,8 +487,6 @@ ok "dashboard uses one complete status RPC and preserves DNS ownership"
 # Selected slot assignments must remain visible even when live DoH-instance
 # detection cannot associate one of the running instances with its slot.
 grep -Fq 'function displayDnsRows(st){' "$tmp/common.js" || fail "selected-DNS display normalizer is missing"
-awk '/^function renderOverview\(root,st\)/,/^}/' "$tmp/common.js" > "$tmp/overview_dns.js"
-grep -Fq 'displayDnsRows(st).forEach(function(d' "$tmp/overview_dns.js" || fail "dashboard DNS list does not use saved slot assignments"
 awk '/^function resolverRows\(st,root\)/,/^}/' "$tmp/common.js" > "$tmp/resolver_rows.js"
 grep -Fq 'rows=displayDnsRows(st)' "$tmp/resolver_rows.js" || fail "DoH tab does not use saved slot assignments"
 COMMON_JS="$tmp/common.js" node <<'NODE' || fail "selected DNS visibility regression"
@@ -724,7 +722,7 @@ grep -Fq "btn('Удалить DNS Manager'" dns-manager-luci.sh || fail "LuCI un
 grep -Fq '"uninstall":{},"uninstall_status":{}' dns-manager-luci.sh || fail "LuCI uninstall RPC is not registered"
 grep -Fq 'ubus call service set' dns-manager-luci.sh || fail "uninstall is not detached under procd"
 awk '/^function renderOverview\(root,st\)/ {p=1} p && /^function / && !/^function renderOverview\(root,st\)/ {exit} p {print}' dns-manager-luci.sh > "$tmp/dashboard_watchdog.js"
-grep -Fq "watchdogSlotResult(st,d.slot||" "$tmp/dashboard_watchdog.js" || fail "DNS rows do not show automatic DNS check results"
+grep -Fq "watchdogSlotResult(st,d.slot||" "$tmp/resolver_rows.js" || fail "DoH resolver rows do not show automatic DNS check results"
 if grep -Fq "dm-watchdog-results" "$tmp/dashboard_watchdog.js"; then fail "duplicate automatic DNS results card remains"; fi
 awk '/^function watchdogSlotResult\(st,slot,id\)/ {p=1} p && /^function / && !/^function watchdogSlotResult\(st,slot,id\)/ {exit} p {print}' dns-manager-luci.sh > "$tmp/watchdog_slot_result.js"
 node - "$tmp/watchdog_slot_result.js" <<'EOF_WD_SLOT_RESULT' || fail "automatic results do not match the current DNS slot"
@@ -1522,9 +1520,10 @@ ok "profile apply does not rerun the selected DNS test"
 
 grep -q ',"ping":' "$tmp/backend.sh" || fail "LuCI DoH instances do not expose saved ping"
 grep -q ',"status":' "$tmp/backend.sh" || fail "LuCI DoH instances do not expose saved test status"
-grep -q "badge('dm-ok','работает')" "$tmp/common.js" || fail "LuCI does not show DNS test state as работает"
-grep -q "badge('dm-bad','не работает')" "$tmp/common.js" || fail "LuCI does not show failed DNS test state as не работает"
-grep -q "badge('dm-off','не проверено')" "$tmp/common.js" || fail "LuCI does not distinguish an untested DNS"
+awk '/^function stateBadge\(status,pingValue\)/,/^}/' "$tmp/common.js" > "$tmp/resolver_state_badge.js"
+grep -Fq "'ответ получен'" "$tmp/resolver_state_badge.js" || fail "LuCI does not show successful DNS checks"
+grep -Fq "badge('dm-bad','недоступен')" "$tmp/resolver_state_badge.js" || fail "LuCI does not show failed DNS checks"
+grep -Fq "badge('dm-off','нет данных')" "$tmp/resolver_state_badge.js" || fail "LuCI does not distinguish an untested DNS"
 if grep -q "dm-doh-state.*запущен" "$tmp/common.js"; then
     fail "LuCI DoH rows still expose process state as пользовательский DNS status"
 fi
@@ -1532,7 +1531,7 @@ if grep -q "dm-doh-state.*остановлен" "$tmp/common.js"; then
     fail "LuCI DoH rows still expose process stop state instead of test state"
 fi
 grep -q "stateBadge(status,ci.ping||d.ping)" "$tmp/common.js" || fail "LuCI does not render DNS test ping in the status badge"
-grep -Fq "E('span',{'class':'dm-doh-state'},statusNode)" "$tmp/common.js" || fail "LuCI DoH page does not render the DNS test status badge"
+grep -A1 -F "E('span',{'class':'dm-doh-state'},[" "$tmp/resolver_rows.js" | grep -q 'statusNode,' || fail "LuCI DoH page does not render the DNS test status badge"
 ok "LuCI DoH rows use test result status and ping"
 awk '/^function forceComponentItem\(st\)\{/,/^function watchdogComponentItem/' "$tmp/common.js" > "$tmp/force_component.js"
 if grep -q "setSetting('force'" "$tmp/force_component.js"; then

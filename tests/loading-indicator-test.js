@@ -11,3 +11,11 @@ if (!pending.attrs.class.includes('dm-pending') || pending.attrs['aria-busy'] !=
 if (blocked.attrs.class.includes('dm-pending') || blocked.attrs['aria-busy']) throw Error('disabled button appears to be running');
 if (!src.includes('@media(prefers-reduced-motion:reduce)')) throw Error('reduced motion not supported');
 console.log('loading indicators: OK');
+const overview=extract('function renderOverview(root,st){','function resolverRows(st,root){');
+if(overview.includes("card('Общий набор'")||!overview.includes('e.appendChild(statusCard)'))throw Error('dashboard pool card was not removed');
+if(!overview.includes('dm-versions-scan')||!src.includes('@keyframes dm-version-sweep'))throw Error('version check has no activity strip');
+const meters=extract('function renderSystemCard(root){','/* The saved slot configuration');
+if(meters.includes('old.replaceWith(')||!meters.includes('.style.width=values[i]'))throw Error('system meters must update without replacing the card');
+const connectivity=extract('function pollConnectivity(root){','function startAutoStatus(root){');
+if(!connectivity.includes('renderInternetStatus(root,false)')||!connectivity.includes('renderInternetStatus(root,!document.hidden)'))throw Error('connectivity check does not mark its start and finish');
+if(!src.includes('.dm-system-card .dm-system-meter-track i{transition:none}'))throw Error('system meters ignore reduced motion');

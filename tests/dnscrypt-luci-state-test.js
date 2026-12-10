@@ -96,6 +96,7 @@ ctx.badge = (type, text) => ({type,text});
 ctx.btn = (label, style, action, options) => ({label,style,action,options});
 ctx.stateBadge = () => ({});
 ctx.slotLabel = slot => 'Слот ' + slot;
+vm.runInContext(section('function watchdogSlotResult(', 'function settingToggle('), ctx);
 vm.runInContext(section('function resolverRows(', 'function removeSelectedSlot('), ctx);
 const [defaultRows] = ctx.resolverRows(hdpDefault, {});
 assert.equal(defaultRows[0].text[0].text, 'HTTPS DNS Proxy');

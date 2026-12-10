@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.50
+# Version: 3.30.51
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.50"
+VERSION="3.30.51"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.50"
+SELF_VERSION="3.30.51"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6596,7 +6596,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.50
+// DNS Manager LuCI common module version: 3.30.51
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -6856,12 +6856,18 @@ function injectStyle(root){
   '.dm-flow-sample{min-width:0;overflow-wrap:anywhere}'+
   '@container(max-width:420px){.dm-flow-grid{--dm-flow-motion:dm-flow-y;grid-template-columns:1fr}.dm-flow-node{padding:6px 9px}.dm-flow-node small,.dm-flow-node strong,.dm-flow-node span{display:inline;margin-right:6px}.dm-flow-wire:before{width:1px;height:100%}.dm-flow-wire:after{right:auto;left:calc(50% - 3px);bottom:3px;transform:rotate(135deg)}.dm-flow-wire i{inset:0 auto auto calc(50% - 3px)}}'+
   '@media(prefers-reduced-motion:reduce){.dm-dashboard .dm-dns-live,.dm-flow-grid[data-pulse] .dm-flow-wire i{animation:none!important}}'+
+  '.dm-dashboard .dm-system-recent .dm-dot{animation:dm-system-echo 1.15s ease-out both}'+
+  '@keyframes dm-system-echo{0%{box-shadow:0 0 0 0 currentColor;transform:scale(1.35)}55%{box-shadow:0 0 0 5px transparent}100%{box-shadow:0 0 0 0 transparent;transform:none}}'+
+  '.dm-dashboard .dm-versions-scan{height:3px;margin:6px 0 10px;border-radius:4px;overflow:hidden;background:rgba(127,127,127,.17)}'+
+  '.dm-dashboard .dm-versions-scan:before{content:"";display:block;width:40%;height:100%;border-radius:4px;background:linear-gradient(90deg,transparent,#9a71dd,#238755);animation:dm-version-sweep 1.25s ease-in-out infinite}'+
+  '@keyframes dm-version-sweep{from{transform:translateX(-100%)}to{transform:translateX(250%)}}'+
+  '@media(prefers-reduced-motion:reduce){.dm-dashboard .dm-system-card .dm-system-meter-track i{transition:none}.dm-dashboard .dm-system-recent .dm-dot,.dm-dashboard .dm-versions-scan:before{animation:none}}'+
   '@keyframes dm-check-pulse{from{opacity:.35}to{opacity:1}}.dm-badge-checking .dm-dot{animation:dm-check-pulse .8s ease-in-out infinite alternate}@media(prefers-reduced-motion:reduce){.dm-badge-checking .dm-dot{animation:none}}'+
   '@keyframes dm-spin{to{transform:rotate(360deg)}}.dm-pending:before,.dm-setting-saving .dm-setting-title:before,.dm-applied.running strong:before{content:"";display:inline-block;width:11px;height:11px;margin-right:7px;vertical-align:-1px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:dm-spin .85s linear infinite}@media(prefers-reduced-motion:reduce){.dm-pending:before,.dm-setting-saving .dm-setting-title:before,.dm-applied.running strong:before{animation:none}}'+
   '.dm-wrap{display:flex;flex-direction:column;gap:12px;width:100%;max-width:none;box-sizing:border-box;padding-bottom:28px}'+
   '.dm-header{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.dm-header h2{margin:0;font-size:13px;font-weight:600}.dm-header-by{font-size:13px;opacity:.60}.dm-header-actions{display:flex;gap:7px;margin-left:auto;flex-wrap:wrap}.dm-header-actions .cbi-button{padding:5px 11px;font-size:12.5px}'+
-  '.dm-load-wrap{min-width:220px;max-width:430px;width:100%}.dm-load-line{display:flex;align-items:center;gap:9px}.dm-load-track{height:8px;flex:1;min-width:120px;border-radius:999px;background:rgba(110,118,129,.16);overflow:hidden}.dm-load-fill{height:100%;border-radius:999px;background:#1a7f37;transition:width .25s ease}.dm-load-value{min-width:38px;font-size:12px;font-weight:700;text-align:right}.dm-load-meta{font-size:10.5px;opacity:.58;margin-top:3px}'+
-  '.dm-mem-wrap{min-width:220px;max-width:430px;width:100%}.dm-mem-line{display:flex;align-items:center;gap:9px}.dm-mem-track{height:8px;flex:1;min-width:120px;border-radius:999px;background:rgba(110,118,129,.16);overflow:hidden}.dm-mem-fill{height:100%;border-radius:999px;background:#1a7f37;transition:width .25s ease}.dm-mem-value{font-size:12px;font-weight:700;white-space:nowrap}.dm-mem-meta{font-size:10.5px;opacity:.58;margin-top:3px}'+
+  '.dm-load-wrap{min-width:220px;max-width:430px;width:100%}.dm-load-line{display:flex;align-items:center;gap:9px}.dm-load-track{height:8px;flex:1;min-width:120px;border-radius:999px;background:rgba(110,118,129,.16);overflow:hidden}.dm-load-fill{height:100%;border-radius:999px;background:#1a7f37;transition:width .65s cubic-bezier(.22,.61,.36,1)}.dm-load-value{min-width:38px;font-size:12px;font-weight:700;text-align:right}.dm-load-meta{font-size:10.5px;opacity:.58;margin-top:3px}'+
+  '.dm-mem-wrap{min-width:220px;max-width:430px;width:100%}.dm-mem-line{display:flex;align-items:center;gap:9px}.dm-mem-track{height:8px;flex:1;min-width:120px;border-radius:999px;background:rgba(110,118,129,.16);overflow:hidden}.dm-mem-fill{height:100%;border-radius:999px;background:#1a7f37;transition:width .65s cubic-bezier(.22,.61,.36,1)}.dm-mem-value{font-size:12px;font-weight:700;white-space:nowrap}.dm-mem-meta{font-size:10.5px;opacity:.58;margin-top:3px}'+
   ".dm-test-age-list{display:flex;flex-direction:column;gap:0;margin:0;padding:0}.dm-test-age-row{display:grid;grid-template-columns:minmax(0,1fr) 90px 20px;align-items:center;gap:8px;min-height:36px;margin:0;padding:3px 0;border:0!important}.dm-test-age-label{font-size:13px;font-weight:600;white-space:nowrap}.dm-test-age-unit,.dm-watchdog-unit{font-size:12px;opacity:.62;white-space:nowrap}.dm-test-age-common{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.dm-test-age-common .dm-input{width:60px!important;min-width:60px!important;margin:0;box-sizing:border-box}.dm-test-age-common .cbi-button{margin:0}.dm-test-age-row .dm-input{width:90px!important;margin:0;box-sizing:border-box}.dm-test-age-list + .dm-actions{margin-top:10px}.dm-watchdog-list{display:flex;flex-direction:column;gap:1px;margin-top:5px}.dm-watchdog-row{display:grid;grid-template-columns:minmax(180px,1fr) 105px 90px;align-items:center;gap:9px;min-height:36px;padding:3px 0}.dm-watchdog-row .dm-setting-title{font-size:12.5px}.dm-setting-range{font-size:11px;opacity:.55;white-space:nowrap}.dm-watchdog-row .dm-input{width:105px!important;margin:0;box-sizing:border-box}.dm-watchdog-save{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:12px}.dm-watchdog-save .cbi-button{padding:5px 12px;font-size:12.5px}.dm-watchdog-advanced{margin-top:8px;border-top:1px solid rgba(110,118,129,.14);padding-top:8px}.dm-watchdog-advanced>summary{cursor:pointer;font-size:12.5px;font-weight:600;opacity:.72;list-style:none}.dm-watchdog-advanced>summary::-webkit-details-marker{display:none}.dm-watchdog-advanced>summary:before{content:'▸';display:inline-block;margin-right:6px;transition:transform .15s ease}.dm-watchdog-advanced[open]>summary:before{transform:rotate(90deg)}.dm-setting-feedback{font-size:11.5px;line-height:1.3;white-space:nowrap}.dm-setting-feedback.ok{color:#1a7f37}.dm-setting-feedback.error{color:#cf222e}.dm-setting-feedback.info{opacity:.65}"+
   '.dm-card{min-width:0;box-sizing:border-box;background:var(--background-color-medium,transparent);border:1px solid rgba(0,0,0,.08);border-radius:11px;padding:15px 18px;box-shadow:0 1px 3px rgba(0,0,0,.04),0 1px 2px rgba(0,0,0,.03);overflow-wrap:break-word}.dm-card:hover{box-shadow:0 2px 7px rgba(0,0,0,.06)}'+
   'html[data-darkmode="true"] .dm-card{background:#1c2128;border-color:rgba(255,255,255,.10);box-shadow:0 1px 3px rgba(0,0,0,.22)}'+
@@ -6869,7 +6875,7 @@ function injectStyle(root){
   '.dm-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}.dm-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex-shrink:0}'+
   '.dm-ok{background:rgba(46,160,67,.12);color:#1a7f37}.dm-ok .dm-dot{background:#1a7f37}.dm-bad{background:rgba(207,34,46,.10);color:#cf222e}.dm-bad .dm-dot{background:#cf222e}.dm-warn{background:rgba(191,135,0,.12);color:#9a6700}.dm-warn .dm-dot{background:#9a6700}.dm-off{background:rgba(9,105,218,.10);color:#0969da}.dm-off .dm-dot{background:#0969da}.dm-muted{background:transparent;color:inherit;opacity:.6}.dm-muted .dm-dot{background:currentColor}'+
   '.dm-engine-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin:14px 0}.dm-engine-choice{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:16px;border:1px solid rgba(110,118,129,.24);border-radius:12px;background:rgba(110,118,129,.04)}.dm-engine-choice-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.dm-engine-choice{width:100%;text-align:left;color:inherit;font:inherit;cursor:pointer;transition:border-color .18s,background-color .18s,box-shadow .18s}.dm-engine-choice:hover:not(:disabled){border-color:rgba(35,134,54,.7);background:rgba(35,134,54,.08)}.dm-engine-choice:focus-visible{outline:2px solid #238636;outline-offset:2px}.dm-engine-choice:disabled{cursor:default;opacity:1}.dm-engine-choice-head{width:100%;justify-content:space-between}.dm-engine-choice-action{color:#35a86a;font-size:.85em}.dm-engine-selected{border-color:rgba(35,134,54,.55);background:rgba(35,134,54,.06)}'+
-  '.dm-grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.dm-system-card{margin-bottom:0}.dm-system-layout{display:flex;flex-direction:column;gap:10px}.dm-system-rows{min-width:0}.dm-system-meters{min-width:0;width:100%}.dm-system-meter{padding:7px 0}.dm-system-meter-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px}.dm-system-meter-head strong{font-size:12px;white-space:nowrap}.dm-system-meter-track{height:8px;margin-top:6px;border-radius:999px;background:rgba(110,118,129,.16);overflow:hidden}.dm-system-meter-track i{display:block;height:100%;border-radius:999px;background:#1a7f37;transition:width .25s ease}.dm-system-hint{font-size:10.5px;opacity:.58;margin-top:3px}.dm-grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.dm-grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}'+
+  '.dm-grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.dm-system-card{margin-bottom:0}.dm-system-layout{display:flex;flex-direction:column;gap:10px}.dm-system-rows{min-width:0}.dm-system-meters{min-width:0;width:100%}.dm-system-meter{padding:7px 0}.dm-system-meter-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px}.dm-system-meter-head strong{font-size:12px;white-space:nowrap}.dm-system-meter-track{height:8px;margin-top:6px;border-radius:999px;background:rgba(110,118,129,.16);overflow:hidden}.dm-system-meter-track i{display:block;height:100%;border-radius:999px;background:#1a7f37;transition:width .65s cubic-bezier(.22,.61,.36,1)}.dm-system-hint{font-size:10.5px;opacity:.58;margin-top:3px}.dm-grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.dm-grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}'+
   '.dm-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:11px}.dm-slot-picker-categories{gap:5px;margin:0 0 9px}.dm-slot-picker-categories .cbi-button{padding:4px 8px;font-size:11.5px}.dm-picker-list{display:flex;flex-direction:column;gap:7px;max-height:60vh;overflow:auto}.dm-picker-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid rgba(110,118,129,.14)}.dm-picker-main{min-width:0;flex:1}.dm-picker-name{font-size:13px;font-weight:600;overflow-wrap:anywhere}.dm-picker-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:3px}.dm-picker-actions{display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap}.dm-component-item{padding:8px 0;border-bottom:1px solid rgba(110,118,129,.14)}.dm-component-group{padding:8px 0;border-bottom:1px solid rgba(110,118,129,.14)}.dm-component-dns-list{margin-top:6px;display:flex;flex-direction:column;gap:5px}.dm-component-dns{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid rgba(110,118,129,.08);flex-wrap:wrap}.dm-component-dns:first-child{border-top:0}.dm-component-dns-main{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 260px}.dm-component-dns-slot{font-size:11.5px;font-weight:700;opacity:.62;min-width:118px}.dm-component-dns-name{font-size:12.5px;font-weight:600;overflow-wrap:anywhere}.dm-component-dns-meta{display:flex;align-items:center;gap:9px;font-size:11.5px;opacity:.78;flex:0 0 auto}.dm-component-dns-ping{font-size:12px;white-space:nowrap;opacity:.8}.dm-component-item:last-of-type{border-bottom:0}.dm-component-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.dm-component-title{font-size:13px;font-weight:600}.dm-component-details{font-size:11.5px;line-height:1.45;opacity:.66;margin-top:3px;overflow-wrap:anywhere}.dm-component-date{font-size:12.5px;opacity:.82}.dm-profile-progress{margin-top:11px}.dm-profile-progress-status{font-size:12.5px;font-weight:600;margin-top:8px}.dm-profile-progress-detail{font-size:11px;opacity:.62;margin-top:4px;overflow-wrap:anywhere}'+'.dm-actions .cbi-button{margin:0;padding:5px 11px;font-size:12.5px}'+
   '.dm-hint{font-size:12.5px;opacity:.68;line-height:1.5;margin:0 0 8px}.dm-mini{font-size:11px;opacity:.62}.dm-meta{font-size:11px;line-height:1.45;opacity:.66}.dm-update{padding:8px 10px;border-radius:8px;background:rgba(26,127,55,.08);border:1px solid rgba(26,127,55,.18);font-size:12.5px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}'+
   '.dm-seg{display:flex;flex-wrap:wrap;gap:6px;margin:5px 0}.dm-profile-seg{flex-wrap:wrap}.dm-seg .cbi-button{padding:5px 11px;border-radius:7px;font-size:12.5px;font-weight:600}'+
@@ -6891,7 +6897,7 @@ function injectStyle(root){
   '.dm-wrap .dm-card>h3{display:flex;align-items:center;gap:8px;margin:0 0 14px;padding:0 0 11px;border-bottom:1px solid rgba(110,118,129,.16);font-size:14px;line-height:1.4;font-weight:750;letter-spacing:-.012em}'+
   '.dm-wrap .dm-card>h3:before{content:"";display:inline-block;flex:0 0 3px;width:3px;height:15px;border-radius:99px;background:var(--primary-color,#238636)}'+
   '.dm-wrap .dm-grid2,.dm-wrap .dm-grid3,.dm-wrap .dm-grid4{gap:12px}'+
-  '.dm-wrap #dm-overview .dm-overview-heading{margin:2px 0 2px;font-size:20px;line-height:1.25;font-weight:700;letter-spacing:-.035em}.dm-wrap #dm-overview .dm-overview-subtitle{margin:0 0 13px;opacity:.7;font-size:12.5px}.dm-wrap #dm-overview .dm-overview-main,.dm-wrap #dm-overview .dm-overview-system{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}.dm-wrap #dm-overview .dm-overview-section{margin:22px 0 10px;font-size:14px;font-weight:700;letter-spacing:-.01em}.dm-wrap #dm-overview .dm-card{border-radius:12px;box-shadow:0 3px 16px rgba(15,23,42,.04)}.dm-wrap #dm-overview .dm-card:hover{box-shadow:0 3px 16px rgba(15,23,42,.04)}.dm-wrap #dm-overview .dm-card>h3{letter-spacing:-.015em}.dm-wrap #dm-overview .dm-component-dns{border-radius:8px}.dm-wrap #dm-overview .dm-version-line{padding:3px 0}@media(max-width:850px){.dm-wrap #dm-overview .dm-overview-main,.dm-wrap #dm-overview .dm-overview-system{grid-template-columns:minmax(0,1fr)}}'+
+  '.dm-wrap #dm-overview .dm-overview-heading{margin:2px 0 2px;font-size:20px;line-height:1.25;font-weight:700;letter-spacing:-.035em}.dm-wrap #dm-overview .dm-overview-subtitle{margin:0 0 13px;opacity:.7;font-size:12.5px}.dm-wrap #dm-overview .dm-overview-system{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}.dm-wrap #dm-overview .dm-overview-section{margin:22px 0 10px;font-size:14px;font-weight:700;letter-spacing:-.01em}.dm-wrap #dm-overview .dm-card{border-radius:12px;box-shadow:0 3px 16px rgba(15,23,42,.04)}.dm-wrap #dm-overview .dm-card:hover{box-shadow:0 3px 16px rgba(15,23,42,.04)}.dm-wrap #dm-overview .dm-card>h3{letter-spacing:-.015em}.dm-wrap #dm-overview .dm-component-dns{border-radius:8px}.dm-wrap #dm-overview .dm-version-line{padding:3px 0}@media(max-width:850px){.dm-wrap #dm-overview .dm-overview-system{grid-template-columns:minmax(0,1fr)}}'+
   '.dm-wrap .dm-row{gap:12px;margin:0;padding:9px 0;border-bottom:1px solid rgba(110,118,129,.12);line-height:1.45}'+
   '.dm-wrap .dm-label{font-size:12px;font-weight:650;opacity:.67}'+
   '.dm-wrap .dm-row-value{font-weight:550;min-width:0}'+
@@ -7023,10 +7029,10 @@ function injectStyle(root){
   'html[data-darkmode="true"] .dm-wrap .dm-page-tab.active{border-color:rgba(255,255,255,.13)!important;border-bottom-color:#1c2128!important;background:#1c2128!important}'+
   '.dm-wrap #dm-overview{--ov-card:#fff;--ov-line:#e0e4e8;--ov-text:#202831;--ov-muted:#6c7784;--ov-soft:#f6f7f8;--ov-shadow:0 6px 24px #233a4b09;color:var(--ov-text);font-family:system-ui,-apple-system,Segoe UI,sans-serif}'+
   'html[data-darkmode="true"] .dm-wrap #dm-overview{--ov-card:#191e25;--ov-line:#303640;--ov-text:#edf0f5;--ov-muted:#aab3bf;--ov-soft:#14181e;--ov-shadow:0 10px 30px #0002}'+
-  '.dm-wrap #dm-overview .dm-overview-heading{font-size:26px;letter-spacing:-.045em;margin:8px 0 5px}.dm-wrap #dm-overview .dm-overview-subtitle{color:var(--ov-muted);opacity:1;font-size:13px;margin-bottom:24px}.dm-wrap #dm-overview .dm-overview-main{grid-template-columns:1.4fr 1fr;gap:14px}.dm-wrap #dm-overview .dm-overview-system{gap:14px}.dm-wrap #dm-overview .dm-overview-section{font-size:15px;margin:24px 0 12px}'+
+  '.dm-wrap #dm-overview .dm-overview-heading{font-size:26px;letter-spacing:-.045em;margin:8px 0 5px}.dm-wrap #dm-overview .dm-overview-subtitle{color:var(--ov-muted);opacity:1;font-size:13px;margin-bottom:24px}.dm-wrap #dm-overview .dm-overview-system{gap:14px}.dm-wrap #dm-overview .dm-overview-section{font-size:15px;margin:24px 0 12px}'+
   '.dm-wrap #dm-overview .dm-card,html[data-darkmode="true"] .dm-wrap #dm-overview .dm-card{background:var(--ov-card);color:var(--ov-text);border:1px solid var(--ov-line);border-radius:12px;padding:18px;box-shadow:var(--ov-shadow)}.dm-wrap #dm-overview .dm-card:hover,html[data-darkmode="true"] .dm-wrap #dm-overview .dm-card:hover{border-color:var(--ov-line);box-shadow:var(--ov-shadow)}.dm-wrap #dm-overview .dm-card>h3{font-size:15px;font-weight:650;letter-spacing:-.01em;border-bottom:1px solid var(--ov-line);margin:0 0 14px;padding:0 0 14px}.dm-wrap #dm-overview .dm-card>h3:before{display:none}'+
   '.dm-wrap #dm-overview .dm-component-item,.dm-wrap #dm-overview .dm-component-group,.dm-wrap #dm-overview .dm-component-dns,html[data-darkmode="true"] .dm-wrap #dm-overview .dm-component-item,html[data-darkmode="true"] .dm-wrap #dm-overview .dm-component-group,html[data-darkmode="true"] .dm-wrap #dm-overview .dm-component-dns{background:transparent;border:0;border-bottom:1px solid var(--ov-line);border-radius:0;margin:0;padding:11px 0}.dm-wrap #dm-overview .dm-component-dns:first-child{border-top:0}.dm-wrap #dm-overview .dm-component-item:last-child,.dm-wrap #dm-overview .dm-component-group:last-child,.dm-wrap #dm-overview .dm-component-dns:last-child{border-bottom:0}.dm-wrap #dm-overview .dm-component-dns-list{gap:0;margin:0}.dm-wrap #dm-overview .dm-component-dns-slot{background:var(--ov-soft);color:var(--ov-muted);opacity:1;font-weight:600}.dm-wrap #dm-overview .dm-component-details{color:var(--ov-muted);opacity:1}.dm-wrap #dm-overview .dm-version-line{margin:0;padding:9px 0;border-bottom:1px solid var(--ov-line)}.dm-wrap #dm-overview .dm-label{color:var(--ov-muted);opacity:1}.dm-wrap #dm-overview .dm-actions{margin-top:16px}.dm-wrap #dm-overview .cbi-button{border-radius:8px}'+
-  '@media(max-width:850px){.dm-wrap #dm-overview .dm-overview-main,.dm-wrap #dm-overview .dm-overview-system{grid-template-columns:minmax(0,1fr)}}@media(max-width:560px){.dm-wrap #dm-overview .dm-overview-heading{font-size:23px}.dm-wrap #dm-overview .dm-overview-subtitle{margin-bottom:18px}.dm-wrap #dm-overview .dm-card,html[data-darkmode="true"] .dm-wrap #dm-overview .dm-card{padding:15px}.dm-wrap #dm-overview .dm-doh-profile{margin-left:0}}'+
+  '@media(max-width:850px){.dm-wrap #dm-overview .dm-overview-system{grid-template-columns:minmax(0,1fr)}}@media(max-width:560px){.dm-wrap #dm-overview .dm-overview-heading{font-size:23px}.dm-wrap #dm-overview .dm-overview-subtitle{margin-bottom:18px}.dm-wrap #dm-overview .dm-card,html[data-darkmode="true"] .dm-wrap #dm-overview .dm-card{padding:15px}.dm-wrap #dm-overview .dm-doh-profile{margin-left:0}}'+
   '#maincontent:has(.dm-dashboard) #tabmenu{display:none}.dm-wrap.dm-dashboard{display:grid;grid-template-columns:210px minmax(0,1fr);column-gap:24px;row-gap:14px;align-items:start}.dm-dashboard .dm-design-nav{grid-column:1;grid-row:1 / span 5;position:sticky;top:12px;padding:18px 12px;border:1px solid #e0e4e8;border-radius:12px;background:#fff}.dm-dashboard>section,.dm-dashboard>#dm-initial-loading{grid-column:2;min-width:0}.dm-dashboard .dm-design-brand{font-size:15px;font-weight:750;letter-spacing:-.03em;padding:2px 10px 20px;color:#202831}.dm-dashboard .dm-design-brand small{display:block;color:#6c7784;font-size:10px;letter-spacing:.06em;font-weight:500}.dm-dashboard .dm-design-label{padding:0 10px 8px;color:#6c7784;text-transform:uppercase;letter-spacing:.1em;font-size:10px}.dm-dashboard .dm-design-links{display:grid;gap:3px}.dm-dashboard .dm-design-link{display:flex;align-items:center;gap:10px;text-decoration:none;color:#6c7784;padding:9px 10px;border-radius:8px;font-size:13px;line-height:1.3}.dm-dashboard .dm-design-link:hover,.dm-dashboard .dm-design-link:focus-visible{background:#f4f6f7;color:#202831}.dm-dashboard .dm-design-link.active{color:#202831;background:#f4f6f7;font-weight:650}.dm-dashboard .dm-design-icon{width:17px;text-align:center;font-size:16px}.dm-dashboard .dm-design-caption{margin:20px 10px 0;padding-top:12px;border-top:1px solid #e0e4e8;color:#6c7784;font-size:11px}'+
   'html[data-darkmode="true"] .dm-dashboard .dm-design-nav{background:#14181e;border-color:#303640}html[data-darkmode="true"] .dm-dashboard .dm-design-brand{color:#edf0f5}html[data-darkmode="true"] .dm-dashboard .dm-design-label,html[data-darkmode="true"] .dm-dashboard .dm-design-caption,html[data-darkmode="true"] .dm-dashboard .dm-design-link{color:#aab3bf}html[data-darkmode="true"] .dm-dashboard .dm-design-link.active,html[data-darkmode="true"] .dm-dashboard .dm-design-link:hover,html[data-darkmode="true"] .dm-dashboard .dm-design-link:focus-visible{background:#252b34;color:#edf0f5}html[data-darkmode="true"] .dm-dashboard .dm-design-caption{border-color:#303640}'+
   '@media(max-width:740px){.dm-wrap.dm-dashboard{display:flex;gap:12px}.dm-dashboard .dm-design-nav{position:static;padding:8px;width:100%;box-sizing:border-box}.dm-dashboard .dm-design-brand,.dm-dashboard .dm-design-label,.dm-dashboard .dm-design-caption{display:none}.dm-dashboard .dm-design-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}.dm-dashboard .dm-design-link{min-width:0;padding:8px;font-size:12px}.dm-dashboard .dm-design-icon{font-size:14px}}'+
@@ -7187,17 +7193,28 @@ function boardMemoryAvailableKb(board){
   v=Number(v);
   return isFinite(v)&&v>=0?v/1024:null;
 }
-function systemMeter(label,val,pct){
+function systemMeter(key,label,val,pct){
   var p=Number(pct);
   if(!isFinite(p))p=0;
   p=Math.max(0,Math.min(100,Math.round(p)));
-  return E('div',{'class':'dm-system-meter'},[
+  return E('div',{'class':'dm-system-meter','data-dm-meter':key},[
     E('div',{'class':'dm-system-meter-head'},[
       E('span',{},label),
       E('strong',{},val)
     ]),
     E('div',{'class':'dm-system-meter-track'},[E('i',{'style':'width:'+p+'%'})])
   ]);
+}
+function internetStatusBadge(finished){
+  var check=state.internetCheck, pending=state.internetPollBusy||check==null;
+  var node=pending?badge('dm-muted','проверяю…',true):check.error?badge('dm-muted','не удалось проверить'):
+    check.reachable?badge('dm-ok',check.latency?check.latency+' мс · отвечает':'отвечает'):badge('dm-warn','нет ответа');
+  if(finished&&!pending&&!check.error)node.classList.add('dm-system-recent');
+  return node;
+}
+function renderInternetStatus(root,finished){
+  var node=root.querySelector('#dm-runtime-internet');
+  if(node){node.innerHTML='';node.appendChild(internetStatusBadge(finished));}
 }
 function buildSystemCard(st){
   st=st||{};
@@ -7216,16 +7233,16 @@ function buildSystemCard(st){
     row('Платформа',shortVal(st.target)),
     row('OpenWrt',shortVal(st.openwrt)),
     row('Время работы',E('span',{'id':'dm-runtime-uptime','class':'dm-uptime'},uptime(up))),
-    row('Интернет',state.internetCheck==null?badge('dm-muted','проверяю…',true):(state.internetCheck.error?badge('dm-muted','не удалось проверить'):(state.internetCheck.reachable?badge('dm-ok',state.internetCheck.latency?state.internetCheck.latency+' мс · отвечает':'отвечает'):badge('dm-warn','нет ответа')))),
+    row('Интернет',E('span',{'id':'dm-runtime-internet'},internetStatusBadge(false))),
     row('IPv4',E('span',{'id':'dm-runtime-ipv4'},ipv4)),
     row('IPv6',E('span',{'id':'dm-runtime-ipv6'},ipv6)),
     row('LAN',shortVal(st.lan))
   ];
   var meters=[];
-  if(isFinite(cpu))meters.push(systemMeter('Нагрузка ЦП',Math.round(cpu)+'%',cpu));
+  if(isFinite(cpu))meters.push(systemMeter('cpu','Нагрузка ЦП',Math.round(cpu)+'%',cpu));
   if(isFinite(memTotal)&&memTotal>0&&isFinite(memAvail)){
     var mp=memoryPercent(memTotal,memAvail);
-    if(mp!==null)meters.push(systemMeter('ОЗУ',memory(memTotal,memAvail),mp));
+    if(mp!==null)meters.push(systemMeter('ram','ОЗУ',memory(memTotal,memAvail),mp));
   }
   if(!meters.length)meters.push(E('div',{'class':'dm-system-hint'},'Системные метрики пока недоступны.'));
   return E('div',{'class':'dm-card dm-system-card','id':'dm-system-card'},[
@@ -7240,7 +7257,17 @@ function renderSystemCard(root){
   if(!rootAlive(root))return;
   var old=root.querySelector('#dm-system-card');
   if(!old)return;
-  old.replaceWith(buildSystemCard(window.dmState||{}));
+  var next=buildSystemCard(window.dmState||{});
+  var current=old.querySelector('.dm-system-meters'), incoming=next.querySelector('.dm-system-meters');
+  var meters=Array.from(current.querySelectorAll('[data-dm-meter]'));
+  var values=Array.from(incoming.querySelectorAll('[data-dm-meter]'));
+  if(meters.length!==values.length||meters.some(function(node,i){
+    return node.getAttribute('data-dm-meter')!==values[i].getAttribute('data-dm-meter');
+  }))current.replaceWith(incoming);
+  else meters.forEach(function(node,i){
+    node.querySelector('.dm-system-meter-head strong').textContent=values[i].querySelector('.dm-system-meter-head strong').textContent;
+    node.querySelector('.dm-system-meter-track i').style.width=values[i].querySelector('.dm-system-meter-track i').style.width;
+  });
   tickLocalUptime(root);
 }
 /* The saved slot configuration is authoritative for selected DNS. Live https-dns-proxy
@@ -7419,12 +7446,6 @@ function renderOverview(root,st){
 
   var noEngine=st.dnscrypt_engine!=='dnscrypt-proxy2'&&Number(st.engine_installed)===0;
   var dohState=st.dnscrypt_engine==='dnscrypt-proxy2'?(Number(st.dnscrypt_running)===1?'ok':'down'):(String(st.doh||'').toLowerCase()==='yes'?'ok':'down');
-  var doh=dohState==='ok'
-    ? badge('dm-ok','работает')
-    : dohState==='down'
-      ? badge('dm-bad','не работает')
-      : badge('dm-off','не проверено');
-
   var forceState=forceDisplay(st);
   var force=badge(forceState.kind,forceState.text);
 
@@ -7443,24 +7464,6 @@ function renderOverview(root,st){
   var wdAuto=!watchdogEnabled?badge('dm-muted','проверка выключена'):watchdogAutoReplace?(watchdogService?badge('dm-ok','включена'):badge('dm-warn','проверка не работает')):badge('dm-muted','выключена');
   var wdAutoDetails='Замена после '+(Number(st.watchdog_fail_threshold)||2)+' последовательных сбоев.';
 
-  var dnsItems=[];
-  displayDnsRows(st).forEach(function(d,index){
-    var slot=d.slot?slotLabel(d.slot):(st.dnscrypt_engine==='dnscrypt-proxy2'?'Общий пул':'HTTPS DNS Proxy');
-    var name=d.name||'Пользовательский DNS';
-    var ci=checkInfo(d.id,d);
-    var statusNode=st.dnscrypt_engine==='dnscrypt-proxy2'?dnscryptLatencyBadge(st,index):stateBadge(ci.status||d.status,ci.ping||d.ping);
-    dnsItems.push(E('div',{'class':'dm-component-dns'},[
-      E('div',{'class':'dm-component-dns-main'},[
-        E('span',{'class':'dm-component-dns-slot'},slot),
-        E('span',{'class':'dm-component-dns-name'},name)
-      ]),
-      E('div',{'class':'dm-component-dns-meta'},[
-        statusNode,
-        E('span',{'class':'dm-watchdog-slot-result','data-dns-slot':String(d.slot||('system_'+d.port)),'data-dns-id':String(d.slot?d.id:('system_'+d.port))},[watchdogSlotResult(st,d.slot||('system_'+d.port),d.slot?d.id:('system_'+d.port))].filter(Boolean))
-      ])
-    ]));
-  });
-  if(!dnsItems.length)dnsItems.push(E('div',{'class':'dm-hint'},'DNS в слоты не назначены.'));
   var components=card('Компоненты',[
     componentItem('DNS-движок',st.dnscrypt_engine==='dnscrypt-proxy2'?badge(Number(st.dnscrypt_running)===1?'dm-ok':'dm-bad','DNSCrypt Proxy 2 · '+(Number(st.dnscrypt_running)===1?'работает':'остановлен')):Number(st.engine_installed)===0?badge('dm-off','не выбран'):badge(Number(st.engine_running)===1?'dm-ok':'dm-bad','HTTPS DNS Proxy · '+(Number(st.engine_running)===1?'работает':'остановлен'))),
     st.dnscrypt_engine==='dnscrypt-proxy2'?componentItem('Выбор сервера',Number(st.dnscrypt_auto_catalog)===1?badge('dm-ok','официальный каталог'):st.dnscrypt_selected_server?badge('dm-ok',dnscryptServerName(st,st.dnscrypt_selected_server)):badge('dm-muted',Array.isArray(st.dnscrypt_servers)&&st.dnscrypt_servers.length?'автоматически из пула':'серверы не настроены')):null,
@@ -7471,19 +7474,8 @@ function renderOverview(root,st){
     dnsCacheComponent(st),
   ].filter(Boolean));
 
-  var dnsSlotsCard=E('div',{'class':'dm-card'},[
-    E('h3',{},[
-      E('span',{},st.dnscrypt_engine==='dnscrypt-proxy2'?'DNSCrypt Proxy 2':'DNS over HTTPS'),
-      doh,
-      E('span',{'class':'dm-doh-profile'},[
-        E('span',{'class':'dm-doh-profile-label'},'Профиль DNS'),
-        E('span',{'class':'dm-doh-profile-value'},activeProfileLabel(st))
-      ])
-    ]),
-    E('div',{'class':'dm-component-dns-list'},dnsItems)
-  ].filter(Boolean));
-
   var verCard=card('Версии',[
+    state.versionCheck&&state.versionCheck.running?E('div',{'class':'dm-versions-scan','aria-hidden':'true'}):null,
     E('div',{'class':'dm-version-line'},[
       E('span',{'class':'dm-version-name'},'DNS Manager'),
       E('span',{'class':'dm-version-state'},versionState(st.manager_version,st.manager_update_available,st.manager_latest_version,st.manager_check_ok,'актуальна',state.versionCheck&&state.versionCheck.manager==='running',st.manager_update_error))
@@ -7527,15 +7519,13 @@ function renderOverview(root,st){
   var sysCard=buildSystemCard(st);
   e.appendChild(E('h2',{'class':'dm-overview-heading'},'Обзор'));
   e.appendChild(E('p',{'class':'dm-overview-subtitle'},'Состояние DNS, настройки и информация о системе.'));
-  var dnsOverview=noEngine?card('Начало работы',[E('p',{'class':'dm-hint'},'Выберите DNS-движок, чтобы настроить защищённый DNS.'),btn('Выбрать DNS-движок','cbi-button-action',function(){window.location.href=L.url('admin/services/dns-manager/doh');})]):dnsSlotsCard;
   var statusCard=card('Состояние DNS',[
     E('div',{'class':'dm-design-status'},[E('span',{'class':'dm-design-status-icon'+(!noEngine&&dohState==='ok'?' dm-dns-live':''),'aria-hidden':'true'},dohState==='ok'?'✓':'•'),E('strong',{},noEngine?'Движок не выбран':dohState==='ok'?'DNS-служба работает':'DNS-служба остановлена')]),
     E('div',{'class':'dm-design-facts'},[E('div',{},[E('small',{},'Движок'),E('strong',{},noEngine?'Не выбран':isDnscrypt?'DNSCrypt Proxy 2':'HTTPS DNS Proxy')]),E('div',{},[E('small',{},'Профиль'),E('strong',{},activeProfileLabel(st))]),E('div',{},[E('small',{},'Последняя проверка'),E('strong',{},dateText(Math.max(Number(st.watchdog_last_check)||0,Number(st.last_full_test)||0)))])]),
     !noEngine?buildDnsFlow(st,isDnscrypt):null,
-    E('a',{'class':'dm-design-open','href':L.url('admin/services/dns-manager/doh')},'Настроить DNS →')
+    E('a',{'class':'dm-design-open','href':L.url('admin/services/dns-manager/doh')},noEngine?'Выбрать DNS-движок →':'Настроить DNS →')
   ].filter(Boolean));
-  var poolCard=noEngine?dnsOverview:card('Общий набор',[E('div',{'class':'dm-component-dns-list'},dnsItems),E('a',{'class':'dm-design-open','href':L.url('admin/services/dns-manager/slots')},'Управление серверами →')]);
-  e.appendChild(E('div',{'class':'dm-overview-main'},[statusCard,poolCard]));
+  e.appendChild(statusCard);
   e.appendChild(E('h2',{'class':'dm-overview-section'},'Управление и события'));
   e.appendChild(components);
   e.appendChild(E('h2',{'class':'dm-overview-section'},'Система и обновления'));
@@ -7564,7 +7554,11 @@ function resolverRows(st,root){
     out.push(E('div',{'class':'dm-doh-row'},[
       E('span',{'class':'dm-doh-slot'},slot),
       E('span',{'class':'dm-doh-name'},name),
-      E('span',{'class':'dm-doh-state'},statusNode),
+      E('span',{'class':'dm-doh-state'},[
+        statusNode,
+        E('span',{'class':'dm-watchdog-slot-result','data-dns-slot':String(d.slot||('system_'+d.port)),'data-dns-id':String(d.slot?d.id:('system_'+d.port))},
+          [watchdogSlotResult(st,d.slot||('system_'+d.port),d.slot?d.id:('system_'+d.port))].filter(Boolean))
+      ]),
       E('span',{'class':'dm-doh-actions'},actions)
     ]));
   });
@@ -10584,13 +10578,13 @@ function pollSystem(root){
 function pollConnectivity(root){
   if(!rootAlive(root)||document.hidden||currentRoute()!=='dashboard'||state.internetPollBusy)return;
   state.internetPollBusy=true;
-  callConnectivity().then(function(result){
-    if(!rootAlive(root)||document.hidden||currentRoute()!=='dashboard')return;
+  renderInternetStatus(root,false);
+  return callConnectivity().then(function(result){
     state.internetCheck=result&&result.ok?result:{error:true};
-    renderSystemCard(root);
-  }).catch(function(){
-    if(rootAlive(root)&&currentRoute()==='dashboard'){state.internetCheck={error:true};renderSystemCard(root);}
-  }).then(function(){state.internetPollBusy=false;});
+  },function(){state.internetCheck={error:true};}).then(function(){
+    state.internetPollBusy=false;
+    if(rootAlive(root)&&currentRoute()==='dashboard')renderInternetStatus(root,!document.hidden);
+  });
 }
 function startAutoStatus(root){
   stopAutoStatus();
@@ -10760,7 +10754,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.50
+// DNS Manager LuCI version: 3.30.51
 return view.extend({
   load: DM.load,
   render: DM.render,
