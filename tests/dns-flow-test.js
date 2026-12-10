@@ -6,10 +6,10 @@ const scope = {
   E: (tag, attrs, children) => {
     // Native LuCI turns array members that are not Nodes into text, including null.
     if (attrs && attrs.class==='dm-dns-flow') assert.ok(children.every(v=>v!=null),'map passes null to LuCI; it becomes visible text');
-    return {tag, attrs, children};
+    return Object.assign(node(attrs||{}),{tag,children:Array.isArray(children)?children.slice():[children]});
   },
   state:{}, L: {url: path => path}, yes: v => v === 1,
-  window:{matchMedia:() => ({matches:true})},
+  window:{matchMedia:q => ({matches:!q.includes('reduce)')}),requestAnimationFrame:cb=>cb()},
   rootAlive: () => true, document: {get hidden(){ return hidden; }},
   currentRoute: () => route, stripAnsi: String,
   callLog: (...args) => {
@@ -54,7 +54,22 @@ assert.equal(detailsOf(scope.buildDnsFlow({hdp_query_log:1},false)).attrs.open,'
 historyShell.attrs.toggle({currentTarget:{isConnected:true,open:false}});
 assert.equal(detailsOf(scope.buildDnsFlow({hdp_query_log:1},false)).attrs.open,null);
 
-function node(attrs={}){return {attrs,setAttribute(n,v){attrs[n]=v;},getAttribute(n){return attrs[n];},removeAttribute(n){delete attrs[n];},contains(){return false;},matches(){return !!this.hovered;},appendChild(){}};}
+function node(attrs={}){
+ return {attrs,children:[],isConnected:true,
+ setAttribute(n,v){attrs[n]=v;},getAttribute(n){return attrs[n];},removeAttribute(n){delete attrs[n];},
+ get classList(){return {remove:name=>{attrs.class=(attrs.class||'').split(' ').filter(x=>x!==name).join(' ');}};},
+ get textContent(){return this.children.map(x=>typeof x==='string'?x:(x?.textContent||'')).join('');},
+ set textContent(value){this.children=[String(value)];},
+ get nextSibling(){return this.parent?.children[this.parent.children.indexOf(this)+1]||null;},
+ set innerHTML(_){this.replaceChildren();},
+ contains(){return false;},matches(){return !!this.hovered;},
+ querySelector(sel){return this.children.find(x=>x?.attrs?.class?.split(' ').includes(sel.slice(1)))||null;},
+ remove(){if(this.parent){const i=this.parent.children.indexOf(this);if(i>=0)this.parent.children.splice(i,1);this.parent=null;}},
+ replaceChildren(...items){this.children.slice().forEach(x=>x?.remove?.());this.children=[];items.forEach(x=>this.appendChild(x));},
+ insertBefore(child,ref){child.remove?.();const i=this.children.indexOf(ref);this.children.splice(i<0?this.children.length:i,0,child);child.parent=this;},
+ appendChild(child){this.insertBefore(child,null);}
+ };
+}
 const nodes = Object.fromEntries(['.dm-flow-sample','.dm-flow-grid','.dm-flow-mode','.dm-flow-result a','.dm-flow-upstream strong','.dm-flow-upstream span','.dm-flow-client strong','.dm-flow-client span','.dm-flow-engine span','.dm-flow-history','.dm-flow-details','.dm-flow-legend-note','.dm-flow-sources','.dm-flow-source'].map(k=>[k,node()]));
 const grid=nodes['.dm-flow-grid'], sample=nodes['.dm-flow-sample'];
 const panel=Object.assign(node({'data-dm-flow-enabled':'1','data-dm-flow-engine':'dnscrypt'}),{querySelector:k=>nodes[k]});
@@ -175,9 +190,12 @@ async function run(){
   assert.equal(scope.flowTypeLabel('TYPE999'),'Другой тип записи');
   assert.equal(scope.flowLogEvents('dnsmasq',[client,hop,reply,alias].join('\n'))[0].result,'93.184.216.34');
   assert.equal(scope.flowLogEvents('dnsmasq',[client,hop,alias,reply].join('\n'))[0].result,'93.184.216.34');
-  const history=[];
-  nodes['.dm-flow-history'].appendChild=x=>history.push(x);
   scope.renderDnsFlowHistory(panel,[cname],cname);
+  const history=nodes['.dm-flow-history'].children;
+  const kept=history[1];
+  scope.renderDnsFlowHistory(panel,[cname,cname],cname,true);
+  assert.equal(history[1],kept,'first occurrence survives a poll');
+  assert.notEqual(history[2],kept,'duplicate occurrence has its own row');
   assert.deepEqual(Array.from(history[1].children.at(-1).children),[scope.flowRoute(cname,{}).note]);
   assert.equal(history[1].children.at(-1).attrs.title,'Код ответа: CNAME');
   assert.equal(history[1].children[2].attrs.title,'Тип записи: A');
