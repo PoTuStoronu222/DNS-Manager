@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.81
+# Version: 3.30.82
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.81"
+VERSION="3.30.82"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.81"
+SELF_VERSION="3.30.82"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -2856,8 +2856,12 @@ component_update_check() {
             [ "$_catalog_latest" != "$(catalog_version)" ] && _catalog_available=1
             [ -n "$_catalog_latest_rev" ] && [ "$_catalog_latest_rev" != "$_local_rev" ] && _catalog_available=1
             [ "$_catalog_latest_total" != "$_local_total" ] && _catalog_available=1
-        else
-            _catalog_available=0
+        elif [ "$_catalog_ok" = 1 ] && [ "$_catalog_latest" = "$(catalog_version)" ]; then
+            # A header-only revision bump is downloadable without migrating rows.
+            case "$_catalog_latest_rev:$_local_rev" in
+                *[!0-9:]*|:*|*:) ;;
+                *) [ "$_catalog_latest_rev" -gt "$_local_rev" ] 2>/dev/null && _catalog_available=1 ;;
+            esac
         fi
         rm -f "$_remote_body" "$_local_body" 2>/dev/null || true
     else
@@ -2905,58 +2909,160 @@ component_update_check() {
     mv "$_state_tmp" "$UPDATE_STATE" 2>/dev/null || rm -f "$_state_tmp" 2>/dev/null || true
 }
 
-update_hdp_json() {
-    if ! acquire_runtime_lock "$RUNTIME_DIR/hdp-update.lock"; then
-        json_error "Обновление DNS-движка уже выполняется"; return
+engine_update_package() {
+    if [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null)" = dnscrypt-proxy2 ]; then
+        printf '%s\n' dnscrypt-proxy2
+    else
+        printf '%s\n' https-dns-proxy
     fi
-    trap 'release_runtime_lock "$RUNTIME_DIR/hdp-update.lock"' EXIT INT TERM
-    _engine_upgrade_package=https-dns-proxy
-    [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null)" = dnscrypt-proxy2 ] && _engine_upgrade_package=dnscrypt-proxy2
-    _engine_upgrade_installed="$(package_version "$_engine_upgrade_package" 2>/dev/null || true)"
-    [ -n "$_engine_upgrade_installed" ] || { json_error "DNS-движок не установлен"; return; }
+}
+
+engine_update_endpoints() (
+    local package="$1" section i addr port enabled
+    if [ "$package" = dnscrypt-proxy2 ]; then
+        awk '
+            /^[[:space:]]*\[/ {exit}
+            /^[[:space:]]*listen_addresses[[:space:]]*=/ {
+                line=$0; sub(/#.*/, "", line); sub(/^[^=]*=/, "", line)
+                gsub(/[[:space:]\047"]/, "", line); sub(/^\[/, "", line); sub(/\]$/, "", line)
+                n=split(line, a, ",")
+                for(i=1;i<=n;i++) {
+                    if(a[i] ~ /^(127\.0\.0\.1|0\.0\.0\.0):[1-9][0-9]*$/) {
+                        sub(/^[^:]+:/,"",a[i]); if(a[i]+0<=65535) print "127.0.0.1|" a[i]
+                    } else if(a[i] ~ /^\[::1?\]:[1-9][0-9]*$/) {
+                        sub(/^.*\]:/,"",a[i]); if(a[i]+0<=65535) print "::1|" a[i]
+                    }
+                }
+                exit
+            }' /etc/dnscrypt-proxy2/dnscrypt-proxy.toml 2>/dev/null | awk '!seen[$0]++'
+        return
+    fi
+    for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+        section="https-dns-proxy.@https-dns-proxy[$i]"
+        uci -q get "$section" >/dev/null 2>&1 || break
+        enabled="$(uci -q get "$section.enabled" 2>/dev/null || true)"
+        case "$enabled" in 0|false|off) continue;; esac
+        port="$(uci -q get "$section.listen_port" 2>/dev/null || true)"
+        case "$port" in ''|0*|*[!0-9]*) continue;; esac
+        [ "${#port}" -le 5 ] && [ "$port" -le 65535 ] || continue
+        addr="$(uci -q get "$section.listen_addr" 2>/dev/null || true)"
+        case "$addr" in
+            ''|127.0.0.1|0.0.0.0) addr=127.0.0.1;;
+            ::|::1|\[::\]|\[::1\]) addr=::1;;
+            *) continue;;
+        esac
+        printf '%s|%s\n' "$addr" "$port"
+    done | awk '!seen[$0]++'
+)
+
+engine_update_health() (
+    local service="$1" endpoints="$2" started now name addr port endpoint
+    started="$(date +%s)"
+    # Wait briefly for procd, then ask the proxy directly, not dnsmasq's cache.
+    for name in example.com example.net example.org; do
+        while ! "$service" running >/dev/null 2>&1; do
+            now="$(date +%s)"
+            [ "$((now-started))" -lt 6 ] || return 1
+            sleep 1
+        done
+        for endpoint in $endpoints; do
+            now="$(date +%s)"
+            [ "$((now-started))" -lt 14 ] || return 1
+            addr="${endpoint%|*}"; port="${endpoint#*|}"
+            if dig "@$addr" -p "$port" "$name" A +time=2 +tries=1 +short 2>/dev/null |
+                awk -F. 'NF==4 && $0 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && $1>0 && $1<224 && $1!=127 && $1!=10 && !($1==192 && $2==168) && !($1==172 && $2>=16 && $2<=31) && $2>=0 && $2<=255 && $3>=0 && $3<=255 && $4>=0 && $4<=255 {ok=1} END{exit !ok}'; then
+                "$service" running >/dev/null 2>&1 && return 0
+            fi
+        done
+        sleep 1
+    done
+    return 1
+)
+
+update_hdp_json() { (
+    local engine installed candidate after service endpoints stage='' helper updated=false state_tmp=''
+    local locked_config=0 loaded=false lockdir
+    # Loading the manager also sets its own process-wide traps. Install our
+    # cleanup afterwards so it cannot replace the lock/stage cleanup below.
+    load_manager && loaded=true
+    lockdir="$RUNTIME_DIR/hdp-update.lock"
+    cleanup_engine_update() {
+        if [ -n "$stage" ]; then rm -f "$stage"; fi
+        if [ -n "$state_tmp" ]; then rm -f "$state_tmp"; fi
+        if [ "$locked_config" = 1 ]; then release_mutation_lock; fi
+        if [ -n "$lockdir" ]; then release_runtime_lock "$lockdir"; fi
+        case "${TMP_DIR:-}" in /tmp/dnsmgr."$$"-*|/tmp/dnsmgr."$$") rmdir "$TMP_DIR" 2>/dev/null || true;; esac
+    }
+    trap cleanup_engine_update EXIT
+    trap 'exit 130' HUP INT TERM
+    if [ "$loaded" != true ]; then lockdir=''; json_error "DNS Manager недоступен. Пакет не изменён"; return; fi
+    if ! acquire_runtime_lock "$lockdir"; then
+        lockdir=''; json_error "Обновление DNS-движка уже выполняется"; return
+    fi
+    engine="$(engine_update_package)"
+    installed="$(package_version "$engine" 2>/dev/null || true)"
+    [ -n "$installed" ] || { json_error "DNS-движок не установлен"; return; }
     package_update_index || { json_error "Не удалось обновить списки пакетов"; return; }
-    _engine_upgrade_candidate="$(package_candidate_version "$_engine_upgrade_package")" || { json_error "Не удалось проверить версию пакета"; return; }
-    if [ -n "$_engine_upgrade_candidate" ] && package_version_cmp "$_engine_upgrade_candidate" "$_engine_upgrade_installed"; then
+    candidate="$(package_candidate_version "$engine")" || { json_error "Не удалось проверить версию пакета"; return; }
+
+    # Hold the manager's configuration lock so engine switches and profiles
+    # cannot race an upgrade, service restart or verification of its listeners.
+    acquire_mutation_lock || { json_error "Не удалось заблокировать настройки DNS. Повторите после завершения другой операции"; return; }
+    locked_config=1
+    [ "$(engine_update_package)" = "$engine" ] || { json_error "Активный DNS-движок изменился. Обновление не запущено"; return; }
+    command -v dig >/dev/null 2>&1 || { json_error "Для проверки DNS после обновления нужна команда dig. Пакет не изменён"; return; }
+    endpoints="$(engine_update_endpoints "$engine")"
+    [ -n "$endpoints" ] || { json_error "Нет настроенного локального порта активного DNS-движка. Пакет не изменён"; return; }
+    if [ "$engine" = dnscrypt-proxy2 ]; then service=/etc/init.d/dnscrypt-proxy; else service=/etc/init.d/https-dns-proxy; fi
+    [ -x "$service" ] || { json_error "Не найдена служба активного DNS-движка. Пакет не изменён"; return; }
+    after="$installed"
+
+    if [ -n "$candidate" ] && package_version_cmp "$candidate" "$installed"; then
+        if [ "$engine" = dnscrypt-proxy2 ]; then
+            helper=/usr/lib/dns-manager-luci/dnscrypt/dns-manager-dnscrypt.init
+            if ! [ -r "$helper" ] || ! stage="$(mktemp "$service.update.XXXXXX")" ||
+               ! cp "$helper" "$stage" || ! chmod 0755 "$stage"; then
+                json_error "Не удалось подготовить службу DNSCrypt. Пакет не изменён"; return
+            fi
+        fi
         if command -v apk >/dev/null 2>&1; then
-            apk upgrade "$_engine_upgrade_package" >/dev/null 2>&1 || { json_error "Не удалось обновить пакет DNS-движка"; return; }
+            apk upgrade "$engine" >/dev/null 2>&1 || { json_error "Не удалось обновить пакет DNS-движка"; return; }
         elif command -v opkg >/dev/null 2>&1; then
-            opkg upgrade "$_engine_upgrade_package" >/dev/null 2>&1 || { json_error "Не удалось обновить пакет DNS-движка"; return; }
+            opkg upgrade "$engine" >/dev/null 2>&1 || { json_error "Не удалось обновить пакет DNS-движка"; return; }
         else
             json_error "Менеджер пакетов не найден"; return
         fi
-        if [ "$_engine_upgrade_package" = dnscrypt-proxy2 ]; then
-            _engine_init=/usr/lib/dns-manager-luci/dnscrypt/dns-manager-dnscrypt.init
-            [ -r "$_engine_init" ] && cp "$_engine_init" /etc/init.d/dnscrypt-proxy.new && chmod 0755 /etc/init.d/dnscrypt-proxy.new && mv -f /etc/init.d/dnscrypt-proxy.new /etc/init.d/dnscrypt-proxy || { json_error "Пакет обновлён, но не удалось восстановить службу DNSCrypt"; return; }
-            /etc/init.d/dnscrypt-proxy restart >/dev/null 2>&1 || { json_error "Пакет обновлён, но DNSCrypt не запустился"; return; }
-        else
-            /etc/init.d/https-dns-proxy restart >/dev/null 2>&1 || { json_error "Пакет обновлён, но HTTPS DNS Proxy не запустился"; return; }
+        after="$(package_version "$engine" 2>/dev/null || true)"
+        if [ -n "$stage" ]; then
+            mv -f "$stage" "$service" || { json_error "Пакет обновлён, но не удалось восстановить службу DNSCrypt"; return; }
+            stage=''
         fi
-        _engine_upgrade_updated=true
-    else
-        _engine_upgrade_updated=false
+        [ -n "$after" ] || { json_error "Не удалось определить установленную версию пакета"; return; }
+        package_version_cmp "$after" "$installed" || { json_error "Пакет не обновился: проверьте ограничения версий и репозитории"; return; }
+        "$service" restart >/dev/null 2>&1 || { json_error "Пакет $after установлен, но служба не перезапустилась"; return; }
+        updated=true
     fi
-    _engine_upgrade_after="$(package_version "$_engine_upgrade_package" 2>/dev/null || true)"
-    [ -n "$_engine_upgrade_after" ] || { json_error "Не удалось определить версию пакета"; return; }
-    if [ "$_engine_upgrade_updated" = true ] && [ "$_engine_upgrade_after" = "$_engine_upgrade_installed" ]; then json_error "Пакет не обновился: проверьте ограничения версий и репозитории"; return; fi
-    _state_tmp="$UPDATE_STATE.tmp.$$"
-    sed '/^hdp_/d' "$UPDATE_STATE" > "$_state_tmp" 2>/dev/null || : > "$_state_tmp"
-    printf 'hdp_package=%s\nhdp_latest=%s\nhdp_available=0\nhdp_checked=1\nhdp_error=\n' "$_engine_upgrade_package" "$_engine_upgrade_after" >> "$_state_tmp"
-    mv "$_state_tmp" "$UPDATE_STATE"
-    printf '{"ok":true,"updated":%s,"version":' "$_engine_upgrade_updated"; json_quote "$_engine_upgrade_after"; printf '}'
-}
 
-update_catalog_json() {
-    if ! acquire_runtime_lock "$RUNTIME_DIR/catalog-update.lock"; then
-        json_error "Обновление каталога DNS уже выполняется"
+    if ! engine_update_health "$service" "$endpoints"; then
+        if [ "$updated" = true ]; then json_error "Пакет $after установлен, но DNS-движок не отвечает на контрольный запрос. Автоматического отката нет"
+        else json_error "Пакет $after не изменён, но DNS-движок не отвечает на контрольный запрос"; fi
         return
     fi
+    state_tmp="$(mktemp "$UPDATE_STATE.tmp.XXXXXX")" || { json_error "DNS отвечает, но не удалось сохранить результат проверки"; return; }
+    if [ -r "$UPDATE_STATE" ]; then sed '/^hdp_/d' "$UPDATE_STATE" > "$state_tmp" || { json_error "DNS отвечает, но не удалось сохранить результат проверки"; return; }; fi
+    if ! printf 'hdp_package=%s\nhdp_latest=%s\nhdp_available=0\nhdp_checked=1\nhdp_error=\n' "$engine" "$after" >> "$state_tmp" ||
+       ! mv -f "$state_tmp" "$UPDATE_STATE"; then json_error "DNS отвечает, но не удалось сохранить результат проверки"; return; fi
+    state_tmp=''
+    printf '{"ok":true,"updated":%s,"version":' "$updated"; json_quote "$after"; printf '}'
+); }
+
+update_catalog_json() {
     _old_v="$(catalog_version 2>/dev/null || true)"
     _old_r="$(catalog_revision 2>/dev/null || true)"
-    update_catalog_direct
-    _rc=$?
+    _rc=0
+    update_catalog_direct || _rc=$?
     _new_v="$(catalog_version 2>/dev/null || true)"
     _new_r="$(catalog_revision 2>/dev/null || true)"
-    release_runtime_lock "$RUNTIME_DIR/catalog-update.lock"
     case "$_rc" in
         0)
             printf "{\"ok\":true,\"updated\":true,\"version\":"
@@ -2974,6 +3080,7 @@ update_catalog_json() {
             json_quote "Каталог DNS уже актуален"
             printf "}"
             ;;
+        6) json_error "Обновление каталога DNS уже выполняется" ;;
         *) json_error "Каталог DNS не удалось обновить" ;;
     esac
 }
@@ -2991,90 +3098,95 @@ update_check_json() {
 }
 
 update_catalog_direct() {
-    _tmp="$TMP_ROOT/catalog-update-all.$$"
-    fetch_raw_url "$_tmp" "$DM_SOURCE_BASE/catalogs/dns-8.8-FULL-CONFIG-CLEAN.conf" || { rm -f "$_tmp" 2>/dev/null || true; return 3; }
-    _remote_ver="$(sed -n 's/^# DNSCATVER=//p' "$_tmp" 2>/dev/null | head -n1)"
-    _remote_rev="$(sed -n 's/^# DNSCATREV=//p' "$_tmp" 2>/dev/null | head -n1)"
-    _decl="$(sed -n 's/^# ENTRIES=//p' "$_tmp" 2>/dev/null | head -n1)"
-    _count="$(grep -v '^[[:space:]]*#' "$_tmp" 2>/dev/null | grep -v '^[[:space:]]*$' | wc -l | tr -d ' ')"
-    case "$_count" in ''|*[!0-9]*) _count=0;; esac
-    [ -n "$_remote_ver" ] && [ -n "$_remote_rev" ] && [ "$_decl" = "$_count" ] && [ "$_count" -gt 0 ] || { rm -f "$_tmp" 2>/dev/null || true; return 4; }
-    awk -F'|' '/^[[:space:]]*#/ || /^[[:space:]]*$/ {next} {if(NF!=7 || $1=="" || $4=="" || $5 !~ /^https:\/\//) bad=1; if($1 !~ /^[A-Za-z0-9_-]+$/) bad=1; if($2 !~ /^(bypass|clean|security|privacy|adblock|family|gaming|regional)$/) bad=1; ids[$1]++; if(ids[$1]>1) bad=1; n++} END{if(bad || n<1) exit 1}' "$_tmp" >/dev/null 2>&1 || { rm -f "$_tmp" 2>/dev/null || true; return 4; }
-    # Never silently downgrade the installed revision when a test branch is
-    # ahead of the stable catalog, or when a mirror returns stale content.
-    _local_ver="$(catalog_version 2>/dev/null || true)"
-    _local_rev="$(catalog_revision 2>/dev/null || true)"
-    case "$_remote_rev:$_local_rev" in
-        *[!0-9:]*|:*|*:) ;;
-        *) if [ "$_remote_ver" = "$_local_ver" ] && [ "$_remote_rev" -lt "$_local_rev" ] 2>/dev/null; then rm -f "$_tmp"; return 2; fi ;;
-    esac
-    _rb="$TMP_ROOT/catalog-remote-all.$"
-    _lb="$TMP_ROOT/catalog-local-all.$"
-    _old_shecan_url="$(awk -F'|' '$1=="shecan" {print $5; exit}' "$CATALOG_FILE" 2>/dev/null)"
-    _old_astracat_url="$(awk -F'|' '$1=="astracat" {print $5; exit}' "$CATALOG_FILE" 2>/dev/null)"
-    _old_magicdns_url="$(awk -F'|' '$1=="magicdns" {print $5; exit}' "$CATALOG_FILE" 2>/dev/null)"
-    _old_geohide_url="$(awk -F'|' '$1=="geohide" {print $5; exit}' "$CATALOG_FILE" 2>/dev/null)"
-    _new_shecan_url="$(awk -F'|' '$1=="shecan" {print $5; exit}' "$_tmp" 2>/dev/null)"
-    _new_astracat_url="$(awk -F'|' '$1=="astracat" {print $5; exit}' "$_tmp" 2>/dev/null)"
-    _new_magicdns_url="$(awk -F'|' '$1=="magicdns" {print $5; exit}' "$_tmp" 2>/dev/null)"
-    _new_geohide_url="$(awk -F'|' '$1=="geohide" {print $5; exit}' "$_tmp" 2>/dev/null)"
-    sed '/^[[:space:]]*#/d;/^[[:space:]]*$/d' "$_tmp" > "$_rb" 2>/dev/null || true
-    sed '/^[[:space:]]*#/d;/^[[:space:]]*$/d' "$CATALOG_FILE" > "$_lb" 2>/dev/null || true
-    if cmp -s "$_rb" "$_lb" 2>/dev/null; then rm -f "$_tmp" "$_rb" "$_lb" 2>/dev/null || true; return 2; fi
-    _config_backup=""
-    if [ -f "$CONFIG_FILE" ]; then
-        _config_backup="$(mktemp "${CONFIG_FILE}.backup.XXXXXX")" || return 5
-        cp -p "$CONFIG_FILE" "$_config_backup" || { rm -f "$_config_backup"; return 5; }
-    fi
-    "$MANAGER_PATH" __catalog-migrate "$_tmp" >/dev/null 2>&1 || { rm -f "$_tmp" "$_rb" "$_lb" "$_config_backup"; return 5; }
-    mv -f "$_tmp" "$CATALOG_FILE" 2>/dev/null || {
-        [ -z "$_config_backup" ] || mv -f "$_config_backup" "$CONFIG_FILE"
-        rm -f "$_tmp" "$_rb" "$_lb"; return 5
-    }
-    [ -z "$_config_backup" ] || rm -f "$_config_backup"
-    chmod 600 "$CATALOG_FILE" 2>/dev/null || true
-    if [ "$_old_shecan_url" != "$_new_shecan_url" ]; then
-        for _result_file in "$STATE_DIR/dns-test-results.conf" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
-            [ -s "$_result_file" ] || continue
-            _result_tmp="${_result_file}.tmp.$"
-            awk -F'|' '$1!="shecan" {print}' "$_result_file" > "$_result_tmp" 2>/dev/null &&
-                mv -f "$_result_tmp" "$_result_file" 2>/dev/null ||
-                rm -f "$_result_tmp" 2>/dev/null || true
+    # Share this lock between direct and bulk RPC paths. The subshell keeps
+    # temp names/traps from overwriting the caller's job or its update lock.
+    (
+        umask 077
+        _catalog_lock="$RUNTIME_DIR/catalog-update.lock"
+        acquire_runtime_lock "$_catalog_lock" || return 6
+        _catalog_dir=''; _catalog_config_dir=''; _catalog_result_tmp=''; _catalog_migrating=0
+        _catalog_cleanup() {
+            trap '' HUP INT TERM
+            # The payload is removed by a successful atomic publication.
+            # Until then, restore the previous settings if migration changed them.
+            if [ "$_catalog_migrating" = 1 ] && [ -f "$_catalog_candidate" ] &&
+               ! cmp -s "$_catalog_backup" "$CONFIG_FILE"; then
+                if ! mv -f "$_catalog_backup" "$CONFIG_FILE"; then
+                    printf 'Не удалось восстановить конфигурацию из %s\n' "$_catalog_backup" >&2
+                    _catalog_config_dir=''
+                fi
+            fi
+            [ -z "$_catalog_result_tmp" ] || rm -f "$_catalog_result_tmp"
+            [ -z "$_catalog_config_dir" ] || rm -rf "$_catalog_config_dir"
+            [ -z "$_catalog_dir" ] || rm -rf "$_catalog_dir"
+            release_runtime_lock "$_catalog_lock"
+        }
+        trap '_catalog_cleanup' EXIT
+        trap 'exit 1' HUP INT TERM
+
+        # Stage on the destination filesystem so publishing is a rename.
+        [ ! -d "$CATALOG_FILE" ] || return 5
+        _catalog_dir="$(mktemp -d "${CATALOG_FILE}.update.XXXXXX")" || return 5
+        _catalog_candidate="$_catalog_dir/catalog"
+        fetch_raw_url "$_catalog_candidate" "$DM_SOURCE_BASE/catalogs/dns-8.8-FULL-CONFIG-CLEAN.conf" || return 3
+        _remote_ver="$(sed -n 's/^# DNSCATVER=//p' "$_catalog_candidate" | head -n1)"
+        _remote_rev="$(sed -n 's/^# DNSCATREV=//p' "$_catalog_candidate" | head -n1)"
+        _decl="$(sed -n 's/^# ENTRIES=//p' "$_catalog_candidate" | head -n1)"
+        _count="$(grep -v '^[[:space:]]*#' "$_catalog_candidate" | grep -v '^[[:space:]]*$' | wc -l | tr -d ' ')"
+        case "$_count" in ''|*[!0-9]*) _count=0;; esac
+        [ -n "$_remote_ver" ] && [ -n "$_remote_rev" ] && [ "$_decl" = "$_count" ] && [ "$_count" -gt 0 ] || return 4
+        awk -F'|' '/^[[:space:]]*#/ || /^[[:space:]]*$/ {next} {if(NF!=7 || $1=="" || $4=="" || $5 !~ /^https:\/\//) bad=1; if($1 !~ /^[A-Za-z0-9_-]+$/) bad=1; if($2 !~ /^(bypass|clean|security|privacy|adblock|family|gaming|regional)$/) bad=1; ids[$1]++; if(ids[$1]>1) bad=1; n++} END{if(bad || n<1) exit 1}' "$_catalog_candidate" >/dev/null 2>&1 || return 4
+        _local_ver="$(catalog_version 2>/dev/null || true)"
+        _local_rev="$(catalog_revision 2>/dev/null || true)"
+        _revision_increased=0
+        case "$_remote_rev:$_local_rev" in
+            *[!0-9:]*|:*|*:) ;;
+            *) if [ "$_remote_ver" = "$_local_ver" ]; then
+                   [ "$_remote_rev" -ge "$_local_rev" ] 2>/dev/null || return 2
+                   if [ "$_remote_rev" -gt "$_local_rev" ] 2>/dev/null; then _revision_increased=1; fi
+               fi ;;
+        esac
+        _rb="$_catalog_dir/remote-body"; _lb="$_catalog_dir/local-body"
+        sed '/^[[:space:]]*#/d;/^[[:space:]]*$/d' "$_catalog_candidate" > "$_rb" || return 5
+        if [ -e "$CATALOG_FILE" ]; then
+            sed '/^[[:space:]]*#/d;/^[[:space:]]*$/d' "$CATALOG_FILE" > "$_lb" || return 5
+        else
+            : > "$_lb" || return 5
+        fi
+        chmod 600 "$_catalog_candidate" || return 5
+        if cmp -s "$_rb" "$_lb"; then
+            [ "$_revision_increased" = 1 ] || return 2
+            # The validated rows are identical: no migration or cache changes.
+            mv -f "$_catalog_candidate" "$CATALOG_FILE" || return 5
+            return 0
+        fi
+
+        if [ -f "$CONFIG_FILE" ]; then
+            _catalog_config_dir="$(mktemp -d "${CONFIG_FILE}.catalog-backup.XXXXXX")" || return 5
+            _catalog_backup="$_catalog_config_dir/config"
+            cp -p "$CONFIG_FILE" "$_catalog_backup" || return 5
+            _catalog_migrating=1
+        fi
+        "$MANAGER_PATH" __catalog-migrate "$_catalog_candidate" >/dev/null 2>&1 || return 5
+        mv -f "$_catalog_candidate" "$CATALOG_FILE" 2>/dev/null || return 5
+        _catalog_migrating=0
+        for _catalog_id in shecan astracat magicdns geohide; do
+            _cat_old_url="$(awk -F'|' -v id="$_catalog_id" '$1==id {print $5; exit}' "$_lb")"
+            _cat_new_url="$(awk -F'|' -v id="$_catalog_id" '$1==id {print $5; exit}' "$_rb")"
+            [ "$_cat_old_url" != "$_cat_new_url" ] || continue
+            for _result_file in "$STATE_DIR/dns-test-results.conf" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
+                [ -s "$_result_file" ] || continue
+                _catalog_result_tmp="$(mktemp "${_result_file}.catalog.XXXXXX")" || continue
+                if ! awk -F'|' -v id="$_catalog_id" '$1!=id {print}' "$_result_file" > "$_catalog_result_tmp" ||
+                   ! mv -f "$_catalog_result_tmp" "$_result_file" 2>/dev/null; then
+                    rm -f "$_catalog_result_tmp"
+                fi
+                _catalog_result_tmp=''
+            done
+            rm -f "$CHECK_DIR/$_catalog_id" 2>/dev/null || true
         done
-        rm -f "$CHECK_DIR/shecan" 2>/dev/null || true
-    fi
-    if [ "$_old_astracat_url" != "$_new_astracat_url" ]; then
-        for _result_file in "$STATE_DIR/dns-test-results.conf" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
-            [ -s "$_result_file" ] || continue
-            _result_tmp="${_result_file}.tmp.$"
-            awk -F'|' '$1!="astracat" {print}' "$_result_file" > "$_result_tmp" 2>/dev/null &&
-                mv -f "$_result_tmp" "$_result_file" 2>/dev/null ||
-                rm -f "$_result_tmp" 2>/dev/null || true
-        done
-        rm -f "$CHECK_DIR/astracat" 2>/dev/null || true
-    fi
-    if [ "$_old_magicdns_url" != "$_new_magicdns_url" ]; then
-        for _result_file in "$STATE_DIR/dns-test-results.conf" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
-            [ -s "$_result_file" ] || continue
-            _result_tmp="${_result_file}.tmp.$"
-            awk -F'|' '$1!="magicdns" {print}' "$_result_file" > "$_result_tmp" 2>/dev/null &&
-                mv -f "$_result_tmp" "$_result_file" 2>/dev/null ||
-                rm -f "$_result_tmp" 2>/dev/null || true
-        done
-        rm -f "$CHECK_DIR/magicdns" 2>/dev/null || true
-    fi
-    if [ "$_old_geohide_url" != "$_new_geohide_url" ]; then
-        for _result_file in "$STATE_DIR/dns-test-results.conf" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
-            [ -s "$_result_file" ] || continue
-            _result_tmp="${_result_file}.tmp.$"
-            awk -F'|' '$1!="geohide" {print}' "$_result_file" > "$_result_tmp" 2>/dev/null &&
-                mv -f "$_result_tmp" "$_result_file" 2>/dev/null ||
-                rm -f "$_result_tmp" 2>/dev/null || true
-        done
-        rm -f "$CHECK_DIR/geohide" 2>/dev/null || true
-    fi
-    rm -f "$_rb" "$_lb" 2>/dev/null || true
-    return 0
+        return 0
+    )
 }
 
 append_update_message() {
@@ -3108,33 +3220,19 @@ update_all_json() {
         *) _detail="$(printf '%s' "$_mr" | jsonfilter -e '@.error' 2>/dev/null)"; append_failure_message "DNS Manager: ${_detail:-не удалось обновить}" ;;
     esac
 
-    # Do not update or restart HTTPS DNS Proxy while DNSCrypt is active.
-    if [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null)" != dnscrypt-proxy2 ]; then
-        [ "${DM_BACKGROUND_ID:-}" != update ] || job_write update name 'Защищённый DNS'
-        _old_h="$(package_version https-dns-proxy 2>/dev/null || true)"
-        _hr="$(update_hdp_json 2>/dev/null || true)"
-        _new_h="$(package_version https-dns-proxy 2>/dev/null || true)"
-        case "$(json_update_state "$_hr")" in
-            updated)
-                _any_changed=true
-                if [ -n "$_old_h" ] && [ -n "$_new_h" ] && [ "$_new_h" != "$_old_h" ]; then append_update_message "Защищённый DNS $_old_h → $_new_h"; else append_update_message "Защищённый DNS обновлён"; fi
-                ;;
-            current) append_update_message "Защищённый DNS $_old_h · актуален" ;;
-            *) _detail="$(printf '%s' "$_hr" | jsonfilter -e '@.error' 2>/dev/null)"; append_failure_message "Защищённый DNS: ${_detail:-не удалось обновить}" ;;
-        esac
-
-    fi
+    # Active DNS engine packages are intentionally handled by their separate action.
 
     [ "${DM_BACKGROUND_ID:-}" != update ] || job_write update name 'Каталог DNS'
         _old_cv="$(catalog_version 2>/dev/null || true)"
         _old_cr="$(catalog_revision 2>/dev/null || true)"
-        update_catalog_direct
-        _rc=$?
+        _rc=0
+        update_catalog_direct || _rc=$?
         _new_cv="$(catalog_version 2>/dev/null || true)"
         _new_cr="$(catalog_revision 2>/dev/null || true)"
         case "$_rc" in
             0) _any_changed=true; append_update_message "Каталог DNS $_old_cv rev.$_old_cr → $_new_cv rev.$_new_cr" ;;
             2) append_update_message "Каталог DNS $_old_cv rev.$_old_cr · актуален" ;;
+            6) append_failure_message "Каталог DNS: другое обновление уже выполняется" ;;
             *) append_failure_message "Каталог DNS: не удалось обновить" ;;
         esac
 
@@ -6773,7 +6871,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.81
+// DNS Manager LuCI common module version: 3.30.82
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -8125,6 +8223,8 @@ function dnsCacheComponent(st){
 
 function buildVersionsCard(root,st){
   var check=state.versionCheck, running=!!(check&&check.running);
+  var updateManager=state.updatingAll||hasAvailableUpdates(st);
+  var refreshNativeCatalog=Number(st.native_catalog_updater)===1;
   return card('Версии',[
     E('div',{'data-dm-version-rows':''},[
     running?E('div',{'class':'dm-versions-scan','aria-hidden':'true'}):null,
@@ -8159,11 +8259,15 @@ function buildVersionsCard(root,st){
     row(running?'Предыдущая проверка':'Проверено',dateText(st.components_checked_at))
     ].filter(Boolean)),
     E('div',{'class':'dm-actions','data-dm-version-actions':''},[
-      btn(running?'Проверяю актуальность…':'Проверить актуальность','cbi-button-neutral',function(){checkUpdate(root,true);},{'data-dm-version-check':'','aria-disabled':state.updatingAll||state.updatingEngine||running?'true':null,busy:running}),
+      btn(running?'Проверяю актуальность…':'Проверить актуальность','cbi-button-neutral',function(){checkUpdate(root,true);},{'data-dm-version-check':'','aria-describedby':refreshNativeCatalog?'dm-version-native-catalog-scope':null,'aria-disabled':state.updatingAll||state.updatingEngine||running?'true':null,busy:running}),
       (state.updatingEngine||yes(st.hdp_check_ok)&&yes(st.hdp_update_available)) ? btn(state.updatingEngine?'Обновляю DNS-движок…':'Обновить DNS-движок','cbi-button-positive',function(){updateEngine(root);},{'data-dm-version-engine':'','aria-disabled':state.updatingEngine||state.updatingAll||state.busy||running?'true':null,busy:!!state.updatingEngine}) : null,
-      (state.updatingAll||hasAvailableUpdates(st)) ?
-        btn(state.updatingAll?'Обновляю…':'Обновить','cbi-button-positive',function(){updateAll(root);},{'data-dm-version-update':'','aria-disabled':state.updatingAll||state.updatingEngine||state.busy||running?'true':null,busy:!!state.updatingAll}) :
+      updateManager ?
+        btn(state.updatingAll?'Обновляю менеджер и каталог…':'Обновить менеджер и каталог','cbi-button-positive',function(){updateAll(root);},{'data-dm-version-update':'','aria-describedby':'dm-version-update-scope','aria-disabled':state.updatingAll||state.updatingEngine||state.busy||running?'true':null,busy:!!state.updatingAll}) :
         null
+    ].filter(Boolean)),
+    E('div',{'data-dm-version-scope':''},[
+      updateManager?E('div',{'id':'dm-version-update-scope','class':'dm-muted'},'DNS Manager, LuCI и каталог DNS. DNS-движок обновляется отдельно.'):null,
+      refreshNativeCatalog?E('div',{'id':'dm-version-native-catalog-scope','class':'dm-muted'},'Проверка актуальности также обновляет каталог DNSCrypt.'):null
     ].filter(Boolean)),
     E('div',{'data-dm-version-notices':''},[
       state.updateNotice?E('div',{'class':'dm-inline-msg '+state.updateNotice.type},[state.updateNotice.text]):null,
@@ -8177,7 +8281,7 @@ function buildVersionsCard(root,st){
 function repaintVersionsCard(root,st){
   var old=root.querySelector('.dm-versions-card');if(!old)return;
   var next=buildVersionsCard(root,st);
-  ['[data-dm-version-rows]','[data-dm-version-notices]'].forEach(function(sel){
+  ['[data-dm-version-rows]','[data-dm-version-scope]','[data-dm-version-notices]'].forEach(function(sel){
     var node=old.querySelector(sel), updated=next.querySelector(sel);
     if(!node.isEqualNode(updated))node.replaceWith(updated);
   });
@@ -8199,7 +8303,7 @@ function repaintVersionsCard(root,st){
     }
     if(button.textContent!==updated.textContent)button.textContent=updated.textContent;
     if(button.className!==updated.className)button.className=updated.className;
-    ['aria-busy','aria-disabled','disabled'].forEach(function(key){
+    ['aria-busy','aria-disabled','aria-describedby','disabled'].forEach(function(key){
       if(updated.hasAttribute(key)){if(button.getAttribute(key)!==updated.getAttribute(key))button.setAttribute(key,updated.getAttribute(key));}
       else if(button.hasAttribute(key))button.removeAttribute(key);
     });
@@ -10580,11 +10684,11 @@ function updateEngine(root){
       if(j&&(j.status==='done'||j.status==='failed')){
         var result;try{result=JSON.parse(String(j.output||'').split('\n')[0]);}catch(e){result=null;}
         if(j.result!=='ok'||!result||!result.ok)throw new Error(result&&result.error||'Не удалось обновить DNS-движок');
-        state.updatingEngine=false;globalUpdateNotice(result.updated?'DNS-движок обновлён.':'DNS-движок уже актуален.','ok');return refresh(root,true);
+        state.updatingEngine=false;globalUpdateNotice(result.updated?'DNS-движок обновлён. DNS отвечает.':'Пакет уже актуален. DNS отвечает.','ok');return refresh(root,true);
       }
       throw new Error('Результат пока неизвестен: проверьте состояние позже');
     });}return poll();
-  }).catch(function(err){state.updatingEngine=false;globalUpdateNotice(err.message||'Не удалось получить результат обновления.','error');renderOverview(root,window.dmState||{});});
+  }).catch(function(err){state.updatingEngine=false;globalUpdateNotice(err.message||'Не удалось получить результат обновления.','error');renderOverview(root,window.dmState||{});return refresh(root,true).catch(function(){});});
 }
 function updateAll(root){
   if(state.updatingAll||state.updatingEngine||state.busy||(state.versionCheck&&state.versionCheck.running))return;
@@ -11623,7 +11727,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.81
+// DNS Manager LuCI version: 3.30.82
 return view.extend({
   load: DM.load,
   render: DM.render,

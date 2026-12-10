@@ -25,10 +25,10 @@ for engine in dnscrypt-proxy2 https-dns-proxy; do
     update_all_json > "$tmp/result"
     grep -q '"ok":true' "$tmp/result"
     [ "$(grep -c '^catalog$' "$tmp/calls")" -eq 1 ]
-    if [ "$engine" = dnscrypt-proxy2 ]; then
-        if grep -q '^hdp$' "$tmp/calls"; then exit 1; fi
-    else
-        [ "$(grep -c '^hdp$' "$tmp/calls")" -eq 1 ]
+    if grep -q '^hdp$' "$tmp/calls"; then
+        echo "Bulk update unexpectedly changed engine: $engine" >&2
+        exit 1
     fi
 done
-printf 'OK: catalog update runs with both engines and does not update HTTPS DNS Proxy under DNSCrypt\n'
+printf 'OK: bulk update includes the catalog and never changes either DNS engine package
+'
