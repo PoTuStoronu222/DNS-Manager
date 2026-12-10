@@ -855,4 +855,33 @@ async function testRecentJobUsesSingleRequest(){
   ctx.showRecentJob(root);await delay();
   if(calls.join()!=='recent'||inserted.length!==1)throw Error('recent job recovery must use one request and render its result');
 }
-Promise.all([testRecentJobUsesSingleRequest(),testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testBackgroundStartsAfterStatus(),testAdditionalRouteCache(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testLogAutoRefresh(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});
+async function testDomainDiagnosticStaleResult(){
+  const assert=require('node:assert/strict');
+  let respond, reject, domainSent;
+  const ctx={
+    E:(tag,attrs,children)=>({tag,attrs,children,value:'',textContent:'',addEventListener(k,fn){this[k]=fn;},replaceChildren(node){this.textContent=node.children.join('');},appendChild(){}}),
+    btn:(label,cls,click)=>({click,disabled:false,classList:new Set(),setAttribute(){},removeAttribute(){}}),
+    card:(label,nodes)=>nodes,
+    callDiagnoseDomain:domain=>new Promise((resolve,fail)=>{domainSent=domain;respond=resolve;reject=fail;})
+  };
+  vm.createContext(ctx);
+  vm.runInContext(extract('function domainDiagnosticCard(){',"\n  var e=root.querySelector('#dm-network')"),ctx);
+  const [,input,button,result]=ctx.domainDiagnosticCard();
+  button.classList.remove=button.classList.delete;
+  const edit=value=>{input.value=value;input.input();};
+  for(const [kind,edited] of [['reject',true],['reject',false],['error',true],['error',false],['success',true],['revert',true]]){
+    edit('old.example');button.click();
+    assert.equal(domainSent,'old.example');
+    assert.equal(button.disabled,true);
+    if(edited)edit('new.example');
+    if(kind==='revert')edit('old.example');
+    if(kind==='reject'||kind==='revert')reject(new Error('transport'));
+    else if(kind==='error')respond({ok:false,error:'Тестовая ошибка'});
+    else respond({ok:true,query_ok:true,answer:'192.0.2.10'});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(button.disabled,false);
+    assert.equal(button.classList.has('dm-pending'),false);
+    assert.equal(result.textContent,edited?'':kind==='reject'?'Не удалось выполнить проверку.':'Тестовая ошибка');
+  }
+}
+Promise.all([testDomainDiagnosticStaleResult(),testRecentJobUsesSingleRequest(),testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testBackgroundStartsAfterStatus(),testAdditionalRouteCache(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testLogAutoRefresh(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});

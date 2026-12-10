@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.66
+# Version: 3.30.67
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.66"
+VERSION="3.30.67"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.66"
+SELF_VERSION="3.30.67"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6733,7 +6733,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.66
+// DNS Manager LuCI common module version: 3.30.67
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -9291,14 +9291,16 @@ function domainDiagnosticCard(){
   function feedback(text,kind){
     result.replaceChildren(E('p',{'class':'dm-inline-msg dm-operation-result '+kind},[text]));
   }
-  if(input.addEventListener)input.addEventListener('input',function(){result.textContent='';});
+  var inputRevision=0;
+  if(input.addEventListener)input.addEventListener('input',function(){inputRevision++;result.textContent='';});
   var button=btn('Проверить','cbi-button',function(){
-    var domain=input.value.trim();
+    var domain=input.value.trim(), revision=inputRevision;
+    function isCurrent(){return revision===inputRevision&&input.value.trim()===domain;}
     if(!domain){feedback('Введите домен.','error');return;}
     button.disabled=true;button.classList.add('dm-pending');button.setAttribute('aria-busy','true');feedback('Проверяю…','info');
     callDiagnoseDomain(domain).then(function(r){
       button.disabled=false;button.classList.remove('dm-pending');button.removeAttribute('aria-busy');
-      if(input.value.trim()!==domain)return;
+      if(!isCurrent())return;
       if(!r||!r.ok){feedback((r&&r.error)||'Не удалось выполнить проверку.','error');return;}
       result.innerHTML='';
       feedback(r.query_ok?'Ответ DNS роутера:':'DNS роутера не ответил или вернул ошибку:',r.query_ok?'ok':'error');
@@ -9308,7 +9310,7 @@ function domainDiagnosticCard(){
       result.appendChild(E('p',{},'Проверка Steer:'));
       result.appendChild(E('pre',{},[r.steer||'Нет данных']));
       result.appendChild(E('p',{},'Запрос выполнен с роутера. Путь устройства может отличаться; фактически ответивший внешний DNS не определён.'));
-    }).catch(function(){button.disabled=false;button.classList.remove('dm-pending');button.removeAttribute('aria-busy');feedback('Не удалось выполнить проверку.','error');});
+    }).catch(function(){button.disabled=false;button.classList.remove('dm-pending');button.removeAttribute('aria-busy');if(isCurrent())feedback('Не удалось выполнить проверку.','error');});
   });
   return card('Диагностика домена',[E('p',{'class':'dm-mini'},'Проверяет ответ DNS роутера и показывает настроенные правила.'),input,button,result]);
 }
@@ -11255,7 +11257,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.66
+// DNS Manager LuCI version: 3.30.67
 return view.extend({
   load: DM.load,
   render: DM.render,
