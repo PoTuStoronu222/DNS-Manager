@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.68
+# Version: 3.30.69
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.68"
+VERSION="3.30.69"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.68"
+SELF_VERSION="3.30.69"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6733,7 +6733,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.68
+// DNS Manager LuCI common module version: 3.30.69
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -9497,6 +9497,7 @@ function saveCustomDns(nameInput,urlInput,root,protocol){
   var url=String(urlInput.value||'').trim(),crypt=protocol==='dnscrypt';
   if(crypt)state.customDnscryptDraft={name:name,url:url};else state.customDnsDraft={name:name,url:url};
   var noticeKey=crypt?'customDnscryptNotice':'customDnsNotice';
+  var st=window.dmState||{}, usingDnscrypt=st.dnscrypt_engine==='dnscrypt-proxy2';
   if(!name||!url){
     state[noticeKey]={type:'error',text:crypt?'Укажите название и DNSCrypt stamp в формате sdns://.':'Заполните название DNS и HTTPS URL DoH.'};
     renderCatalog(root);
@@ -9510,11 +9511,20 @@ function saveCustomDns(nameInput,urlInput,root,protocol){
     if(r&&r.ok){
       state.category='custom';
       if(crypt)state.catalogProtocol='native';
+      else if(usingDnscrypt)state.catalogProtocol='doh';
+      state.catalogCountry='all';
       state.offset=0;
       window.dmCatalog=null;
       state.catalogLoaded=false;
       if(crypt){state.customDnscryptDraft={name:'',url:''};state.customDnscryptNotice={type:'ok',text:'DNSCrypt-сервер добавлен. Проверьте его, затем нажмите «Добавить в набор». Он сохранится отдельно от официального каталога.'};}
-      else {state.customDnsDraft={name:'',url:''};state.customDnsNotice={type:'ok',text:'DNS «'+(r.name||name)+'» добавлен. Откройте «Мои DNS», проверьте его и назначьте в слот.'};}
+      else {
+        var next=usingDnscrypt?(dnscryptOptions(st).protocol==='native'?
+          ' Для добавления в набор нужен режим DNSCrypt, который разрешает DoH.':
+          ' Проверьте его и добавьте в набор DNSCrypt.'):
+          ' Откройте «Мои DNS», проверьте его и назначьте в слот.';
+        state.customDnsDraft={name:'',url:''};
+        state.customDnsNotice={type:'ok',text:'DNS «'+(r.name||name)+'» добавлен.'+next};
+      }
       setAction(true,crypt?'Пользовательский DNSCrypt добавлен.':'Пользовательский DoH добавлен.');
       refresh(root,true);
     }else{
@@ -9641,6 +9651,30 @@ function resumeDnscryptCatalogLatency(root){
     }).catch(function(err){state.busy=false;state.dnscryptCatalogChecking=false;state.pageNotice.catalog=(err&&err.message)||'Не удалось получить результат проверки.';renderCatalog(root);});
   }).catch(function(){});
 }
+function customDohForm(root,usingDnscrypt,nativeOnly){
+  var customName=E('input',{'class':'dm-input','type':'text','maxlength':'80','placeholder':'Например, Мой DNS'});
+  var customUrl=E('input',{'class':'dm-input','type':'url','maxlength':'512','placeholder':'https://dns.example/dns-query'});
+  var customDraft=state.customDnsDraft||{};
+  customName.value=customDraft.name||'';customUrl.value=customDraft.url||'';
+  function rememberCustomDns(){state.customDnsDraft={name:customName.value,url:customUrl.value};}
+  customName.addEventListener('input',rememberCustomDns);customUrl.addEventListener('input',rememberCustomDns);
+  return card('Добавить свой DoH',[foldSection('custom-doh','Форма добавления',E('div',{'class':'dm-custom-dns-content'},[
+    E('div',{'class':'dm-mini'},'Добавь собственный HTTPS-адрес DNS over HTTPS. Он сохранится отдельно от официального каталога и не исчезнет при обновлении каталога.'),
+    E('div',{'class':'dm-custom-dns-form'},[
+      E('div',{},[
+        E('div',{'class':'dm-setting-title'},'Название'),
+        customName
+      ]),
+      E('div',{},[
+        E('div',{'class':'dm-setting-title'},'URL DoH'),
+        customUrl
+      ]),
+      btn(state.busy?'Сохраняю…':'Добавить DNS','cbi-button-action',function(){saveCustomDns(customName,customUrl,root,'doh');},{disabled:!!state.busy||!!state.jobRunning})
+    ]),
+    state.customDnsNotice?E('div',{'class':'dm-inline-msg '+state.customDnsNotice.type},state.customDnsNotice.text):null,
+    E('div',{'class':'dm-mini'},usingDnscrypt?(nativeOnly?'Сервер сохранится в «Мои DNS». Для добавления в набор выбери режим DNSCrypt, который разрешает DoH.':'После добавления проверь сервер в «Мои DNS» и добавь его в набор DNSCrypt.'):'После добавления выбери «Мои DNS», нажми «Проверить», затем назначь сервер в слот DNS 1–6.')
+  ].filter(Boolean)))]);
+}
 function customDnscryptForm(root){
   var draft=state.customDnscryptDraft||{};
   var name=E('input',{'class':'dm-input','type':'text','maxlength':'80','placeholder':'Например, Мой DNSCrypt'});
@@ -9664,6 +9698,8 @@ function renderCatalog(root){
   if((window.dmState||{}).dnscrypt_engine==='dnscrypt-proxy2'){
     var data=window.dmCatalog||{}, controls=E('div',{'class':'dm-seg'});
     if(catalogFilterCheckActive())e.classList.add('dm-catalog-checking');else e.classList.remove('dm-catalog-checking');
+    var nativeOnly=dnscryptOptions(window.dmState||{}).protocol==='native';
+    e.appendChild(customDohForm(root,true,nativeOnly));
     e.appendChild(customDnscryptForm(root));
     e.appendChild(E('div',{'class':'dm-actions'},[state.dnscryptCatalogChecking?btn(state.catalogStopping?'Останавливаю…':'Остановить','cbi-button-neutral',function(){stopCatalogCheck(root,true);},{disabled:!!state.catalogStopping||!!state.catalogCollecting}):btn('Проверить DNS по фильтрам','cbi-button-action',function(){refreshDnscryptCatalogLatency(root);},{disabled:!!state.busy||!!state.jobRunning||!Number((window.dmCatalog||{}).server_total||0)})]));
     if((state.dnscryptCatalogChecking&&!state.dnscryptCatalogId)||state.dnscryptCatalogResult){
@@ -9690,7 +9726,6 @@ function renderCatalog(root){
     });
     CATEGORY.forEach(function(c){controls.appendChild(btn(c[1],c[0]===state.category?'active cbi-button':'cbi-button',function(){if(state.catalogLoading)return;clearCatalogCheckResult();state.category=c[0];state.catalogCountry='all';state.offset=0;loadCatalog(root);},{disabled:!!state.catalogLoading||catalogFilterCheckActive(),'aria-pressed':c[0]===state.category?'true':'false'}));});
     var draft=dnscryptPoolDraft(window.dmState||{});
-    var nativeOnly=dnscryptOptions(window.dmState||{}).protocol==='native';
     var rows=catalogGroups(data.servers||[],function(d){return dnscryptCatalogCard(d,root,draft,nativeOnly);},function(){renderCatalog(root);});
     var shown=E('div',{'class':'dm-mini'},'На странице: '+(data.servers||[]).length+' DNS · всего: '+(data.server_total||0)+' DNS. Варианты провайдера раскрываются нажатием.');
     e.appendChild(E('div',{'class':'dm-hint dm-catalog-pool'},[E('div',{},[E('strong',{},'Общий набор DNSCrypt'),E('div',{'class':'dm-mini'},'Выбрано серверов: '+draft.items.length+' из 6')]),E('a',{'class':'cbi-button cbi-button-neutral','href':L.url('admin/services/dns-manager/slots')},'Открыть набор')]));
@@ -9707,28 +9742,7 @@ function renderCatalog(root){
     ])
   ];
 
-  var customName=E('input',{'class':'dm-input','type':'text','maxlength':'80','placeholder':'Например, Мой DNS'});
-  var customUrl=E('input',{'class':'dm-input','type':'url','maxlength':'512','placeholder':'https://dns.example/dns-query'});
-  var customDraft=state.customDnsDraft||{};
-  customName.value=customDraft.name||'';customUrl.value=customDraft.url||'';
-  function rememberCustomDns(){state.customDnsDraft={name:customName.value,url:customUrl.value};}
-  customName.addEventListener('input',rememberCustomDns);customUrl.addEventListener('input',rememberCustomDns);
-  e.appendChild(card('Добавить свой DoH',[foldSection('custom-doh','Форма добавления',E('div',{'class':'dm-custom-dns-content'},[
-    E('div',{'class':'dm-mini'},'Добавь собственный HTTPS-адрес DNS over HTTPS. Он сохранится отдельно от официального каталога и не исчезнет при обновлении каталога.'),
-    E('div',{'class':'dm-custom-dns-form'},[
-      E('div',{},[
-        E('div',{'class':'dm-setting-title'},'Название'),
-        customName
-      ]),
-      E('div',{},[
-        E('div',{'class':'dm-setting-title'},'URL DoH'),
-        customUrl
-      ]),
-      btn(state.busy?'Сохраняю…':'Добавить DNS','cbi-button-action',function(){saveCustomDns(customName,customUrl,root,'doh');},{disabled:!!state.busy||!!state.jobRunning})
-    ]),
-    state.customDnsNotice?E('div',{'class':'dm-inline-msg '+state.customDnsNotice.type},state.customDnsNotice.text):null,
-    E('div',{'class':'dm-mini'},'После добавления выбери «Мои DNS», нажми «Проверить», затем назначь сервер в слот DNS 1–6.')
-  ].filter(Boolean)))]));
+  e.appendChild(customDohForm(root,false,false));
 
   if(state.fullTest&&state.fullTest.origin==='catalog'&&state.catalogProgress){
     var p=state.catalogProgress;
@@ -11295,7 +11309,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.68
+// DNS Manager LuCI version: 3.30.69
 return view.extend({
   load: DM.load,
   render: DM.render,
