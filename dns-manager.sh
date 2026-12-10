@@ -6,7 +6,7 @@ if [ -t 0 ] && [ ! -t 1 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
     exec </dev/tty >/dev/tty 2>&1
 fi
 MANAGER_PATH="/usr/bin/dns-manager"
-VERSION="4.51.13"
+VERSION="4.51.14"
 # 3.86: make LuCI the primary interface and preserve external DNS on removal.
 # 3.85: revalidate Watchdog settings before recovery.
 # 3.84: cap DNS catalog test concurrency by total RAM on small routers.
@@ -360,6 +360,7 @@ cleanup_runtime() {
 
     [ -n "${CRON_TMP_FILE:-}" ] && rm -f "$CRON_TMP_FILE" 2>/dev/null || true
     [ -n "${UPDATE_TMP_FILE:-}" ] && rm -f "$UPDATE_TMP_FILE" 2>/dev/null || true
+    [ -n "${UPDATE_STAGE_FILE:-}" ] && rm -f "$UPDATE_STAGE_FILE" 2>/dev/null || true
 
     release_mutation_lock 2>/dev/null || true
     release_test_lock 2>/dev/null || true
@@ -453,6 +454,8 @@ auto_update_manager() {
         return 0
     fi
 
+    _upd_stage="${MANAGER_PATH}.auto-update-new"
+    rm -f "$_upd_stage" 2>/dev/null || true
     _scheduled=0
     [ "${DNS_MANAGER_SCHEDULED_UPDATE:-0}" = 1 ] && _scheduled=1
     if [ "$_scheduled" = 1 ] && [ "${DNS_MANAGER_FORCE_UPDATE:-0}" != 1 ]; then
@@ -519,10 +522,18 @@ auto_update_manager() {
     else
         log_msg "Автообновление: найдено обновление $VERSION → $_new_version. Устанавливаю."
     fi
-    if cp -f "$_upd_tmp" "$MANAGER_PATH" 2>/dev/null && chmod 755 "$MANAGER_PATH" 2>/dev/null; then
+    # Do not publish a partial executable, or overwrite an interrupted LuCI update.
+    UPDATE_STAGE_FILE="$_upd_stage"
+    if [ ! -e "${MANAGER_PATH}.manager-update-prev" ] &&
+       rm -f "$_upd_stage" 2>/dev/null &&
+       cp -f "$_upd_tmp" "$_upd_stage" 2>/dev/null &&
+       cmp -s "$_upd_tmp" "$_upd_stage" &&
+       chmod 755 "$_upd_stage" 2>/dev/null &&
+       mv -f "$_upd_stage" "$MANAGER_PATH" 2>/dev/null; then
         sync 2>/dev/null || true
         rm -f "$_upd_tmp" "$_upd_syntax" 2>/dev/null || true
         UPDATE_TMP_FILE=""
+        UPDATE_STAGE_FILE=""
         AUTO_UPDATE_RESULT="updated"
         log_msg "Автообновление: файл заменён на версию $_new_version."
         if [ "${DNS_MANAGER_UPDATE_NO_EXEC:-0}" = 1 ]; then
@@ -540,8 +551,9 @@ auto_update_manager() {
     fi
     AUTO_UPDATE_RESULT="failed"
     log_msg "Автообновление: не удалось заменить $MANAGER_PATH."
-    rm -f "$_upd_tmp" "$_upd_syntax" 2>/dev/null || true
+    rm -f "$_upd_tmp" "$_upd_syntax" "$_upd_stage" 2>/dev/null || true
     UPDATE_TMP_FILE=""
+    UPDATE_STAGE_FILE=""
     release_auto_update_lock
     return 0
 }
