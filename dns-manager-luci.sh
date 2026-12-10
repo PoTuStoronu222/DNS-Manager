@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.75
+# Version: 3.30.76
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.75"
+VERSION="3.30.76"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.75"
+SELF_VERSION="3.30.76"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6773,7 +6773,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.75
+// DNS Manager LuCI common module version: 3.30.76
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -6901,7 +6901,7 @@ function loadPercent(load1,cores){
   return Math.max(0,Math.min(100,p));
 }
 function badge(kind,text,busy){ return E('span',{'class':'dm-badge '+kind+(busy?' dm-badge-checking':''),'role':busy?'status':null},[E('span',{'class':'dm-dot'}),text]); }
-function btn(label,cls,fn,extra){ var a={'class':'cbi-button '+(cls||''),'type':'button','click':function(ev){ if(ev&&ev.preventDefault)ev.preventDefault(); return fn?fn.call(this,ev):undefined; }}; Object.keys(extra||{}).forEach(function(k){ if(k==='disabled'){ if(extra[k]) a.disabled=true; } else if(k==='busy'){ if(extra[k]){a['class']+=' dm-pending';a['aria-busy']='true';} } else { a[k]=extra[k]; } }); return E('button',a,label); }
+function btn(label,cls,fn,extra){ var a={'class':'cbi-button '+(cls||''),'type':'button','click':function(ev){ if(ev&&ev.preventDefault)ev.preventDefault(); if(this&&this.getAttribute&&this.getAttribute('aria-disabled')==='true')return; return fn?fn.call(this,ev):undefined; }}; Object.keys(extra||{}).forEach(function(k){ if(k==='disabled'){ if(extra[k]) a.disabled=true; } else if(k==='busy'){ if(extra[k]){a['class']+=' dm-pending';a['aria-busy']='true';} } else { a[k]=extra[k]; } }); return E('button',a,label); }
 function row(label,node){ return E('div',{'class':'dm-row'},[E('span',{'class':'dm-label'},label),E('span',{'class':'dm-row-value'},node)]); }
 function card(title,children,cls){ return E('div',{'class':'dm-card '+(cls||'')},[E('h3',{},title)].concat(children||[])); }
 function forceMode(st){
@@ -7266,10 +7266,12 @@ function injectStyle(root){
   '@media(max-width:850px){.dm-wrap .dm-custom-dns-form{grid-template-columns:repeat(2,minmax(0,1fr))}.dm-wrap .dm-custom-dns-form>.cbi-button{grid-column:1/-1}.dm-wrap .dm-doh-row{grid-template-columns:minmax(0,1fr) max-content}.dm-wrap .dm-doh-slot{grid-column:1;grid-row:1}.dm-wrap .dm-doh-name{grid-column:1;grid-row:2;max-width:none}.dm-wrap .dm-doh-state{grid-column:2;grid-row:2;justify-self:end}.dm-wrap .dm-doh-actions{grid-column:1/-1;grid-row:3;justify-content:flex-start}.dm-wrap .dm-slot-row{grid-template-columns:40px minmax(0,1fr) auto}.dm-wrap .dm-slot-endpoint{display:none}.dm-wrap .dm-slot-state{grid-column:2/4;grid-row:2;display:block}.dm-wrap .dm-inline{grid-column:2/4;grid-row:3;justify-content:flex-start}}'+
   '@media(max-width:560px){.dm-wrap{gap:11px}.dm-wrap .dm-header{padding:11px 12px;border-radius:11px}.dm-wrap .dm-header h2{font-size:16px}.dm-wrap .dm-card{padding:13px;border-radius:12px}.dm-wrap .dm-card>h3{margin-bottom:11px;padding-bottom:9px;font-size:13.5px}.dm-wrap .dm-card>h3:before{height:14px}.dm-wrap .dm-grid2,.dm-wrap .dm-grid3,.dm-wrap .dm-grid4{gap:9px}.dm-wrap .dm-row{align-items:flex-start;gap:7px}.dm-wrap .dm-hint{padding:9px 10px}.dm-wrap .dm-doh-row{gap:7px;padding:9px}.dm-wrap .dm-catalog{grid-template-columns:minmax(0,1fr);gap:9px}.dm-wrap .dm-catalog-item{padding:12px}.dm-wrap .dm-custom-dns-form{grid-template-columns:minmax(0,1fr)}.dm-wrap .dm-custom-dns-form>.cbi-button{grid-column:auto;width:100%}.dm-wrap .dm-setting-line{align-items:flex-start}.dm-wrap .dm-setting-controls{justify-content:flex-start}.dm-wrap .dm-watchdog-row{grid-template-columns:minmax(0,1fr) 82px auto;gap:7px}.dm-wrap .dm-watchdog-row .dm-input{width:82px!important}.dm-wrap .dm-picker-item{align-items:flex-start;flex-direction:column}.dm-wrap .dm-picker-actions{width:100%}.dm-wrap .dm-picker-actions .cbi-button{flex:1 1 auto}.dm-wrap .dm-page-tabs{gap:3px}.dm-wrap .dm-page-tab{padding:7px 9px!important;font-size:11.5px!important}.dm-wrap .dm-page-nav{top:0}.dm-wrap .dm-page{margin-top:10px}}';
   css +=
-    '.dm-dashboard :is(button.cbi-button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow){transition:transform .30s cubic-bezier(.22,.72,.24,1),box-shadow .30s ease,border-color .28s ease,background-color .28s ease,color .28s ease}'+
-    '@media(hover:hover) and (pointer:fine){.dm-dashboard :is(button.cbi-button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow):hover:not(:disabled):not([aria-disabled="true"]){transform:translateY(-2px);box-shadow:0 5px 13px #0f172a26}}'+
-    '.dm-dashboard :is(button.cbi-button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow):active:not(:disabled):not([aria-disabled="true"]){transform:scale(.982);box-shadow:inset 0 1px 5px #0f172a22}'+
+    '.dm-dashboard :is(button.cbi-button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow){transition:transform .24s cubic-bezier(.22,.68,.26,1),box-shadow .24s ease,border-color .24s ease,background-color .24s ease,color .24s ease,opacity .22s ease}'+
+    '@media(hover:hover) and (pointer:fine){.dm-dashboard :is(button.cbi-button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow):hover:not(:disabled):not([aria-disabled="true"]){transform:translateY(-1px);box-shadow:0 4px 11px #0f172a22}}'+
+    '.dm-dashboard :is(button.cbi-button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow):active:not(:disabled):not([aria-disabled="true"]){transform:scale(.991);box-shadow:inset 0 1px 5px #0f172a22}'+
     '.dm-dashboard :is(button.cbi-button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow):focus-visible{outline:2px solid #568ae0;outline-offset:2px}'+
+    '.dm-dashboard [data-dm-version-check]{min-inline-size:12.5rem}.dm-dashboard [data-dm-version-engine]{min-inline-size:12.5rem}.dm-dashboard [data-dm-version-update]{min-inline-size:7rem}'+
+    '.dm-dashboard [data-dm-version-actions] button{max-inline-size:100%}'+
     '.dm-dashboard button[aria-disabled="true"]:not(.dm-pending){opacity:.65;cursor:default}'+
     '.dm-dashboard button.dm-pending{background-image:linear-gradient(112deg,transparent 33%,rgba(81,151,226,.20) 50%,transparent 67%);background-size:230% 100%;animation:dm-action-sweep 1.55s linear infinite}'+
     '@keyframes dm-action-sweep{from{background-position:100% 0}to{background-position:-80% 0}}'+
@@ -7281,7 +7283,18 @@ function injectStyle(root){
   css +=
     '.dm-dashboard :is(details.dm-fold,details.dm-flow-details)>summary:focus-visible,.dm-dashboard :is(.dm-design-link,.dm-mobile-link,.dm-mobile-more>summary):focus-visible{outline:2px solid #568ae0;outline-offset:2px}'+
     '@media(prefers-reduced-motion:no-preference){'+
-      '.dm-dashboard{--dm-motion-ease:cubic-bezier(.24,.74,.24,1)}'+
+      '.dm-dashboard{--dm-motion-ease:cubic-bezier(.22,.68,.26,1)}'+
+      'html.dm-route-swapping .dm-dashboard>section:nth-of-type(2){view-transition-name:dm-route-top}'+
+      'html.dm-route-swapping .dm-dashboard>section:nth-of-type(3){view-transition-name:dm-route-main}'+
+      'html.dm-route-swapping .dm-dashboard>section:nth-of-type(4){view-transition-name:dm-route-extra}'+
+      'html.dm-route-swapping .dm-dashboard>section:nth-of-type(5){view-transition-name:dm-route-tail}'+
+      'html.dm-route-swapping .dm-dashboard #dm-initial-loading:not([hidden]){view-transition-name:dm-route-loading}'+
+      'html.dm-route-swapping::view-transition{pointer-events:none}'+
+      'html.dm-route-swapping::view-transition-group(*){animation-duration:.32s;animation-timing-function:cubic-bezier(.22,.68,.26,1)}'+
+      'html.dm-route-swapping::view-transition-old(*){animation:dm-route-out .18s ease-out both;mix-blend-mode:normal}'+
+      'html.dm-route-swapping::view-transition-new(*){animation:dm-route-in .32s cubic-bezier(.22,.68,.26,1) both;mix-blend-mode:normal}'+
+      'html.dm-route-swapping::view-transition-old(root){display:none}html.dm-route-swapping::view-transition-new(root),html.dm-route-swapping::view-transition-group(root){animation:none}'+
+      '@keyframes dm-route-out{to{opacity:0;transform:translateY(-3px)}}@keyframes dm-route-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}'+
       '.dm-dashboard.dm-enter>section:not(#dm-header){animation:none}'+
       '.dm-dashboard.dm-motion-enter #dm-page-title,.dm-dashboard.dm-motion-enter #dm-overview>.dm-overview-heading{animation:dm-panel-rise .42s var(--dm-motion-ease) backwards}'+
       '.dm-dashboard.dm-motion-enter>section>.dm-card,.dm-dashboard.dm-motion-enter .dm-overview-system>.dm-card{animation:dm-panel-rise .46s var(--dm-motion-ease) .04s backwards}'+
@@ -8054,10 +8067,10 @@ function buildVersionsCard(root,st){
     row(running?'Предыдущая проверка':'Проверено',dateText(st.components_checked_at))
     ].filter(Boolean)),
     E('div',{'class':'dm-actions','data-dm-version-actions':''},[
-      btn(running?'Проверяю актуальность…':'Проверить актуальность','cbi-button-neutral',function(){checkUpdate(root,true);},{'data-dm-version-check':'','aria-disabled':state.updatingAll||running?'true':null,busy:running}),
-      (state.updatingEngine||yes(st.hdp_check_ok)&&yes(st.hdp_update_available)) ? btn(state.updatingEngine?'Обновляю DNS-движок…':'Обновить DNS-движок','cbi-button-positive',function(){updateEngine(root);},{disabled:!!state.updatingEngine||!!state.updatingAll||!!state.busy||running,busy:!!state.updatingEngine}) : null,
+      btn(running?'Проверяю актуальность…':'Проверить актуальность','cbi-button-neutral',function(){checkUpdate(root,true);},{'data-dm-version-check':'','aria-disabled':state.updatingAll||state.updatingEngine||running?'true':null,busy:running}),
+      (state.updatingEngine||yes(st.hdp_check_ok)&&yes(st.hdp_update_available)) ? btn(state.updatingEngine?'Обновляю DNS-движок…':'Обновить DNS-движок','cbi-button-positive',function(){updateEngine(root);},{'data-dm-version-engine':'','aria-disabled':state.updatingEngine||state.updatingAll||state.busy||running?'true':null,busy:!!state.updatingEngine}) : null,
       (state.updatingAll||hasAvailableUpdates(st)) ?
-        btn(state.updatingAll?'Обновляю…':'Обновить','cbi-button-positive',function(){updateAll(root);},{disabled:!!state.updatingAll||!!state.busy||running,busy:!!state.updatingAll}) :
+        btn(state.updatingAll?'Обновляю…':'Обновить','cbi-button-positive',function(){updateAll(root);},{'data-dm-version-update':'','aria-disabled':state.updatingAll||state.updatingEngine||state.busy||running?'true':null,busy:!!state.updatingAll}) :
         null
     ].filter(Boolean)),
     E('div',{'data-dm-version-notices':''},[
@@ -8073,24 +8086,41 @@ function repaintVersionsCard(root,st){
   var old=root.querySelector('.dm-versions-card');if(!old)return;
   var next=buildVersionsCard(root,st);
   ['[data-dm-version-rows]','[data-dm-version-notices]'].forEach(function(sel){
-    old.querySelector(sel).replaceWith(next.querySelector(sel));
+    var node=old.querySelector(sel), updated=next.querySelector(sel);
+    if(!node.isEqualNode(updated))node.replaceWith(updated);
   });
-  // Keep the focusable check button and its live region mounted.
-  var actions=old.querySelector('[data-dm-version-actions]'), button=actions.querySelector('[data-dm-version-check]');
-  var updated=next.querySelector('[data-dm-version-check]');
-  button.textContent=updated.textContent;button.className=updated.className;
-  ['aria-busy','aria-disabled'].forEach(function(key){
-    if(updated.hasAttribute(key))button.setAttribute(key,updated.getAttribute(key));else button.removeAttribute(key);
+  // The three actions retain their DOM nodes, handlers and focus on status changes.
+  var actions=old.querySelector('[data-dm-version-actions]');
+  ['[data-dm-version-check]','[data-dm-version-engine]','[data-dm-version-update]'].forEach(function(sel,i){
+    var button=actions.querySelector(sel), updated=next.querySelector(sel);
+    if(!updated){
+      if(button){
+        if(document.activeElement===button){var check=actions.querySelector('[data-dm-version-check]');if(check)check.focus({preventScroll:true});}
+        button.remove();
+      }
+      return;
+    }
+    if(!button){
+      // The engine action precedes the general update action.
+      actions.insertBefore(updated,i===1?actions.querySelector('[data-dm-version-update]'):null);
+      return;
+    }
+    if(button.textContent!==updated.textContent)button.textContent=updated.textContent;
+    if(button.className!==updated.className)button.className=updated.className;
+    ['aria-busy','aria-disabled','disabled'].forEach(function(key){
+      if(updated.hasAttribute(key)){if(button.getAttribute(key)!==updated.getAttribute(key))button.setAttribute(key,updated.getAttribute(key));}
+      else if(button.hasAttribute(key))button.removeAttribute(key);
+    });
   });
-  Array.from(actions.children).forEach(function(node){if(node!==button)node.remove();});
-  Array.from(next.querySelector('[data-dm-version-actions]').children).forEach(function(node){if(node!==updated)actions.appendChild(node);});
   var result=old.querySelector('[data-dm-version-result]'), newResult=next.querySelector('[data-dm-version-result]');
   result.className=newResult.className;
   if(result.textContent!==newResult.textContent)result.textContent=newResult.textContent;
 }
 
 function renderOverview(root,st){
-  var e=root.querySelector('#dm-overview');if(!e)return;e.innerHTML='';
+  var overview=root.querySelector('#dm-overview');if(!overview)return;
+  var system=overview.querySelector('.dm-overview-system');
+  var e=document.createDocumentFragment();
   var applied=renderActionStatus();if(applied)e.appendChild(applied);
   if(state.statusError&&!state.statusFromCache)e.appendChild(E('div',{'class':'dm-inline-msg error'},state.statusError+' Проверьте: ubus call dns_manager status.'));
 
@@ -8124,8 +8154,12 @@ function renderOverview(root,st){
     dnsCacheComponent(st),
   ].filter(Boolean));
 
-  var verCard=buildVersionsCard(root,st);
   var sysCard=buildSystemCard(st);
+  if(!system)system=E('div',{'class':'dm-overview-system'},[sysCard,buildVersionsCard(root,st)]);
+  else{
+    system.firstElementChild.replaceWith(sysCard);
+    repaintVersionsCard(root,st);
+  }
   e.appendChild(E('h2',{'class':'dm-overview-heading'},'Обзор'));
   e.appendChild(E('p',{'class':'dm-overview-subtitle'},'Состояние DNS, настройки и информация о системе.'));
   var statusCard=card('Состояние DNS',[
@@ -8138,14 +8172,17 @@ function renderOverview(root,st){
   e.appendChild(E('h2',{'class':'dm-overview-section'},'Управление и события'));
   e.appendChild(components);
   e.appendChild(E('h2',{'class':'dm-overview-section'},'Система и обновления'));
-  e.appendChild(E('div',{'class':'dm-overview-system'},[sysCard,verCard]));
+  if(system.parentNode===overview){
+    Array.from(overview.children).forEach(function(child){if(child!==system)child.remove();});
+    overview.insertBefore(e,system);
+  }else{overview.appendChild(e);overview.appendChild(system);}
 
 
   var fullState='';
   if(state.fullTest&&state.fullTest.status==='RUNNING')fullState=E('div',{'class':'dm-inline-msg info'},'Полная проверка DNS выполняется. Интерфейс обновляется автоматически.');
   else if(state.fullTest&&state.fullTest.status==='DONE')fullState=E('div',{'class':'dm-inline-msg ok'},'Полная проверка DNS завершена.');
   else if(state.fullTest&&state.fullTest.status==='FAILED')fullState=E('div',{'class':'dm-inline-msg error'},'Полная проверка DNS завершилась с ошибкой.');
-  if(fullState)e.appendChild(fullState);
+  if(fullState)overview.appendChild(fullState);
 }
 function resolverRows(st,root){
   var out=[],rows=displayDnsRows(st);
@@ -10057,8 +10094,10 @@ function render(root,st){
   setActiveTab(root,state.activeTab);
   if(!root.classList.contains('dm-enter')){
     root.classList.add('dm-enter');
-    root.classList.add('dm-motion-enter');
-    if(typeof window!=='undefined'&&window.setTimeout)window.setTimeout(function(){root.classList.remove('dm-motion-enter');},800);
+    if(!root.__dmRouteSnapshot){
+      root.classList.add('dm-motion-enter');
+      if(typeof window!=='undefined'&&window.setTimeout)window.setTimeout(function(){root.classList.remove('dm-motion-enter');},800);
+    }
   }
   if(state.statusFromCache){
     var header=root.querySelector('#dm-header');
@@ -10326,7 +10365,7 @@ function finishVersionCheck(root,result,error){
 }
 
 function checkUpdate(root,force){
-  if(state.updatingAll||(state.versionCheck&&state.versionCheck.running))return;
+  if(state.updatingEngine||state.updatingAll||(state.versionCheck&&state.versionCheck.running))return;
   globalUpdateNotice('', 'info');
   state.versionCheck={running:true};
   paintVersionCheckOnDashboard(root);
@@ -10404,7 +10443,7 @@ function watchBackground(root,id){
   }poll();
 }
 function updateEngine(root){
-  if(state.updatingEngine||state.updatingAll||state.busy)return;
+  if(state.updatingEngine||state.updatingAll||state.busy||(state.versionCheck&&state.versionCheck.running))return;
   state.updatingEngine=true;globalUpdateNotice('Обновляю DNS-движок…','info');renderOverview(root,window.dmState||{});
   callHdpUpdate().then(function(r){
     if(!r||!r.ok||!r.job)throw new Error((r&&r.error)||'Не удалось запустить обновление');
@@ -10421,7 +10460,7 @@ function updateEngine(root){
   }).catch(function(err){state.updatingEngine=false;globalUpdateNotice(err.message||'Не удалось получить результат обновления.','error');renderOverview(root,window.dmState||{});});
 }
 function updateAll(root){
-  if(state.updatingAll||state.busy||(state.versionCheck&&state.versionCheck.running))return;
+  if(state.updatingAll||state.updatingEngine||state.busy||(state.versionCheck&&state.versionCheck.running))return;
   state.updatingAll=true;globalUpdateNotice('Запускаю обновление на роутере…','info');renderOverview(root,window.dmState||{});
   return backgroundRequest(callBackgroundUpdate).then(function(r){
     if(r&&r.ok){watchBackground(root,'update');return;}
@@ -11335,28 +11374,59 @@ function setupPageNavigation(root){
   function navigate(url,addHistory){
     var match=String(url.pathname||'').match(/\/admin\/services\/dns-manager\/(dashboard|doh|slots|devices|network|time|catalog|log)$/);
     if(!match||!rootAlive(root)||state.busy||state.jobRunning||state.updatingAll||state.updatingEngine||state.managerUpdating||state.hdpUpdating||state.catalogLoading||state.logLoading||state.lanDevicesLoading)return false;
+    var previous=window.dmRouteTransition;
+    if(previous){
+      previous.cancelled=true;
+      previous.transition.skipTransition();
+      window.dmRouteTransition=null;
+      document.documentElement.classList.remove('dm-route-swapping');
+    }
     if(addHistory&&url.pathname===window.location.pathname)return true;
-    if(addHistory)window.history.pushState(null,'',url.pathname+url.search+url.hash);
-    var next;
-    try{
-      window.dmSoftSwitch=true;
-      next=managerView.prototype.render(cachedRouteStatus(match[1])||{__dmLoading:true});
-      ['.dm-design-nav','.dm-mobile-nav'].forEach(function(selector){
-        var oldNav=root.querySelector(selector),newNav=next.querySelector(selector);
-        if(!oldNav||!newNav)return;
-        oldNav.querySelectorAll('a[href*="/dns-manager/"]').forEach(function(link){
-          var active=String(link.getAttribute('href')||'').split('?')[0]===url.pathname;
-          link.classList.toggle('active',active);
-          if(active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
+    function swap(snapshot){
+      if(addHistory&&url.pathname===window.location.pathname)return;
+      if(addHistory)window.history.pushState(null,'',url.pathname+url.search+url.hash);
+      var next;
+      try{
+        window.dmSoftSwitch=true;window.dmRouteSnapshot=snapshot;
+        next=managerView.prototype.render(cachedRouteStatus(match[1])||{__dmLoading:true});
+        ['.dm-design-nav','.dm-mobile-nav'].forEach(function(selector){
+          var oldNav=root.querySelector(selector),newNav=next.querySelector(selector);
+          if(!oldNav||!newNav)return;
+          oldNav.querySelectorAll('a[href*="/dns-manager/"]').forEach(function(link){
+            var active=String(link.getAttribute('href')||'').split('?')[0]===url.pathname;
+            link.classList.toggle('active',active);
+            if(active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
+          });
+          var more=oldNav.querySelector('details');if(more)more.open=false;
+          newNav.replaceWith(oldNav);
         });
-        var more=oldNav.querySelector('details');if(more)more.open=false;
-        newNav.replaceWith(oldNav);
+        root.replaceWith(next);
+        window.scrollTo(0,0);
+        return true;
+      }catch(err){window.location.assign(url.href);return true;}
+      finally{window.dmSoftSwitch=false;window.dmRouteSnapshot=false;}
+    }
+    if(typeof document.startViewTransition!=='function'||!window.matchMedia||
+       window.matchMedia('(prefers-reduced-motion: reduce)').matches){swap(false);return true;}
+    var entry={transition:null,cancelled:false};
+    document.documentElement.classList.add('dm-route-swapping');
+    try{
+      entry.transition=document.startViewTransition(function(){
+        if(!entry.cancelled&&rootAlive(root))swap(true);
       });
-      root.replaceWith(next);
-      window.scrollTo(0,0);
-      return true;
-    }catch(err){window.location.assign(url.href);return true;}
-    finally{window.dmSoftSwitch=false;}
+    }catch(err){
+      document.documentElement.classList.remove('dm-route-swapping');
+      swap(false);return true;
+    }
+    window.dmRouteTransition=entry;
+    entry.transition.ready.catch(function(){});
+    entry.transition.finished.catch(function(){}).then(function(){
+      if(window.dmRouteTransition===entry){
+        window.dmRouteTransition=null;
+        document.documentElement.classList.remove('dm-route-swapping');
+      }
+    });
+    return true;
   }
   root.addEventListener('click',function(ev){
     if(ev.defaultPrevented||ev.button!==0||ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return;
@@ -11378,6 +11448,7 @@ var managerView=baseclass.extend({
     var root=E('div',{'class':'dm-wrap'});
     var route=currentRoute();
     root.__dmRoute=route;
+    root.__dmRouteSnapshot=!!window.dmRouteSnapshot;
     var cached=!!(st&&st.__dmCachedRoute===route);
     state.statusFromCache=cached&&!st.__dmCacheFresh;
     state.statusRefreshAfterRender=cached;
@@ -11449,7 +11520,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.75
+// DNS Manager LuCI version: 3.30.76
 return view.extend({
   load: DM.load,
   render: DM.render,
