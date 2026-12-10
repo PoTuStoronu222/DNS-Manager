@@ -2815,14 +2815,16 @@ NODE_BOOTSTRAP_PRESETS
 ok "every bootstrap preset can be combined and accepted by backend validation"
 
 # Recovery must rebuild each selected proxy with the chosen bootstrap list.
-awk '/^rebuild_selected_hdp_sections\(\) \{/,/^}/' dns-manager.sh > "$tmp/bootstrap-rebuild.sh"
+awk '/^bootstrap_route_addresses\(\) \{/,/^}/' dns-manager.sh > "$tmp/bootstrap-rebuild.sh"
+awk '/^rebuild_selected_hdp_sections\(\) \{/,/^}/' dns-manager.sh >> "$tmp/bootstrap-rebuild.sh"
 (
     set -eu
     . "$tmp/bootstrap-rebuild.sh"
     TMP_DIR="$tmp/bootstrap-rebuild"; mkdir -p "$TMP_DIR"
     DNS_PROFILE=custom SLOT_1=dns1 SLOT_2='' SLOT_3='' SLOT_4='' SLOT_5='' SLOT_6='' SLOT_RU=dnsru
     PORT_1=5053 PORT_RU=5059
-    BOOTSTRAP_DNS='9.9.9.9,149.112.112.112' BOOTSTRAP_DNS_ALL='1.1.1.1'
+    BOOTSTRAP_DNS='9.9.9.9,2620:fe::fe,149.112.112.112' BOOTSTRAP_DNS_ALL='1.1.1.1'
+    ip() { return 2; }
     dns_url() { printf 'https://%s.example/dns-query' "$1"; }
     normalize_url() { printf '%s' "$1"; }
     uci() {

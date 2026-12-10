@@ -3,6 +3,7 @@ set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 awk '/^bootstrap_normalize_addresses\(\) \{/,/^}/' "$ROOT/dns-manager.sh" > "$tmp/functions"
+awk '/^bootstrap_route_addresses\(\) \{/,/^}/' "$ROOT/dns-manager.sh" >> "$tmp/functions"
 awk '/^bootstrap_apply_selection\(\) \{/,/^}/' "$ROOT/dns-manager.sh" >> "$tmp/functions"
 . "$tmp/functions"
 TMP_DIR="$tmp" BOOTSTRAP_DNS_ALL='1.1.1.1,8.8.8.8' BOOTSTRAP_DNS_SELECTED='' BOOTSTRAP_DNS='1.1.1.1,8.8.8.8'
@@ -104,4 +105,47 @@ bootstrap_apply_selection '1.1.1.1,9.9.9.9' || exit 41
 if bootstrap_apply_selection '1.1.1.1' 'cloudflare,cloudflare' ''; then exit 38; fi
 bootstrap_apply_selection '' '' '' || exit 39
 [ ! -s "$tmp/saved-ids" ] && [ ! -s "$tmp/saved-extra" ] && [ ! -s "$tmp/saved-snapshot" ] || exit 40
+
+# Emulate both IPv4-only and dual-stack routing; only the live proxy list changes.
+SLOT_1=dns1
+test_v6=none
+ip() {
+    [ "$1:$2:$3" = "-6:route:get" ] || return 99
+    case "$test_v6:$4" in
+        all:*|half:2620:fe::fe) printf '%s dev wan src 2001:db8::1\n' "$4" ;;
+        reject:*) printf 'unreachable %s dev lo\n' "$4" ;;
+        *) return 2 ;;
+    esac
+}
+dual='9.9.9.9,2620:fe::fe,149.112.112.112,2620:fe::9'
+bootstrap_apply_selection "$dual" quad9 '2620:fe::9' || exit 43
+[ "$(cat "$tmp/boot0")" = '9.9.9.9,149.112.112.112' ] || exit 44
+[ "$(cat "$tmp/saved")" = "$dual" ] && [ "$(cat "$tmp/saved-extra")" = '2620:fe::9' ] &&
+    [ "$(cat "$tmp/saved-snapshot")" = "$dual" ] && [ "$BOOTSTRAP_DNS" = "$dual" ] || exit 45
+test_v6=half
+bootstrap_apply_selection "$dual" quad9 '2620:fe::9' || exit 46
+[ "$(cat "$tmp/boot0")" = '9.9.9.9,2620:fe::fe,149.112.112.112' ] || exit 47
+test_v6=all
+bootstrap_apply_selection "$dual" quad9 '2620:fe::9' || exit 48
+[ "$(cat "$tmp/boot0")" = "$dual" ] || exit 49
+test_v6=none
+before="$(wc -l < "$tmp/restarts")"
+if bootstrap_apply_selection '2620:fe::fe,2620:fe::9'; then exit 50; fi
+case "$BOOTSTRAP_ERROR" in *'IPv6-адресам нет маршрута'*) ;; *) exit 51;; esac
+[ "$(wc -l < "$tmp/restarts")" = "$before" ] &&
+    [ "$(cat "$tmp/boot0")" = "$dual" ] && [ "$(cat "$tmp/saved")" = "$dual" ] || exit 52
+test_v6=reject
+[ "$(bootstrap_route_addresses "$dual")" = '9.9.9.9,149.112.112.112' ] || exit 53
+test_v6=all
+bootstrap_apply_selection '2620:fe::fe,2620:fe::9' || exit 54
+[ "$(cat "$tmp/boot0")" = '2620:fe::fe,2620:fe::9' ] || exit 55
+# Rollback must restore the exact older UCI value, not filter the backup.
+test_v6=none; : > "$tmp/fail-query"
+if bootstrap_apply_selection "$dual"; then exit 56; fi
+[ "$(cat "$tmp/boot0")" = '2620:fe::fe,2620:fe::9' ] || exit 57
+rm -f "$tmp/fail-query"
+# The automatic/default list uses the same filter but remains implicit in settings.
+BOOTSTRAP_DNS_ALL="$dual"
+bootstrap_apply_selection '' || exit 58
+[ "$(cat "$tmp/boot0")" = '9.9.9.9,149.112.112.112' ] && [ ! -s "$tmp/saved" ] || exit 59
 echo 'OK: bootstrap applies to selected DNS and rolls back after failed probe'
