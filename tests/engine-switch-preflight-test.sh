@@ -80,3 +80,27 @@ probe_line=$(grep -n '^verify_engine_dns_path "\$target"' libexec/dns-manager-en
 commit_line=$(grep -n '^uci commit dns-manager' libexec/dns-manager-engine-switch.sh | cut -d: -f1)
 [ "$probe_line" -lt "$commit_line" ]
 printf 'OK: engine switches require live proxy and router DNS readback\n'
+
+# Both settings share the same guard: do not globally commit an administrator's
+# pending UCI edits to the firewall, proxy or DHCP package.
+eval "$(sed -n '/^apply_live_setting() {$/,/^}$/p' dns-manager-luci.sh)"
+effects=
+acquire_mutation_lock(){ return 0; }
+release_mutation_lock(){ return 0; }
+load_config(){ FORCE_DOH=1; }
+_apply_extras_now_impl(){ effects="$effects $1"; }
+uci(){ [ "$3" != "$pending" ] || printf 'staged edit\n'; }
+for set_name in force encrypted_dns; do
+    for pending in firewall https-dns-proxy dhcp; do
+        if apply_live_setting "$set_name" 1; then
+            echo "unsafe apply accepted staged $pending for $set_name" >&2
+            exit 1
+        fi
+        [ -z "$effects" ] && [ -n "$LIVE_SETTING_ERROR" ]
+    done
+    pending=none
+    apply_live_setting "$set_name" 1
+    [ "$effects" = " $set_name" ]
+    effects=
+done
+echo 'OK: DNS policy changes refuse unrelated staged packages'

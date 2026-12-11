@@ -6598,9 +6598,20 @@ uninstall_start_json() {
 }
 
 apply_live_setting() {
-    local _als_name _als_value _als_rc
+    local _als_name _als_value _als_rc _als_package
     _als_name="$1"; _als_value="$2"; _als_rc=0
+    LIVE_SETTING_ERROR=''
     acquire_mutation_lock || return 1
+    case "$_als_name" in force|encrypted_dns)
+        for _als_package in firewall https-dns-proxy dhcp; do
+            if [ -n "$(uci -q changes "$_als_package" 2>/dev/null || true)" ]; then
+                LIVE_SETTING_ERROR="Есть несохранённые изменения UCI: $_als_package. Сначала примените или отмените их."
+                release_mutation_lock
+                return 1
+            fi
+        done
+        ;;
+    esac
     if ! load_config >/dev/null 2>&1; then
         release_mutation_lock
         return 1
@@ -6934,6 +6945,7 @@ run_action() {
                         force_readback_json
                         return
                     fi
+                    if [ -n "$LIVE_SETTING_ERROR" ]; then json_error "$LIVE_SETTING_ERROR"; return; fi
                     if [ "$DNSMGR_SETTING_REQUEST_VALUE" = 1 ]; then
                         detect_steer_dns_path >/dev/null 2>&1 || true
                         if [ "${STEER_DNS_ACTIVE:-0}" = 1 ] && [ -n "${SLOT_1:-}${SLOT_2:-}${SLOT_3:-}${SLOT_4:-}${SLOT_5:-}${SLOT_6:-}${SLOT_RU:-}" ] && ! (steer_dns_upstream_ready); then
@@ -6944,6 +6956,7 @@ run_action() {
                     ;;
                 encrypted_dns)
                     if apply_live_setting encrypted_dns "$DNSMGR_SETTING_REQUEST_VALUE"; then _rc=0; else _rc=$?; fi
+                    if [ -n "$LIVE_SETTING_ERROR" ]; then json_error "$LIVE_SETTING_ERROR"; return; fi
                     ;;
                 browser_dns)
                     if apply_live_setting browser_dns "$DNSMGR_SETTING_REQUEST_VALUE"; then _rc=0; else _rc=$?; fi
@@ -7343,7 +7356,7 @@ function stateBadge(status,pingValue){
   }
   return badge('dm-bad','недоступен');
 }
-function settingName(n){ var m={watchdog:'Проверка DNS',watchdog_autoreplace:'Автозамена DNS',force:'Принудительный DNS',browser_dns:'Подсказка браузерам',encrypted_dns:'Не давать устройствам обходить блокировку',dnsmasq_perf:'Увеличенный кэш DNS',hdp_query_log:'Журнал запросов',dc_cache:'Кэш DNSCrypt',dc_cache_size:'Размер кэша DNSCrypt',dc_cache_ttl:'Время хранения DNSCrypt',dc_force_tcp:'Только TCP',dc_block_ipv6:'Не возвращать IPv6-адреса (AAAA)',dc_block_unqualified:'Блокировать короткие имена',dc_block_undelegated:'Блокировать локальные домены',dc_query_log:'Журнал запросов',dc_log_upgrade:'Формат журнала DNSCrypt'}; return m[n]||n; }
+function settingName(n){ var m={watchdog:'Проверка DNS',watchdog_autoreplace:'Автозамена DNS',force:'Принудительный DNS',browser_dns:'Подсказка браузерам',encrypted_dns:'Блокировка внешнего DNS на 853',dnsmasq_perf:'Увеличенный кэш DNS',hdp_query_log:'Журнал запросов',dc_cache:'Кэш DNSCrypt',dc_cache_size:'Размер кэша DNSCrypt',dc_cache_ttl:'Время хранения DNSCrypt',dc_force_tcp:'Только TCP',dc_block_ipv6:'Не возвращать IPv6-адреса (AAAA)',dc_block_unqualified:'Блокировать короткие имена',dc_block_undelegated:'Блокировать локальные домены',dc_query_log:'Журнал запросов',dc_log_upgrade:'Формат журнала DNSCrypt'}; return m[n]||n; }
 function versionState(v,available,latest,checked,okWord,pending,error){
   if(pending)return badge('dm-warn',(v?shortVal(v)+' · ':'')+'проверяется…',true);
   if(error)return E('span',{'class':'dm-version-error'},[badge('dm-bad','ошибка'),E('span',{'class':'dm-version-error-text'},String(error).slice(0,180))]);
@@ -7723,6 +7736,8 @@ function injectStyle(root){
     '.dm-lan-route{border:1px solid var(--design-line);border-radius:7px;padding:3px 7px;font-size:11px;white-space:nowrap;opacity:.8}.dm-lan-route.is-assigned{color:var(--dm-catalog-ok);background:color-mix(in srgb,var(--dm-catalog-ok) 11%,transparent);opacity:1}'+
     '.dm-wrap .dm-lan-rows .dm-device-dns-entry{margin:0;padding:0}.dm-wrap .dm-lan-rows .dm-device-fold>summary{padding:8px 11px}.dm-wrap .dm-lan-rows .dm-device-fold[open]>summary{border-bottom:1px solid var(--design-line)}'+
     '@media(max-width:420px){.dm-lan-head{grid-template-columns:28px minmax(0,1fr) max-content;gap:7px}.dm-lan-avatar{inline-size:26px;block-size:26px}.dm-lan-route{padding-inline:4px}}';
+  css += '.dm-dns-policies{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}.dm-dns-policy{min-width:0;padding:12px;border:1px solid var(--design-line);border-radius:11px;background:var(--design-panel,transparent)}.dm-dns-policy .dm-row{border:0;padding:0;gap:7px;flex-wrap:wrap}.dm-dns-policy .dm-mini{margin:8px 0;line-height:1.55}.dm-dns-policy .dm-force-seg{margin:8px 0}.dm-dns-policy .dm-dns-policy-note{margin-bottom:0;opacity:.76}@media(max-width:850px){.dm-dns-policies{grid-template-columns:minmax(0,1fr)}}'+
+   '@media(prefers-reduced-motion:no-preference){.dm-dns-policy .dm-badge{transition:background-color .42s var(--dm-motion-ease),color .42s ease}.dm-dns-policy .dm-setting-feedback{animation:dm-feedback-in .48s var(--dm-motion-ease) both}}';
   root.appendChild(E('style',{},css));
 }
 
@@ -9114,25 +9129,26 @@ function renderDoH(root,st){
     btn('Включено',encryptedEnabled?'active cbi-button':'cbi-button',function(){setSetting('encrypted_dns',1,root);},{disabled:!!state.busy||!!state.jobRunning||encryptedEnabled,busy:pendingSettingChoice('encrypted_dns',1),'aria-pressed':encryptedEnabled?'true':'false'}),
     btn('Выключено',!encryptedEnabled?'active cbi-button':'cbi-button',function(){setSetting('encrypted_dns',0,root);},{disabled:!!state.busy||!!state.jobRunning||!encryptedEnabled,busy:pendingSettingChoice('encrypted_dns',0),'aria-pressed':!encryptedEnabled?'true':'false'})
   ]);
-  var steer=st.force_owner==='steer';
-  ch.push(E('div',{'style':'margin-top:9px'},[
+  var steer=st.force_owner==='steer', forceLabel=forceDisplay(st);
+  var dnsPolicies=[E('section',{'class':'dm-dns-policy'},[
     E('div',{'class':'dm-row'},[
-      E('span',{'class':'dm-label'},'Принудительный DNS'),
-      badge(forceDisplay(st).kind,forceDisplay(st).text)
+      E('strong',{'class':'dm-label'},'Принудительный DNS'),
+      badge(forceLabel.kind,forceLabel.text)
     ]),
-    E('p',{'class':'dm-hint'},'Направляет обычные DNS-запросы устройств на DNS роутера. В конфигурации https-dns-proxy задействованы порты 53 и 853.'),
-    forceButtons
-  ].filter(Boolean)));
-  ch.push(E('div',{'style':'margin-top:14px'},[
+    E('p',{'class':'dm-mini'},'Перенаправляет обычный DNS устройств (TCP и UDP, порт 53) на DNS роутера. В режиме «Авто» учитывает активный перехват Steer.'),
+    forceButtons,
+    E('p',{'class':'dm-mini dm-dns-policy-note'},'Штатная схема HTTPS DNS Proxy с портами 53 и 853 может сама отклонять внешний DNS на 853.')
+  ]),E('section',{'class':'dm-dns-policy'},[
     E('div',{'class':'dm-row'},[
-      E('span',{'class':'dm-label'},'Не давать устройствам обходить блокировку'),
-      badge(encryptedEnabled?'dm-ok':'dm-off',encryptedEnabled?'включено':'выключено')
+      E('strong',{'class':'dm-label'},'Блокировка внешнего DNS на 853'),
+      badge(encryptedEnabled?'dm-ok':'dm-off',encryptedEnabled?'в настройках включено':'в настройках выключено')
     ]),
-    E('p',{'class':'dm-hint'},'Дополнительно ограничивает использование сторонних зашифрованных DNS-сервисов, через которые устройство может обходить DNS-фильтрацию роутера.'),
+    E('p',{'class':'dm-mini'},'Отклоняет внешний DoT (TCP) и DoQ (UDP) на порту 853. Работает независимо от принудительного DNS.'),
     encryptedButtons,
     settingFeedback('','encrypted_dns'),
-    E('p',{'class':'dm-hint'},'Эта настройка отклоняет соединения LAN → WAN на порту 853. При принудительном DNS без Steer DNS Manager также добавляет canary-ответы для автоматического DoH браузеров. Сторонние правила сохраняются. Произвольный DoH поверх HTTPS/443 эта настройка не гарантированно блокирует.')
-  ].filter(Boolean)));
+    E('p',{'class':'dm-mini dm-dns-policy-note'},'Подсказки Firefox и Частному узлу iCloud не перекрывают произвольный DoH на HTTPS/443. Выключение не удаляет сторонние правила.')
+  ].filter(Boolean))];
+  ch.push(E('div',{'class':'dm-dns-policies'},dnsPolicies));
   if(st.force_both){
     ch.push(E('div',{'class':'dm-force-external'},'Принудительный DNS обнаружен одновременно с внешним перехватом. Источник: '+shortVal(st.force_source)+'. При переключении DNS Manager приведёт общую конфигурацию forced-DNS к своей схеме.'));
   } else if(st.force_owner==='external'){
