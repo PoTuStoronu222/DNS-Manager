@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.107
+# Version: 3.30.108
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.107"
+VERSION="3.30.108"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2424,7 +2424,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.107"
+SELF_VERSION="3.30.108"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7101,7 +7101,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.107
+// DNS Manager LuCI common module version: 3.30.108
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7744,6 +7744,7 @@ function injectStyle(root){
     '.dm-bootstrap-extra{display:grid;gap:5px}.dm-bootstrap-extra .dm-input{width:min(100%,42rem)}.dm-bootstrap-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}.dm-bootstrap-count{margin-inline-end:auto;font-size:12px;opacity:.75;font-variant-numeric:tabular-nums}.dm-bootstrap-count.is-over{color:var(--dm-catalog-error);opacity:1}'+
     '@media(max-width:600px){.dm-bootstrap-mode{grid-template-columns:minmax(0,1fr)}.dm-bootstrap-actions{justify-content:flex-start}}'+
     '@media(prefers-reduced-motion:no-preference){.dm-bootstrap-custom:not([hidden]){animation:dm-feedback-in .36s var(--dm-motion-ease) both}.dm-bootstrap-option{transition:border-color .28s var(--dm-motion-ease),background-color .28s var(--dm-motion-ease),opacity .24s var(--dm-motion-ease)}}';
+  css += '.dm-dns53-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:10px}.dm-dns53-section{min-width:0;padding:10px;border:1px solid var(--design-line);border-radius:10px;background:color-mix(in srgb,var(--design-line) 22%,transparent)}.dm-dns53-section h4{margin:0 0 7px;font-size:12px}.dm-dns53-listener,.dm-dns53-route{padding:7px 8px;display:flex;align-items:center;gap:8px;min-width:0;border-radius:7px;transition:background .34s ease;animation:dm-dns53-enter .44s ease both}.dm-dns53-listener:hover,.dm-dns53-route:hover{background:color-mix(in srgb,var(--dm-catalog-accent) 9%,transparent)}.dm-dns53-listener{justify-content:space-between;flex-wrap:wrap;overflow-wrap:anywhere}.dm-dns53-chips{display:flex;gap:4px}.dm-dns53-proto,.dm-dns53-targets code{border-radius:5px;padding:2px 6px;background:rgba(95,154,224,.13);color:var(--dm-catalog-accent);overflow-wrap:anywhere}.dm-dns53-route{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1.35fr)}.dm-dns53-route+.dm-dns53-route{border-top:1px solid var(--design-line)}.dm-dns53-scope,.dm-dns53-targets{display:grid;justify-items:start;gap:3px;min-width:0;overflow-wrap:anywhere}.dm-dns53-wire{color:var(--dm-catalog-accent);opacity:.75}.dm-dns53-note{margin:8px 0 0}@keyframes dm-dns53-enter{from{opacity:.6;transform:translateY(3px)}to{opacity:1;transform:none}}@media(max-width:720px){.dm-dns53-layout{grid-template-columns:minmax(0,1fr)}}@media(prefers-reduced-motion:reduce){.dm-dns53-listener,.dm-dns53-route{animation:none;transition:none}}';
   css += '.dm-policy-choice{margin-top:10px}.dm-wrap .dm-profile-seg{display:flex;flex-wrap:wrap;gap:6px}.dm-wrap .dm-profile-seg>.cbi-button{flex:1 0 auto;min-width:0;max-width:100%;margin:0;min-height:36px;padding:5px 10px;white-space:normal;line-height:1.3;justify-content:center}.dm-profile-seg>.dm-policy-draft{border-color:var(--dm-catalog-accent)!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dm-catalog-accent) 24%,transparent)}.dm-policy-pending{color:var(--dm-catalog-accent);margin:6px 0 0}'+
     '.dm-profile-region{border:1px solid var(--design-line);border-radius:11px;margin-top:15px;padding:11px 12px;background:var(--design-panel,transparent)}.dm-profile-region h4{font-size:13px;margin:0 0 5px}.dm-profile-region p{margin:6px 0;line-height:1.55}.dm-profile-region .dm-seg{margin:8px 0}.dm-profile-danger{display:flex;gap:8px 14px;flex-wrap:wrap;justify-content:space-between;align-items:center;margin-top:14px;padding-top:11px;border-top:1px solid var(--design-line)}.dm-profile-danger p,.dm-uninstall-card p{margin:0}'+
     '@media(prefers-reduced-motion:no-preference){.dm-policy-pending{animation:dm-feedback-in .46s var(--dm-motion-ease) both}}';
@@ -10207,6 +10208,45 @@ function cacheCard(root,st){
     settingFeedback('','dns_cache')
   ].filter(Boolean));
 }
+function dnsPortCard(st){
+  var hasListeners=Array.isArray(st.dns53_listeners),hasRoutes=Array.isArray(st.dns53_redirects);
+  if(!hasListeners&&!hasRoutes)return null;
+  var listeners=Object.create(null), groups=[], byScope=Object.create(null);
+  (hasListeners?st.dns53_listeners:[]).forEach(function(r){
+    if(!r||!r.program||!/^TCP$|^UDP$/.test(r.protocol))return;
+    var name=String(r.program), list=listeners[name]||(listeners[name]=[]);
+    if(list.indexOf(r.protocol)<0)list.push(r.protocol);
+  });
+  (hasRoutes?st.dns53_redirects:[]).forEach(function(r){
+    if(!r||!r.target)return;
+    var owner=String(r.owner||'Правило'),scope=String(r.scope||''),key=JSON.stringify([owner,scope]);
+    var group=byScope[key];
+    if(!group){group={owner:owner,scope:scope,targets:[]};byScope[key]=group;groups.push(group);}
+    if(group.targets.indexOf(String(r.target))<0)group.targets.push(String(r.target));
+  });
+  var sockets=Object.keys(listeners).map(function(name){
+    return E('div',{'class':'dm-dns53-listener'},[
+      E('strong',{},name==='?'?'Процесс не определён':name),
+      E('span',{'class':'dm-dns53-chips'},['TCP','UDP'].filter(function(proto){return listeners[name].indexOf(proto)>=0;}).map(function(proto){return E('span',{'class':'dm-dns53-proto'},proto);}))
+    ]);
+  });
+  var routes=groups.map(function(group){
+    return E('div',{'class':'dm-dns53-route'},[
+      E('div',{'class':'dm-dns53-scope'},[E('strong',{},group.owner),E('span',{'class':'dm-mini'},group.scope?(group.scope.indexOf('/')>=0?'Цепочка: ':'Вход: ')+group.scope:'Вход не определён')]),
+      E('span',{'class':'dm-dns53-wire','aria-hidden':'true'},'→'),
+      E('div',{'class':'dm-dns53-targets'},[E('span',{'class':'dm-mini'},group.targets.length===1?'Назначение':'Назначения')].concat(group.targets.map(function(target){
+        return E('code',{},target.charAt(0)===':'?'Локальный порт '+target.slice(1):target);
+      })))
+    ]);
+  });
+  return card('DNS · порт 53',[
+    E('div',{'class':'dm-dns53-layout'},[
+      E('section',{'class':'dm-dns53-section','aria-label':'Кто принимает DNS'},[E('h4',{},'Кто принимает DNS')].concat(sockets.length?sockets:[E('p',{'class':'dm-mini'},hasListeners?'Слушателей не обнаружено.':'Не удалось прочитать список портов.')])),
+      E('section',{'class':'dm-dns53-section','aria-label':'Куда перенаправляют правила'},[E('h4',{},'Куда перенаправляют правила')].concat(routes.length?routes:[E('p',{'class':'dm-mini'},hasRoutes?'Правил перенаправления с порта 53 не найдено.':'Не удалось прочитать правила nftables.')]))
+    ]),
+    E('p',{'class':'dm-mini dm-dns53-note'},'Показаны открытые порты и правила nftables, а не фактический путь запросов. Правила могут действовать только для отдельных интерфейсов или клиентов.')
+  ],'dm-dns53-card');
+}
 function renderNetwork(root,st){
 function domainDiagnosticCard(){
   var input=E('input',{'type':'text','placeholder':'example.com','aria-label':'Домен','maxlength':'253'});
@@ -10250,23 +10290,7 @@ function domainDiagnosticCard(){
     : [watchdogCard(root,st), cacheCard(root,st)];
   e.appendChild(domainDiagnosticCard());
   e.appendChild(card('Сетевой тюнинг',body));
-  if(Array.isArray(st.dns53_listeners)||Array.isArray(st.dns53_redirects)){
-    var listeners=Object.create(null);
-    (st.dns53_listeners||[]).forEach(function(r){
-      var name=r.program==='?'?'Процесс не определён':String(r.program||'');
-      if(name)(listeners[name]=listeners[name]||[]).push(r.protocol);
-    });
-    var socketNames=Object.keys(listeners);
-    var routes=st.dns53_redirects||[];
-    e.appendChild(card('DNS · порт 53',[
-      E('div',{'class':'dm-mini'},'Кто слушает порт и какие активные правила перенаправляют запросы. Правила могут действовать только для отдельных интерфейсов или клиентов.'),
-      E('div',{'class':'dm-row'},[E('strong',{},'Слушают TCP / UDP'),E('span',{},!Array.isArray(st.dns53_listeners)?'Нет данных':socketNames.length?socketNames.map(function(n){return n+' · '+listeners[n].join(' / ');}).join(', '):'Слушатели не обнаружены')]),
-      E('div',{'class':'dm-section-title'},'Перенаправление с порта 53'),
-      !Array.isArray(st.dns53_redirects)?E('div',{'class':'dm-mini'},'Активные правила nftables недоступны.'):!routes.length?E('div',{'class':'dm-mini'},'Перенаправление в nftables не обнаружено.'):E('div',{},routes.map(function(r){
-        return E('div',{'class':'dm-row'},[E('strong',{},String(r.owner||'Правило')),E('span',{},String(r.scope||'')+' → '+String(r.target||''))]);
-      }))
-    ]));
-  }
+  var dns53=dnsPortCard(st);if(dns53)e.appendChild(dns53);
   if(st.dnscrypt_engine!=='dnscrypt-proxy2')e.appendChild(card('Журнал DNS',[settingToggle(root,'Журнал запросов','Записывает запросы, прошедшие через dnsmasq, в системный журнал роутера. Настройки системного журнала определяют, где и как долго хранятся записи. Другие приложения могут вести свой журнал.',yes(st.hdp_query_log),'hdp_query_log',false)]));
   if(st.dnscrypt_engine==='dnscrypt-proxy2'){
     var noPool=Number(st.dnscrypt_auto_catalog)!==1&&!(st.dnscrypt_servers||[]).length;
@@ -12453,7 +12477,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.107
+// DNS Manager LuCI version: 3.30.108
 return view.extend({
   load: DM.load,
   render: DM.render,

@@ -85,3 +85,14 @@ if(!resultRow.includes('preview?null:')||!resultRow.includes('].filter(Boolean)'
   const order=['native','luci','manager','catalog','engine'].map(id=>card.indexOf("step('"+id+"'"));
   if(order.some((pos,i)=>pos<0||(i>0&&pos<=order[i-1])))throw Error('display order differs from the worker');
 }
+
+{
+  const vm=require('vm'),card={E:(tag,attrs,children)=>({tag,attrs,children}),card:(title,body)=>({title,body})};
+  vm.createContext(card);
+  vm.runInContext(extract('function dnsPortCard','function renderNetwork'),card);
+  const a=card.dnsPortCard({dns53_listeners:[{program:'dnsmasq',protocol:'TCP'},{program:'dnsmasq',protocol:'UDP'},{program:'dnsmasq',protocol:'TCP'}],dns53_redirects:[{owner:'Dawnline',scope:'dawn0',target:':5354'},{owner:'Dawnline',scope:'dawn0',target:'192.168.1.1:53'},{owner:'Dawnline',scope:'dawn0',target:':5354'}]});
+  const columns=a.body[0].children;
+  if(columns[0].children.length!==2||columns[0].children[1].children[1].children.length!==2||columns[1].children.length!==2||columns[1].children[1].children[2].children.length!==3)throw Error('port 53 must group listeners and routes without losing destinations');
+  if(!JSON.stringify(a).includes('Локальный порт 5354')||!JSON.stringify(a).includes('не фактический путь запросов'))throw Error('port 53 must explain its evidence');
+  if(!JSON.stringify(card.dnsPortCard({dns53_listeners:[]})).includes('Не удалось прочитать правила nftables'))throw Error('missing diagnostics must not be reported as empty rules');
+}
