@@ -550,11 +550,7 @@ awk '/^update_json\(\) \(/ { capture=1 }
 if grep -Fq '/etc/init.d/rpcd restart' "$tmp/luci_self_update.sh"; then
     fail "current RPC self-update must not restart rpcd before returning its response"
 fi
-awk '/^    if \[ "\${DNS_MANAGER_LUCI_SKIP_RPC_RELOAD:-0}" = 1 \]; then$/,/^    elif \[ -x \/etc\/init.d\/rpcd \]; then$/ { print }' dns-manager-luci.sh > "$tmp/luci_deferred_reload.sh"
-grep -Fq 'sleep 2; /etc/init.d/rpcd reload' "$tmp/luci_deferred_reload.sh" || fail "LuCI installer does not defer a session-preserving rpcd reload on self-update"
-if grep -Fq '/etc/init.d/rpcd restart' "$tmp/luci_deferred_reload.sh"; then
-    fail "LuCI self-update must never discard active sessions by restarting rpcd"
-fi
+sh tests/luci-rpc-recovery-test.sh || fail "LuCI RPC registration recovery"
 grep -Fq 'Обновите страницу для загрузки нового интерфейса.' "$tmp/common.js" || fail "LuCI update does not explain how to load the new interface"
 ok "LuCI package update and legacy self-update rpcd checks are covered"
 grep -q 'RESOURCE_DIR="/www/luci-static/resources/dns-manager"' dns-manager-luci.sh || fail "shared LuCI resource directory missing"

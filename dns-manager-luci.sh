@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.91
+# Version: 3.30.92
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.91"
+VERSION="3.30.92"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -260,6 +260,62 @@ EOF_DM_FOOTER
         [ -n "$_prev_asset" ] && [ "$_asset_name" = "$_prev_asset" ] && continue
         rm -rf "$_asset_dir" 2>/dev/null || true
     done
+}
+
+# rpcd invokes the plugin by path. If its method contract and ACL did not
+# change, replacing the executable backend does not require re-registration.
+dns_manager_rpc_contract() {
+    local manifest acl
+    [ -x "$RPC_PLUGIN" ] && [ -s "$ACL_FILE" ] || return 1
+    manifest=$("$RPC_PLUGIN" list 2>/dev/null) || return 1
+    case "$manifest" in \{*\"page_meta\":*\}) ;; *) return 1;; esac
+    acl=$(sha256sum < "$ACL_FILE") || return 1
+    printf '%s\n%s\n' "$manifest" "$acl"
+}
+
+dns_manager_rpc_ready() {
+    local reply
+    reply=$(ubus -S -t 2 call dns_manager page_meta '{}' 2>/dev/null) || return 1
+    [ "$(printf '%s' "$reply" | jsonfilter -e '@.ok' 2>/dev/null)" = true ]
+}
+
+dns_manager_rpc_wait() {
+    local i=0
+    while [ "$i" -lt "$1" ]; do
+        dns_manager_rpc_ready && return 0
+        i=$((i + 1))
+        [ "$i" -ge "$1" ] || sleep 1
+    done
+    return 1
+}
+
+dns_manager_rpc_recover() {
+    local init=$1
+    if "$init" reload >/dev/null 2>&1; then
+        sleep 1
+        dns_manager_rpc_wait 5 && return 0
+    fi
+    # Fall back only if reload could not register the plugin. A hard restart
+    # may invalidate LuCI sessions but does not touch the DNS services.
+    logger -t dns-manager-luci 'rpcd reload did not restore DNS Manager; restarting rpcd' || true
+    "$init" restart >/dev/null 2>&1 && dns_manager_rpc_wait 8 && return 0
+    logger -t dns-manager-luci 'DNS Manager RPC is unavailable after rpcd restart' || true
+    return 1
+}
+
+dns_manager_finish_rpc_install() {
+    local previous=$1 current init=$2
+    [ -x "$init" ] && command -v ubus >/dev/null 2>&1 || return 0
+    current=$(dns_manager_rpc_contract) || current=
+    if [ -n "$previous" ] && [ "$previous" = "$current" ] && dns_manager_rpc_ready; then
+        return 0
+    fi
+    if [ "${DNS_MANAGER_LUCI_SKIP_RPC_RELOAD:-0}" = 1 ]; then
+        # The old RPC handler must be allowed to return before rpcd is signaled.
+        (sleep 2; dns_manager_rpc_recover "$init") >/dev/null 2>&1 </dev/null &
+    elif ! dns_manager_rpc_recover "$init"; then
+        say "ПРЕДУПРЕЖДЕНИЕ: rpcd не зарегистрировал DNS Manager. Проверьте системный журнал."
+    fi
 }
 
 install_dnscrypt_assets() (
@@ -1653,6 +1709,9 @@ EOF_DNSCRYPT_UPDATE
 
 install_files() {
     require_manager || return 1
+    local previous_rpc_contract
+    previous_rpc_contract=$(dns_manager_rpc_contract) || previous_rpc_contract=
+
     grep -Fq '__watchdog-migrate)' "$MANAGER" || { err "Сначала обновите DNS Manager, затем повторите обновление LuCI."; return 1; }
     install_dnscrypt_assets || { err "Не удалось установить файлы dnscrypt-proxy2."; return 1; }
     DNS_MANAGER_NO_UPDATE=1 "$MANAGER" __watchdog-migrate || { err "Не удалось перенести DNS Watchdog на cron."; return 1; }
@@ -2348,7 +2407,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.91"
+SELF_VERSION="3.30.92"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6922,7 +6981,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.91
+// DNS Manager LuCI common module version: 3.30.92
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -11840,7 +11899,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.91
+// DNS Manager LuCI version: 3.30.92
 return view.extend({
   load: DM.load,
   render: DM.render,
@@ -11879,40 +11938,7 @@ EOF_PAGE
     } > "${STATE_FILE}.tmp.$$" 2>/dev/null || true
     [ -s "${STATE_FILE}.tmp.$$" ] && chmod 600 "${STATE_FILE}.tmp.$$" 2>/dev/null || true
     [ -s "${STATE_FILE}.tmp.$$" ] && mv "${STATE_FILE}.tmp.$$" "$STATE_FILE" 2>/dev/null || rm -f "${STATE_FILE}.tmp.$$" 2>/dev/null || true
-    if [ "${DNS_MANAGER_LUCI_SKIP_RPC_RELOAD:-0}" = 1 ]; then
-        # A self-update must let the old request return and keep LuCI sessions.
-        # The stock reload re-registers plugins and preserves sessions via SIGHUP.
-        if [ -x /etc/init.d/rpcd ]; then
-            (sleep 2; /etc/init.d/rpcd reload >/dev/null 2>&1 || logger -t dns-manager-luci 'rpcd reload failed after update') >/dev/null 2>&1 </dev/null &
-        fi
-    elif [ -x /etc/init.d/rpcd ]; then
-        /etc/init.d/rpcd reload >/dev/null 2>&1 || /etc/init.d/rpcd restart >/dev/null 2>&1 || true
-        if command -v ubus >/dev/null 2>&1; then
-            _rpcd_ok=0
-            _rpcd_i=0
-            while [ "$_rpcd_i" -lt 10 ]; do
-                if ubus -t 5 list dns_manager >/dev/null 2>&1; then
-                    _rpcd_ok=1
-                    break
-                fi
-                sleep 1
-                _rpcd_i=$((_rpcd_i + 1))
-            done
-            if [ "$_rpcd_ok" != 1 ]; then
-                /etc/init.d/rpcd restart >/dev/null 2>&1 || true
-                _rpcd_i=0
-                while [ "$_rpcd_i" -lt 15 ]; do
-                    if ubus -t 5 list dns_manager >/dev/null 2>&1; then
-                        _rpcd_ok=1
-                        break
-                    fi
-                    sleep 1
-                    _rpcd_i=$((_rpcd_i + 1))
-                done
-            fi
-            [ "$_rpcd_ok" = 1 ] || say "ПРЕДУПРЕЖДЕНИЕ: rpcd не зарегистрировал DNS Manager. Выполните: /etc/init.d/rpcd restart"
-        fi
-    fi
+    dns_manager_finish_rpc_install "$previous_rpc_contract" /etc/init.d/rpcd
     say "DNS Manager LuCI $VERSION обновлён/установлен."
     say "Меню: LuCI → Службы → DNS Manager"
 }
