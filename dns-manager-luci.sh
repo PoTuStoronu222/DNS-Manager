@@ -7738,6 +7738,11 @@ function injectStyle(root){
     '@media(max-width:420px){.dm-lan-head{grid-template-columns:28px minmax(0,1fr) max-content;gap:7px}.dm-lan-avatar{inline-size:26px;block-size:26px}.dm-lan-route{padding-inline:4px}}';
   css += '.dm-dns-policies{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}.dm-dns-policy{min-width:0;padding:12px;border:1px solid var(--design-line);border-radius:11px;background:var(--design-panel,transparent)}.dm-dns-policy .dm-row{border:0;padding:0;gap:7px;flex-wrap:wrap}.dm-dns-policy .dm-mini{margin:8px 0;line-height:1.55}.dm-dns-policy .dm-force-seg{margin:8px 0}.dm-dns-policy .dm-dns-policy-note{margin-bottom:0;opacity:.76}@media(max-width:850px){.dm-dns-policies{grid-template-columns:minmax(0,1fr)}}'+
    '@media(prefers-reduced-motion:no-preference){.dm-dns-policy .dm-badge{transition:background-color .42s var(--dm-motion-ease),color .42s ease}.dm-dns-policy .dm-setting-feedback{animation:dm-feedback-in .48s var(--dm-motion-ease) both}}';
+  css += '.dm-bootstrap-form{display:grid;gap:14px;margin-top:12px}.dm-bootstrap-form>p{margin:0}.dm-bootstrap-form [hidden]{display:none!important}.dm-bootstrap-applied{display:grid;gap:4px;padding:12px 14px;border:1px solid var(--design-line);border-inline-start:3px solid var(--dm-catalog-ok);border-radius:11px;background:color-mix(in srgb,var(--dm-catalog-ok) 7%,var(--design-panel,transparent))}.dm-bootstrap-kicker{font-size:11px;color:var(--dm-catalog-ok);font-weight:650}.dm-bootstrap-saved{font-size:12px}.dm-bootstrap-saved code{display:block;white-space:normal;overflow-wrap:anywhere;padding-block:4px}'+
+    '.dm-bootstrap-mode{display:grid;grid-template-columns:max-content minmax(0,240px) minmax(0,1fr);align-items:center;gap:8px 12px}.dm-bootstrap-mode>label,.dm-bootstrap-extra>label,.dm-bootstrap-fieldset legend{font-weight:650}.dm-bootstrap-custom{display:grid;gap:10px}.dm-bootstrap-fieldset{min-width:0;border:0;padding:0;margin:0}.dm-bootstrap-fieldset legend{margin-bottom:5px}.dm-bootstrap-options{grid-template-columns:repeat(auto-fit,minmax(min(100%,188px),1fr));gap:7px;margin:0}.dm-bootstrap-option{padding:7px 9px;border:1px solid var(--design-line);border-radius:9px;min-width:0;background:var(--design-panel,transparent)}.dm-bootstrap-option-copy{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}.dm-bootstrap-option-copy small{opacity:.68}.dm-bootstrap-option:has(input:checked){border-color:color-mix(in srgb,var(--dm-catalog-ok) 40%,var(--design-line));background:color-mix(in srgb,var(--dm-catalog-ok) 9%,var(--design-panel,transparent))}.dm-bootstrap-option:has(input:focus-visible){outline:2px solid var(--dm-catalog-accent);outline-offset:2px}.dm-bootstrap-option:has(input:disabled){opacity:.6;cursor:not-allowed}.dm-bootstrap-option.is-missing{border-color:var(--dm-catalog-stop)}'+
+    '.dm-bootstrap-extra{display:grid;gap:5px}.dm-bootstrap-extra .dm-input{width:min(100%,42rem)}.dm-bootstrap-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}.dm-bootstrap-count{margin-inline-end:auto;font-size:12px;opacity:.75;font-variant-numeric:tabular-nums}.dm-bootstrap-count.is-over{color:var(--dm-catalog-error);opacity:1}'+
+    '@media(max-width:600px){.dm-bootstrap-mode{grid-template-columns:minmax(0,1fr)}.dm-bootstrap-actions{justify-content:flex-start}}'+
+    '@media(prefers-reduced-motion:no-preference){.dm-bootstrap-custom:not([hidden]){animation:dm-feedback-in .36s var(--dm-motion-ease) both}.dm-bootstrap-option{transition:border-color .28s var(--dm-motion-ease),background-color .28s var(--dm-motion-ease),opacity .24s var(--dm-motion-ease)}}';
   root.appendChild(E('style',{},css));
 }
 
@@ -8875,49 +8880,98 @@ function renderBootstrap(root,st){
   var knownIds=bootstrapPresets.map(function(p){return p.id;});
   var missingIds=draft.ids.filter(function(id){return knownIds.indexOf(id)<0;});
   var current=bootstrapComposeSelection(saved.ids,saved.addresses), changed=selected&&current.split(',').sort().join(',')!==selected.split(',').sort().join(',');
-  var select=E('select',{'class':'dm-input'},[E('option',{'value':'default'},'По умолчанию'),E('option',{'value':'choose'},'Выбрать наборы и свои адреса')]);
+  var locked=!!state.busy||!!state.jobRunning;
+  var select=E('select',{'class':'dm-input','id':'dm-bootstrap-mode','aria-describedby':'dm-bootstrap-mode-help'},[E('option',{'value':'default'},'По умолчанию'),E('option',{'value':'choose'},'Свои наборы и адреса')]);
   select.value=draft.mode;
-  var input=E('input',{'class':'dm-input','type':'text','placeholder':'Свои IP-адреса через запятую'});
+  var input=E('input',{'class':'dm-input','id':'dm-bootstrap-extra','type':'text','placeholder':'1.1.1.1, 2606:4700:4700::1111','autocomplete':'off','spellcheck':'false','aria-describedby':'dm-bootstrap-extra-help'});
   input.value=draft.addresses||'';
   var controls=[], options=bootstrapPresets.map(function(p){
     var attrs={'type':'checkbox','value':p.id};if(draft.ids.indexOf(p.id)>=0)attrs.checked='';
-    var checkbox=E('input',attrs);controls.push(checkbox);
-    checkbox.addEventListener('change',remember);
-    return E('label',{'class':'dm-bootstrap-option'},[checkbox,E('span',{},p.name)]);
+    var checkbox=E('input',attrs),ips=p.ips.split(',');controls.push(checkbox);
+    checkbox.addEventListener('change',edit);
+    var ipv4=ips.filter(function(ip){return ip.indexOf(':')<0;}),ipv6=ips.length-ipv4.length;
+    return E('label',{'class':'dm-bootstrap-option'},[checkbox,E('span',{'class':'dm-bootstrap-option-copy'},[
+      E('strong',{},p.name),E('small',{},(ipv4.length?ipv4.length+' IPv4':'')+(ipv6?(ipv4.length?' · ':'')+ipv6+' IPv6':''))
+    ])]);
   });
   missingIds.forEach(function(id){
-    var checkbox=E('input',{'type':'checkbox','value':id,'checked':''});controls.push(checkbox);checkbox.addEventListener('change',remember);
-    options.push(E('label',{'class':'dm-bootstrap-option'},[checkbox,E('span',{},'Недоступный набор: '+id)]));
+    var checkbox=E('input',{'type':'checkbox','value':id,'checked':''});controls.push(checkbox);checkbox.addEventListener('change',edit);
+    options.push(E('label',{'class':'dm-bootstrap-option is-missing'},[checkbox,E('span',{'class':'dm-bootstrap-option-copy'},[E('strong',{},'Недоступный набор: '+id),E('small',{},'Снимите отметку, чтобы сохранить свой список')])]));
   });
-  function remember(){state.bootstrapDraft={mode:select.value,ids:controls.filter(function(c){return c.checked;}).map(function(c){return c.value;}),addresses:input.value};}
-  function toggle(){var disabled=select.value!=='choose';input.disabled=disabled;controls.forEach(function(c){c.disabled=disabled;});}
-  select.addEventListener('change',function(){toggle();remember();});input.addEventListener('input',remember);toggle();
-  var button=btn(state.busySetting==='bootstrap'?'Применяю…':'Применить','cbi-button-action',function(){
-    if(state.busy)return;
-    remember();var value=select.value,addresses=bootstrapComposeSelection(state.bootstrapDraft.ids,input.value);
-    if(value==='choose'&&state.bootstrapDraft.ids.some(function(id){return knownIds.indexOf(id)<0;})){state.bootstrapNotice={type:'error',text:'Снимите отметку с недоступных наборов перед применением.'};renderDoH(root,window.dmState||{});return;}
-    if(value==='choose'&&!addresses){state.bootstrapNotice={type:'error',text:'Выберите набор или укажите свои IP-адреса.'};renderDoH(root,window.dmState||{});return;}
-    if(value==='choose'&&addresses&&addresses.split(',').length>48){state.bootstrapNotice={type:'error',text:'Можно выбрать не более 48 разных IP-адресов.'};renderDoH(root,window.dmState||{});return;}
+  var count=E('span',{'class':'dm-bootstrap-count','role':'status'});
+  var modeHelp=E('span',{'class':'dm-mini','id':'dm-bootstrap-mode-help'});
+  var notice=E('div',{'id':'dm-bootstrap-notice','role':'status'});
+  var custom=E('div',{'class':'dm-bootstrap-custom'},[
+    E('fieldset',{'class':'dm-bootstrap-fieldset'},[
+      E('legend',{},'Готовые наборы'),E('div',{'class':'dm-bootstrap-options'},options)
+    ]),
+    E('div',{'class':'dm-bootstrap-extra'},[
+      E('label',{'for':'dm-bootstrap-extra'},'Дополнительные IP-адреса'),
+      input,E('div',{'class':'dm-mini','id':'dm-bootstrap-extra-help'},'Необязательно. Разделяйте IPv4 и IPv6 запятыми или пробелами. IPv6 используется только при наличии маршрута.')
+    ])
+  ]);
+  function remember(){
+    state.bootstrapDraft={mode:select.value,ids:controls.filter(function(c){return c.checked;}).map(function(c){return c.value;}),addresses:input.value};
+    return state.bootstrapDraft;
+  }
+  function showNotice(kind,message){
+    notice.hidden=!message;
+    notice.className=message?'dm-inline-msg '+kind+' dm-operation-result':'';
+    notice.textContent=message||'';
+  }
+  function paintChoice(){
+    var choosing=select.value==='choose';
+    select.disabled=locked;input.disabled=locked||!choosing;
+    controls.forEach(function(c){c.disabled=locked||!choosing;});
+    custom.hidden=!choosing;
+    modeHelp.textContent=choosing?'Объедините наборы и при необходимости добавьте свои адреса.':'Используется встроенный список. Наборы и свои адреса не применяются.';
+    var n=bootstrapComposeSelection(controls.filter(function(c){return c.checked;}).map(function(c){return c.value;}),input.value).split(',').filter(Boolean).length;
+    count.hidden=!choosing;
+    count.textContent='Выбрано '+n+' из 48 адресов';
+    count.className='dm-bootstrap-count'+(n>48?' is-over':'');
+  }
+  function edit(){if(locked)return;remember();paintChoice();state.bootstrapNotice=null;showNotice('','');}
+  select.addEventListener('change',edit);input.addEventListener('input',edit);paintChoice();
+  if(state.bootstrapNotice)showNotice(state.bootstrapNotice.type,state.bootstrapNotice.text);
+  else showNotice('','');
+  function fail(text,focus){
+    state.bootstrapNotice={type:'error',text:text};showNotice('error',text);
+    if(focus&&focus.focus)focus.focus({preventScroll:true});
+  }
+  var button=btn(state.busySetting==='bootstrap'?'Применяю…':'Применить Bootstrap DNS','cbi-button-action',function(){
+    if(state.busy||state.jobRunning)return;
+    var request=remember(), value=request.mode, addresses=bootstrapComposeSelection(request.ids,request.addresses);
+    if(value==='choose'&&request.ids.some(function(id){return knownIds.indexOf(id)<0;})){fail('Снимите отметку с недоступных наборов перед применением.',controls.find(function(c){return c.checked&&knownIds.indexOf(c.value)<0;}));return;}
+    if(value==='choose'&&!addresses){fail('Выберите набор или укажите свои IP-адреса.',input);return;}
+    if(value==='choose'&&addresses.split(',').length>48){fail('Можно выбрать не более 48 разных IP-адресов.',input);return;}
+    var extra=bootstrapComposeSelection([],request.addresses);
+    if(value==='choose'&&extra.split(',').some(function(ip){return ip&&!/^(?:[0-9]+(?:[.][0-9]+){3}|[0-9a-f]*:[0-9a-f:]*)$/i.test(ip);})){
+      fail('Укажите только IP-адреса, без имён, URL и квадратных скобок.',input);return;
+    }
     state.busy=true;state.busySetting='bootstrap';
-    state.bootstrapNotice={type:'info',text:'Применяю bootstrap DNS и проверяю выбранные DNS…'};renderDoH(root,window.dmState||{});
-    callBootstrap(value==='default'?'default':'custom',addresses,state.bootstrapDraft.ids.join(','),bootstrapComposeSelection([],input.value)).then(awaitSettingResult).then(function(r){
+    state.bootstrapNotice={type:'info',text:'Применяю Bootstrap DNS и проверяю выбранные DNS…'};renderDoH(root,window.dmState||{});
+    callBootstrap(value==='default'?'default':'custom',value==='default'?'':addresses,value==='default'?'':request.ids.join(','),value==='default'?'':extra).then(awaitSettingResult).then(function(r){
       state.busy=false;state.busySetting='';
       if(r&&r.ok){state.bootstrapDraft=null;state.bootstrapNotice={type:'ok',text:'Bootstrap DNS сохранён.'};}
-      else state.bootstrapNotice={type:'error',text:(r&&r.error)||'Не удалось применить bootstrap DNS.'};
+      else state.bootstrapNotice={type:'error',text:(r&&r.error)||'Не удалось применить Bootstrap DNS.'};
       return refresh(root,true);
-    }).catch(function(err){state.busy=false;state.busySetting='';state.bootstrapNotice={type:'error',text:withRpcError('Не удалось получить результат bootstrap DNS.',err)};renderDoH(root,window.dmState||{});});
-  },{disabled:!!state.busy||!!state.jobRunning,busy:state.busySetting==='bootstrap'});
-  return card('Bootstrap DNS',[foldSection('bootstrap','Настроить bootstrap DNS',E('div',{'class':'dm-custom-dns-content'},[
-    E('p',{'class':'dm-hint'},'Bootstrap DNS определяет IP-адреса DoH-серверов до установления защищённого соединения. Эти начальные DNS-запросы не шифруются. Изменение не выбирает DNS-профиль.'),
-    E('div',{'class':'dm-mini'},'Сейчас: '+(selected||'по умолчанию')),
-    changed?E('div',{'class':'dm-inline-msg info'},'Адреса выбранных наборов изменились. Сейчас используются прежние адреса; нажмите «Применить», чтобы перейти на новые.'):null,
-    E('div',{'class':'dm-actions'},[select]),
-    E('div',{'class':'dm-bootstrap-options'},options),
-    E('div',{'class':'dm-mini'},'Можно объединить несколько наборов и добавить свои IP. Максимум 48 адресов. Фильтрующие серверы могут блокировать домены DoH; доступность IPv6 зависит от сети.'),
-    E('div',{'class':'dm-actions'},[input,button]),
-    state.bootstrapNotice?E('div',{'class':'dm-inline-msg '+state.bootstrapNotice.type},state.bootstrapNotice.text):null
-  ].filter(Boolean)))]);
-}
+    }).catch(function(err){state.busy=false;state.busySetting='';state.bootstrapNotice={type:'error',text:withRpcError('Не удалось получить результат Bootstrap DNS.',err)};renderDoH(root,window.dmState||{});});
+  },{disabled:locked,busy:state.busySetting==='bootstrap'});
+  input.addEventListener('keydown',function(ev){if(ev.key==='Enter'&&!locked&&select.value==='choose'){ev.preventDefault();button.click();}});
+  var appliedNames=saved.ids.map(function(id){var preset=bootstrapPresets.find(function(p){return p.id===id;});return preset?preset.name:'Недоступный набор: '+id;});
+  return card('Bootstrap DNS',[foldSection('bootstrap','Настроить Bootstrap DNS',E('div',{'class':'dm-bootstrap-form'},[
+    E('p',{'class':'dm-mini'},'Находит IP-адрес DoH-сервера перед защищённым подключением. Начальные запросы не шифруются и не меняют DNS-профиль.'),
+    E('div',{'class':'dm-bootstrap-applied'},[
+      E('span',{'class':'dm-bootstrap-kicker'},'Сейчас настроено'),
+      E('strong',{},selected?'Свой список · '+selected.split(',').filter(Boolean).length+' IP':'По умолчанию'),
+      appliedNames.length?E('span',{'class':'dm-mini'},appliedNames.join(' · ')):null,
+      selected?E('details',{'class':'dm-bootstrap-saved'},[E('summary',{},'Сохранённые адреса'),E('code',{},selected.split(',').join(', '))]):null
+    ].filter(Boolean)),
+    changed?E('div',{'class':'dm-inline-msg info'},'Наборы обновились. До применения изменений используются прежние адреса.'):null,
+    E('div',{'class':'dm-bootstrap-mode'},[E('label',{'for':'dm-bootstrap-mode'},'Режим'),select,modeHelp]),
+    custom,
+    E('div',{'class':'dm-bootstrap-actions'},[count,button]),notice
+  ].filter(Boolean)))]);}
 function appendUninstall(ch,root){
   var un=state.uninstall;
   if(un){

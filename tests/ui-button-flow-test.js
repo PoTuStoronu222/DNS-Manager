@@ -430,12 +430,29 @@ async function testCustomDnsFeedback(){
   }
 }
 async function testBootstrapForm(){
-  let sent=null;
-  const ctx={state:{busy:false,jobRunning:false},window:{dmState:{}},E:(tag,attrs,children)=>({tag,attrs,children,value:attrs.value||'',checked:Object.prototype.hasOwnProperty.call(attrs,'checked'),disabled:false,addEventListener(k,f){this[k]=f;}}),btn:(label,klass,click)=>({tag:'button',click}),card:(title,children)=>({tag:'card',children}),foldSection:(key,summary,content)=>content,renderDoH:()=>{},refresh:()=>Promise.resolve(),awaitSettingResult:r=>Promise.resolve(r),withRpcError:(s,e)=>s+e.message,callBootstrap:(m,a,ids,extra)=>{sent=[m,a,ids,extra];return Promise.resolve({ok:true});}};
+  let sent=null, redraws=0, focus=0;
+  const ctx={state:{busy:false,jobRunning:false},window:{dmState:{}},E:(tag,attrs,children)=>({tag,attrs,children,value:attrs.value||'',checked:Object.prototype.hasOwnProperty.call(attrs,'checked'),disabled:false,focus(){focus++;},addEventListener(k,f){this[k]=f;}}),btn:(label,klass,click,attrs)=>({tag:'button',attrs,label,click}),card:(title,children)=>({tag:'card',children}),foldSection:(key,summary,content)=>content,renderDoH:()=>{redraws++;},refresh:()=>Promise.resolve(),awaitSettingResult:r=>Promise.resolve(r),withRpcError:(s,e)=>s+e.message,callBootstrap:(m,a,ids,extra)=>{sent=[m,a,ids,extra];return Promise.resolve({ok:true});}};
   vm.createContext(ctx);vm.runInContext(extract('var bootstrapPresets=[','function renderDoH(root,st){'),ctx);
-  const tree=ctx.renderBootstrap({},{}),body=tree.children[0].children,select=body[2].children[0],choices=body[3].children,actions=body[5].children;
+  function form(st){
+    const tree=ctx.renderBootstrap({},st||{});
+    function find(n,p){if(!n||typeof n!=='object')return;if(p(n))return n;for(const c of Array.isArray(n.children)?n.children:[]){const node=find(c,p);if(node)return node;}}
+    const byClass=c=>find(tree,n=>n.attrs&&n.attrs.class===c);
+    return {options:byClass('dm-bootstrap-options').children, custom:byClass('dm-bootstrap-custom'),
+      mode:byClass('dm-bootstrap-mode').children[1], actions:byClass('dm-bootstrap-actions').children,
+      input:byClass('dm-bootstrap-extra').children[1], warning:byClass('dm-inline-msg info'), applied:byClass('dm-bootstrap-applied')};
+  }
+  const f=form(),select=f.mode,choices=f.options,actions=[f.input,f.actions[1]];
+  if(!f.custom.hidden||!f.input.disabled||!choices.every(row=>row.children[0].disabled))throw Error('default mode exposes custom controls');
   select.value='choose';select.change();choices[0].children[0].checked=true;choices[0].children[0].change();choices[1].children[0].checked=true;choices[1].children[0].change();
-  actions[0].value='9.9.9.9,1.1.1.1';actions[0].input();actions[1].click();await delay();
+  actions[0].value='https://invalid.example';actions[0].input();actions[1].click();
+  if(sent||focus!==1||redraws!==0||ctx.state.bootstrapNotice.type!=='error')throw Error('invalid IP did not produce inline error and preserve form');
+  actions[0].value='9.9.9.9,1.1.1.1';actions[0].input();
+  if(f.actions[0].textContent!=='Выбрано 9 из 48 адресов')throw Error('unique address count is incorrect');
+  select.value='default';select.change();
+  if(!f.custom.hidden||!f.input.disabled||!choices[0].children[0].checked)throw Error('default toggle discards draft');
+  select.value='choose';select.change();
+  if(f.custom.hidden||f.input.disabled)throw Error('chosen mode did not reveal controls');
+  actions[1].click();await delay();
   if(!sent||sent[0]!=='custom'||sent[1].split(',').length!==9||!sent[1].includes('9.9.9.9')||ctx.state.bootstrapNotice.type!=='ok'||ctx.state.bootstrapDraft!==null)throw Error('bootstrap combined form values incorrect');
   if(sent[2]!=='cloudflare,google'||sent[3]!=='9.9.9.9,1.1.1.1')throw Error('bootstrap selection metadata lost');
   const restored=ctx.bootstrapSplitSelection(sent[1]);
@@ -446,20 +463,23 @@ async function testBootstrapForm(){
   ctx.bootstrapPresets[0].ips='1.1.1.9,1.0.0.9';
   const withMetadata=ctx.bootstrapSplitSelection(sent[1],sent[2],sent[3],sent[1]);
   if(withMetadata.ids.join(',')!=='cloudflare,google'||withMetadata.addresses!==sent[3])throw Error('saved choices lost after provider update');
-  const updated=ctx.renderBootstrap({}, {bootstrap_selected:sent[1],bootstrap_preset_ids:sent[2],bootstrap_extra:sent[3],bootstrap_metadata_snapshot:sent[1]});
-  const updatedBody=updated.children[0].children, warning=updatedBody.find(x=>x.attrs&&x.attrs.class==='dm-inline-msg info');
-  const updatedOptions=updatedBody.find(x=>x.attrs&&x.attrs.class==='dm-bootstrap-options').children;
-  if(!warning||!updatedOptions[0].children[0].checked||!updatedOptions[1].children[0].checked)throw Error('updated preset selection or warning not displayed');
+  const updated=form({bootstrap_selected:sent[1],bootstrap_preset_ids:sent[2],bootstrap_extra:sent[3],bootstrap_metadata_snapshot:sent[1]});
+  if(!updated.warning||!updated.options[0].children[0].checked||!updated.options[1].children[0].checked)throw Error('updated preset selection or warning not displayed');
   const legacy=ctx.bootstrapSplitSelection(sent[1]);
   if(legacy.ids.join(',')!=='cloudflare,google'||legacy.addresses!=='9.9.9.9')throw Error('legacy choices lost after provider update');
   const stale=ctx.bootstrapSplitSelection(sent[1],'wrong','', 'not-the-current-snapshot');
   if(stale.ids.join(',')!=='cloudflare,google')throw Error('stale metadata was trusted');
   const before=sent.slice();ctx.bootstrapPresets.shift();
-  const missing=ctx.renderBootstrap({}, {bootstrap_selected:before[1],bootstrap_preset_ids:before[2],bootstrap_extra:before[3],bootstrap_metadata_snapshot:before[1]});
-  const missingBody=missing.children[0].children, missingOptions=missingBody.find(x=>x.attrs&&x.attrs.class==='dm-bootstrap-options').children;
-  if(!missingOptions.some(x=>String(x.children[1].children).includes('cloudflare')))throw Error('removed preset was silently discarded');
-  const applyRows=missingBody.filter(x=>x.attrs&&x.attrs.class==='dm-actions');sent=null;applyRows[applyRows.length-1].children[1].click();
+  const savedState={bootstrap_selected:before[1],bootstrap_preset_ids:before[2],bootstrap_extra:before[3],bootstrap_metadata_snapshot:before[1]};
+  const missing=form(savedState);
+  if(!missing.options.some(x=>x.children[1].children[0].children.includes('cloudflare')))throw Error('removed preset was silently discarded');
+  sent=null;missing.actions[1].click();
   if(sent||ctx.state.bootstrapNotice.type!=='error')throw Error('removed preset applied without explicit removal');
+  ctx.state.busy=true;const pending=form(savedState);
+  if(!pending.mode.disabled||!pending.input.disabled||!pending.options.every(row=>row.children[0].disabled)||!pending.actions[1].attrs.disabled)throw Error('pending Bootstrap apply leaves a draft editable');
+  ctx.state.busy=false;const reset=form(savedState);
+  reset.mode.value='default';reset.mode.change();reset.actions[1].click();await delay();
+  if(sent.join('|')!=='default|||')throw Error('default mode incorrectly submitted an inactive draft');
 }
 async function testLogScroll(){
   let current=null;
