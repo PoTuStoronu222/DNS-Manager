@@ -117,7 +117,7 @@ async function testPollNavigation(){
 async function testLongCatalogProgress(total,statusFails){
   let calls=0,completed;const finished=new Promise(resolve=>{completed=resolve;});
   const state={busy:false,jobRunning:true,checking:{},pageNotice:{},activeTab:'catalog',catalogLoaded:true,fullTest:{status:'RUNNING',origin:'catalog'},catalogProgress:null};
-  const ctx={state,window:{dmState:{},dmCatalog:{total:3}},currentRoute:()=> 'catalog',statusDetail:()=>0,callJob:()=>Promise.resolve(++calls<205?{status:'running',output:'Промежуточный результат: проверено 0 из '+total+' | работают 0 | ошибки 0'}:{status:'done',result:'ok',progress_done:String(total),progress_total:String(total),progress_ok:String(total),progress_fail:'0'}),callStatus:()=>statusFails?Promise.reject(Error('status timeout')):Promise.resolve({}),render:()=>{},renderCatalog:()=>{},loadCatalog:()=>{completed();},setAction:()=>{},setTimeout:f=>setImmediate(f),stripAnsi:x=>x,rpcErrorText:()=>''};
+  const ctx={state,window:{dmState:{},dmCatalog:{total:3}},currentRoute:()=> 'catalog',statusDetail:()=>0,callJob:()=>Promise.resolve(++calls<205?{status:'running',output:'Промежуточный результат: проверено 0 из '+total+' | работают 0 | ошибки 0'}:{status:'done',result:'ok',progress_done:String(total),progress_total:String(total),progress_ok:String(total),progress_fail:'0'}),callStatus:()=>statusFails?Promise.reject(Error('status timeout')):Promise.resolve({}),render:()=>{},renderCatalog:()=>{},paintCatalogProgress:()=>{},loadCatalog:()=>{completed();},setAction:()=>{},setTimeout:f=>setImmediate(f),stripAnsi:x=>x,rpcErrorText:()=>''};
   vm.createContext(ctx);vm.runInContext(extract('function pollJob(root,job,meta,done){','function resumeRunningProfile(root){'),ctx);
   ctx.pollJob({},'test_all',{mode:'all',origin:'catalog'});await Promise.race([finished,new Promise((_,reject)=>setTimeout(()=>reject(Error('catalog poll did not finish')),3000))]);
   if(calls!==205||state.fullTest.status!=='DONE'||state.catalogProgress.total!==total||state.catalogProgress.done!==total||state.catalogProgress.fail!==0)throw Error('long catalog check stopped early or reported wrong counts');
@@ -646,7 +646,7 @@ async function testDnscryptCatalogCardActions(){
 }
 async function testDnscryptCatalogProgress(){
   const state={};let renders=0;
-  const ctx={state,renderCatalog:()=>{renders++;}};vm.createContext(ctx);
+  const ctx={state,paintCatalogProgress:()=>{renders++;}};vm.createContext(ctx);
   vm.runInContext(extract('function updateDnscryptCatalogProgress(root,j){','function refreshDnscryptCatalogLatency(root,id){'),ctx);
   ctx.updateDnscryptCatalogProgress({}, {progress_done:'6',progress_total:'116',progress_ok:'4',progress_fail:'1',phase:'Cloudflare, Google'});
   const p=state.dnscryptCatalogProgress;

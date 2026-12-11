@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.93
+# Version: 3.30.94
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.93"
+VERSION="3.30.94"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2407,7 +2407,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.93"
+SELF_VERSION="3.30.94"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6981,7 +6981,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.93
+// DNS Manager LuCI common module version: 3.30.94
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7552,8 +7552,22 @@ function injectStyle(root){
     '.dm-dashboard :is(details)>summary:focus-visible,.dm-dashboard :is(.dm-design-link,.dm-mobile-link):focus-visible,#modal_overlay>.modal.dm-animated-dialog button:focus-visible{outline:2px solid #568ae0;outline-offset:3px}'+
     '.dm-dashboard #dm-initial-loading{display:grid;align-content:center;min-block-size:clamp(128px,24vh,240px);padding:24px;margin:0;border:1px solid var(--design-line);border-radius:15px;background:var(--design-panel,transparent)}.dm-dashboard #dm-initial-loading[hidden]{display:none}'+
     '.dm-load-bars{display:grid;gap:11px;width:min(100%,520px);margin-top:17px}.dm-load-bars i{display:block;height:8px;width:78%;overflow:hidden;position:relative;border-radius:20px;background:color-mix(in srgb,currentColor 10%,transparent)}.dm-load-bars i:nth-child(2){width:56%}.dm-load-bars i:nth-child(3){width:66%}'+
+    '.dm-dashboard{--dm-catalog-accent:#2168a0;--dm-catalog-ok:#147449;--dm-catalog-stop:#a35413;--dm-catalog-error:#aa293d}html[data-darkmode="true"] .dm-dashboard{--dm-catalog-accent:#82bdff;--dm-catalog-ok:#5bdcaa;--dm-catalog-stop:#ffb978;--dm-catalog-error:#ff879d}'+
+    '.dm-wrap .dm-catalog-progress{border:1px solid color-mix(in srgb,var(--dm-catalog-accent) 23%,var(--design-line));background:linear-gradient(125deg,color-mix(in srgb,var(--dm-catalog-accent) 8%,transparent),transparent 72%),var(--design-panel,transparent);border-radius:14px}'+
+    '.dm-catalog-progress-status{display:grid;grid-template-columns:10px minmax(0,1fr) auto;align-items:center;gap:9px;color:var(--dm-catalog-accent)}.dm-catalog-progress-status[data-progress-state="done"]{color:var(--dm-catalog-ok)}.dm-catalog-progress-status[data-progress-state="stopped"]{color:var(--dm-catalog-stop)}.dm-catalog-progress-status[data-progress-state="failed"]{color:var(--dm-catalog-error)}'+
+    '.dm-catalog-progress-lamp{inline-size:7px;block-size:7px;background:currentColor;border-radius:50%}.dm-catalog-progress-value{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}.dm-catalog-progress-count{margin-top:8px;font-size:12px;opacity:.82;font-variant-numeric:tabular-nums}'+
+    '.dm-catalog-progress-track{overflow:hidden;height:8px;border-radius:999px;margin-top:8px;background:color-mix(in srgb,var(--dm-catalog-accent) 14%,transparent)}.dm-catalog-progress-fill{display:block;position:relative;overflow:hidden;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--dm-catalog-accent),var(--dm-catalog-ok))}.dm-catalog-progress-fill:after{content:"";position:absolute;inset:0 auto 0 0;width:58%;opacity:0;background:linear-gradient(90deg,transparent,#ffffff70,transparent)}'+
+    '.dm-catalog-progress-phase:not([hidden]){margin-top:6px}'+
     '@media(prefers-reduced-motion:no-preference){'+
     '.dm-dashboard.dm-enter>section:not(#dm-header){animation:none}'+
+    '.dm-dashboard .dm-catalog-progress{animation:dm-feedback-in .56s var(--dm-motion-ease) both}'+
+    '.dm-dashboard .dm-catalog-progress-fill{transition:width .72s cubic-bezier(.22,.62,.27,1)}'+
+    '.dm-catalog-progress-status[data-progress-state="running"] .dm-catalog-progress-lamp,.dm-catalog-progress-status[data-progress-state="preparing"] .dm-catalog-progress-lamp{animation:dm-catalog-beacon 2s ease-in-out infinite}'+
+    '.dm-catalog-progress:has([data-progress-state="running"]) .dm-catalog-progress-fill:after{animation:dm-catalog-sweep 2.5s ease-in-out infinite}'+
+    '@keyframes dm-catalog-beacon{0%,100%{opacity:1;box-shadow:0 0 0 0 transparent}50%{opacity:.68;box-shadow:0 0 0 4px color-mix(in srgb,currentColor 18%,transparent)}}'+
+    '@keyframes dm-catalog-sweep{0%{transform:translateX(-140%);opacity:0}30%{opacity:.8}75%,100%{transform:translateX(215%);opacity:0}}'+
+    '.dm-dashboard :is(.dm-card,.dm-design-link,.dm-mobile-link){transition:background-color .42s var(--dm-motion-ease),border-color .42s var(--dm-motion-ease),box-shadow .42s var(--dm-motion-ease),transform .42s var(--dm-motion-ease),color .36s ease}'+
+    '@media(hover:hover) and (pointer:fine){.dm-dashboard .dm-catalog-item:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--dm-catalog-accent) 48%,var(--design-line));box-shadow:0 9px 24px #10192a18}}'+
     '.dm-dashboard:is(.dm-route-fade,.dm-motion-enter)>section:not(#dm-header):not(#dm-page-title){animation:dm-route-settle var(--dm-motion-panel) var(--dm-motion-ease) both}'+
     '@keyframes dm-route-settle{from{opacity:.82;transform:translateY(7px)}to{opacity:1;transform:none}}'+
     '.dm-load-bars i:after{content:"";position:absolute;inset:0 auto 0 0;width:44%;background:linear-gradient(90deg,transparent,#668dda35,transparent);animation:dm-load-sweep 2.1s var(--dm-motion-ease) infinite}.dm-load-bars i:nth-child(2):after{animation-delay:.18s}.dm-load-bars i:nth-child(3):after{animation-delay:.34s}'+
@@ -10152,9 +10166,55 @@ function dnscryptCatalogLatency(st,id){
   var latency=results[String(id)];
   return latency!=null&&/^-?\d+$/.test(String(latency))?Number(latency):null;
 }
+function catalogProgressView(p,running,result){
+  p=p||{};
+  var done=Number(p.done||0),total=Number(p.total||0),ok=Number(p.ok||0),fail=Number(p.fail||0);
+  var title=running?(total?'Проверяю DNS-серверы':'Собираю список серверов'):
+    result==='stopped'?'Проверка остановлена':result==='failed'?'Проверка не завершена':'Проверка завершена';
+  var summary=total?'Проверено '+done+' из '+total+' · доступно: '+ok+' · не ответили: '+fail+
+    (done-ok-fail>0?' · без результата: '+(done-ok-fail):''):
+    running?'Подготавливаю серверы выбранных фильтров…':'Нет данных о количестве проверенных серверов.';
+  return {title:title,summary:summary,pct:total>0?Math.max(0,Math.min(100,Math.round(done*100/total))):0,
+    phase:running&&p.phase?'Сейчас: '+p.phase:'',mode:running?(total?'running':'preparing'):result||'done'};
+}
+function catalogProgressCard(p,running,result){
+  var v=catalogProgressView(p,running,result);
+  return card(running?'Ход проверки':'Результат проверки',[
+    E('div',{'class':'dm-catalog-progress-status','data-progress-state':v.mode},[
+      E('i',{'class':'dm-catalog-progress-lamp','aria-hidden':'true'}),
+      E('strong',{'data-progress-title':'','role':'status'},v.title),
+      E('span',{'class':'dm-catalog-progress-value','data-progress-value':''},v.pct+'%')
+    ]),
+    E('div',{'class':'dm-catalog-progress-track','role':'progressbar','aria-label':'Проверено серверов DNS','aria-valuemin':'0','aria-valuemax':'100','aria-valuenow':String(v.pct)},[
+      E('i',{'class':'dm-catalog-progress-fill','style':'width:'+v.pct+'%'})
+    ]),
+    E('div',{'class':'dm-catalog-progress-count','data-progress-count':''},v.summary),
+    E('div',{'class':'dm-mini dm-catalog-progress-phase','data-progress-phase':'','hidden':v.phase?null:true},v.phase)
+  ].concat(!running&&result==='failed'&&p&&p.detail?[E('div',{'class':'dm-inline-msg error'},p.detail)]:[]),'dm-catalog-progress');
+}
+function paintCatalogProgress(root,p){
+  var box=root.querySelector('.dm-catalog-progress');
+  if(!box){renderCatalog(root);return;}
+  var v=catalogProgressView(p,true,'');
+  function label(sel,value){var node=box.querySelector(sel);if(node.textContent!==value)node.textContent=value;return node;}
+  var status=box.querySelector('[data-progress-state]');
+  if(status.getAttribute('data-progress-state')!==v.mode)status.setAttribute('data-progress-state',v.mode);
+  label('[data-progress-title]',v.title);
+  label('[data-progress-value]',v.pct+'%');
+  label('[data-progress-count]',v.summary);
+  label('[data-progress-phase]',v.phase).hidden=!v.phase;
+  var track=box.querySelector('[role="progressbar"]'), fill=track.firstElementChild;
+  if(track.getAttribute('aria-valuenow')!==String(v.pct)){
+    track.setAttribute('aria-valuenow',String(v.pct));
+    fill.style.width=v.pct+'%';
+  }
+  var stop=root.querySelector('[data-dm-catalog-stop]');
+  if(stop)stop.disabled=!!state.catalogStopping||!!state.catalogCollecting;
+}
+
 function updateDnscryptCatalogProgress(root,j){
   state.dnscryptCatalogProgress={done:Number(j.progress_done)||0,total:Number(j.progress_total)||0,ok:Number(j.progress_ok)||0,fail:Number(j.progress_fail)||0,phase:String(j.phase||'')};
-  renderCatalog(root);
+  if(!state.dnscryptCatalogId)paintCatalogProgress(root,state.dnscryptCatalogProgress);
 }
 function clearCatalogCheckResult(){state.dnscryptCatalogResult='';state.dnscryptCatalogProgress=null;if(state.fullTest&&state.fullTest.origin==='catalog'&&!state.jobRunning){state.fullTest=null;state.catalogProgress=null;}}
 function catalogFilterCheckActive(){return !!state.catalogCollecting||!!(state.dnscryptCatalogChecking&&!state.dnscryptCatalogId)||!!(state.jobRunning&&state.fullTest&&state.fullTest.origin==='catalog'&&state.fullTest.status==='RUNNING');}
@@ -10174,7 +10234,7 @@ function catalogFilteredIds(){
 }
 function stopCatalogCheck(root,crypt){
   state.catalogStopping=true;renderCatalog(root);
-  (crypt?callDnscryptCancel():callTestPageCancel()).then(function(r){if(r&&r.ok===false)throw new Error(r.error||'Ошибка остановки');}).catch(function(err){state.catalogStopping=false;state.pageNotice.catalog=withRpcError('Не удалось остановить проверку.',err);}).then(function(){renderCatalog(root);});
+  (crypt?callDnscryptCancel():callTestPageCancel()).then(function(r){if(!r||r.ok!==true)throw new Error((r&&r.error)||'Ошибка остановки');}).catch(function(err){state.catalogStopping=false;state.pageNotice.catalog=withRpcError('Не удалось остановить проверку.',err);}).then(function(){renderCatalog(root);});
 }
 function refreshDnscryptCatalogLatency(root,id){
   if(state.busy||state.jobRunning)return;
@@ -10263,22 +10323,9 @@ function renderCatalog(root){
     var nativeOnly=dnscryptOptions(window.dmState||{}).protocol==='native';
     e.appendChild(customDohForm(root,true,nativeOnly));
     e.appendChild(customDnscryptForm(root));
-    e.appendChild(E('div',{'class':'dm-actions'},[state.dnscryptCatalogChecking?btn(state.catalogStopping?'Останавливаю…':'Остановить','cbi-button-neutral',function(){stopCatalogCheck(root,true);},{disabled:!!state.catalogStopping||!!state.catalogCollecting}):btn('Проверить DNS по фильтрам','cbi-button-action',function(){refreshDnscryptCatalogLatency(root);},{disabled:!!state.busy||!!state.jobRunning||!Number((window.dmCatalog||{}).server_total||0)})]));
+    e.appendChild(E('div',{'class':'dm-actions'},[state.dnscryptCatalogChecking?btn(state.catalogStopping?'Останавливаю…':'Остановить','cbi-button-neutral',function(){stopCatalogCheck(root,true);},{'data-dm-catalog-stop':'',busy:!!state.catalogStopping,disabled:!!state.catalogStopping||!!state.catalogCollecting}):btn('Проверить DNS по фильтрам','cbi-button-action',function(){refreshDnscryptCatalogLatency(root);},{disabled:!!state.busy||!!state.jobRunning||!Number((window.dmCatalog||{}).server_total||0)})]));
     if((state.dnscryptCatalogChecking&&!state.dnscryptCatalogId)||state.dnscryptCatalogResult){
-      var progress=state.dnscryptCatalogProgress||{}, done=progress.done||0, total=progress.total||0;
-      var pct=total>0?Math.max(0,Math.min(100,Math.round(done*100/total))):0;
-      var summary=total?'Проверено '+done+' из '+total+' · доступно: '+progress.ok+' · не ответили: '+progress.fail+(done-progress.ok-progress.fail>0?' · не удалось проверить: '+(done-progress.ok-progress.fail):''):'Подготавливаю список DNS-серверов…';
-      var progressItems=[
-        E('div',{'class':'dm-mini'+(state.dnscryptCatalogChecking?' dm-pending':''),'role':state.dnscryptCatalogChecking?'status':null},state.dnscryptCatalogChecking?'Проверка выбранных DNS':(state.dnscryptCatalogResult==='stopped'?'Проверка остановлена':(state.dnscryptCatalogResult==='failed'?'Проверка не завершена':'Проверка выбранных DNS завершена'))),
-        E('div',{'class':'dm-mem-line'},[
-          E('div',{'class':'dm-mem-track','role':'progressbar','aria-label':'Проверено серверов DNS','aria-valuemin':'0','aria-valuemax':'100','aria-valuenow':String(pct)},[E('div',{'class':'dm-mem-fill','style':'width:'+pct+'%'})]),
-          E('span',{'class':'dm-mem-value'},pct+'%')
-        ]),
-        E('div',{'class':'dm-mem-meta'},summary)
-      ];
-      if(state.dnscryptCatalogChecking&&progress.phase)progressItems.push(E('div',{'class':'dm-mini'},'Сейчас проверяются: '+progress.phase));
-      if(state.dnscryptCatalogChecking)progressItems.push(E('div',{'class':'dm-mini'},'Проверяются все серверы выбранных фильтров, включая другие страницы и свёрнутые группы. Проверка продолжится, если закрыть страницу.'));
-      e.appendChild(card(state.dnscryptCatalogChecking?'Ход проверки':'Результат проверки',progressItems));
+      e.appendChild(catalogProgressCard(state.dnscryptCatalogProgress,state.dnscryptCatalogChecking,state.dnscryptCatalogResult));
     }
     var protocols=E('div',{'class':'dm-seg'});
     [['native','DNSCrypt'],['doh','DNS over HTTPS']].forEach(function(p){
@@ -10300,34 +10347,16 @@ function renderCatalog(root){
   var ch=[
     E('div',{'class':'dm-mini'},'Каталог DNS отображается постоянно. Выбор категории и назначение доступны ниже.'),
     E('div',{'class':'dm-actions'},[
-      state.jobRunning&&state.fullTest&&state.fullTest.origin==='catalog'?btn(state.catalogStopping?'Останавливаю…':'Остановить','cbi-button-neutral',function(){stopCatalogCheck(root,false);},{disabled:!!state.catalogStopping||!!state.catalogCollecting}):btn('Проверить DNS по фильтрам','cbi-button-action',function(){testAll(root,'catalog');},{disabled:!!state.busy||!!state.jobRunning||!Number((window.dmCatalog||{}).server_total||0)})
+      state.jobRunning&&state.fullTest&&state.fullTest.origin==='catalog'?btn(state.catalogStopping?'Останавливаю…':'Остановить','cbi-button-neutral',function(){stopCatalogCheck(root,false);},{'data-dm-catalog-stop':'',busy:!!state.catalogStopping,disabled:!!state.catalogStopping||!!state.catalogCollecting}):btn('Проверить DNS по фильтрам','cbi-button-action',function(){testAll(root,'catalog');},{disabled:!!state.busy||!!state.jobRunning||!Number((window.dmCatalog||{}).server_total||0)})
     ])
   ];
 
   e.appendChild(customDohForm(root,false,false));
 
   if(state.fullTest&&state.fullTest.origin==='catalog'&&state.catalogProgress){
-    var p=state.catalogProgress;
-    var total=Number(p.total||0),done=Number(p.done||0),okn=Number(p.ok||0),failn=Number(p.fail||0);
-    var pct=total>0?Math.max(0,Math.min(100,Math.round(done*100/total))):0;
     var running=state.jobRunning&&state.fullTest.status==='RUNNING';
-    var failed=state.fullTest.status==='FAILED';
-    var title=running?'Проверка выбранных DNS':(state.catalogCancelled?'Проверка остановлена':(failed?'Проверка не завершена':'Проверка выбранных DNS завершена'));
-    var summary=total>0
-      ? (running?'Проверено '+done+' из '+total:'Проверено: '+done+' из '+total)+' · доступно: '+okn+' · не ответили: '+failn
-      : (running?'Подготавливаю список DNS-серверов…':'Сведения о количестве проверенных серверов недоступны.');
-    var detail=String(p.detail||'').trim();
-    if(running||!failed)detail='';
-    var method=[
-      E('div',{'class':'dm-mini'+(running?' dm-pending':''),'role':running?'status':null},title),
-      E('div',{'class':'dm-mem-line'},[
-        E('div',{'class':'dm-mem-track'},[E('div',{'class':'dm-mem-fill','style':'width:'+pct+'%'})]),
-        E('span',{'class':'dm-mem-value'},pct+'%')
-      ]),
-      E('div',{'class':'dm-mem-meta'},summary)
-    ];
-    if(detail)method.push(E('div',{'class':'dm-inline-msg error'},detail));
-    ch.push(card(running?'Ход проверки':'Результат проверки',method));
+    ch.push(catalogProgressCard(state.catalogProgress,running,
+      state.catalogCancelled?'stopped':state.fullTest.status==='FAILED'?'failed':'done'));
   }
 
   ch.push(ageCard);
@@ -11538,7 +11567,7 @@ function pollJob(root,job,meta,done){
           fail:pf||Number(j.progress_fail||0),
           detail:''
         };
-        renderCatalog(root);
+        if(String(j.status||'running').toUpperCase()==='RUNNING')paintCatalogProgress(root,state.catalogProgress);
       }
       var s=String(j.status||'running').toUpperCase();
       if(s==='RUNNING'){
@@ -11918,7 +11947,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.93
+// DNS Manager LuCI version: 3.30.94
 return view.extend({
   load: DM.load,
   render: DM.render,

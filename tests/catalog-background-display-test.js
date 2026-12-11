@@ -13,4 +13,22 @@ async function test(finalStatus){
  timers.shift()();await Promise.resolve();
  if(ctx.state.nativeCatalogNotice!==(finalStatus==='fail'?'fail':'')||events.join(',')!=='header,invalidate,refresh')throw Error('completion not reflected: '+finalStatus);
 }
+function progressTest(){
+  const start=src.indexOf('function catalogProgressView('),end=src.indexOf('function updateDnscryptCatalogProgress(',start);
+  const el=()=>({attrs:{},style:{},textContent:'',getAttribute(k){return this.attrs[k]},setAttribute(k,v){this.attrs[k]=v}});
+  const labels=Object.fromEntries(['[data-progress-state]','[data-progress-title]','[data-progress-value]','[data-progress-count]','[data-progress-phase]','[role="progressbar"]'].map(k=>[k,el()]));
+  const track=labels['[role="progressbar"]'],fill=track.firstElementChild=el(), stop=el();
+  const box={querySelector:k=>labels[k]}, root={querySelector:k=>k==='.dm-catalog-progress'?box:stop};
+  let renders=0;
+  const ctx=vm.createContext({state:{catalogCollecting:true},renderCatalog:()=>renders++});
+  vm.runInContext(src.slice(start,end),ctx);
+  ctx.paintCatalogProgress(root,{done:11,total:22,ok:8,fail:2,phase:'DoH'});
+  if(fill.style.width!=='50%'||track.attrs['aria-valuenow']!=='50'||!stop.disabled)throw Error('live progress state');
+  if(!labels['[data-progress-count]'].textContent.includes('без результата: 1'))throw Error('skipped servers missing');
+  ctx.state.catalogCollecting=false;
+  ctx.paintCatalogProgress(root,{done:20,total:22,ok:8,fail:12});
+  if(fill.style.width!=='91%'||stop.disabled||renders!==0||!labels['[data-progress-phase]'].hidden)throw Error('poll rebuilt progress or did not unlock stop');
+  if(ctx.catalogProgressView({done:20,total:22},false,'stopped').pct!==91)throw Error('cancellation displays false completion');
+}
+progressTest();
 (async()=>{await test('ok');await test('fail');console.log('catalog background display: OK');})().catch(e=>{console.error(e);process.exitCode=1});
