@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.96
+# Version: 3.30.97
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.96"
+VERSION="3.30.97"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2407,7 +2407,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.96"
+SELF_VERSION="3.30.97"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6981,7 +6981,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.96
+// DNS Manager LuCI common module version: 3.30.97
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7948,13 +7948,20 @@ function flowLogEvents(engine,rows){
       return;
     }
     var event=q.key&&active[q.key];
-    // Match resolver PID, transaction ID, caller address/port and original name.
-    // Old logs without IDs reliably show arrival only.
-    if(!event||event.name.toLowerCase()!==q.name.toLowerCase())return;
+    // dnsmasq's extra logging assigns the same key to the original question
+    // and its CNAME's address records. Forwarding and unrelated result codes
+    // still require the original name. Never join separate log sources.
+    if(!event)return;
+    var sameName=event.name.toLowerCase()===q.name.toLowerCase();
+    var addressKind=q.value.indexOf(':')>=0&&/^[\da-f:.]+$/i.test(q.value)?'AAAA':/^\d{1,3}(?:\.\d{1,3}){3}$/.test(q.value)?'A':'';
+    if(!sameName){
+      if(!event.alias||q.verb!=='is'||!/^(?:reply|cached(?:-stale)?)$/.test(q.kind)||addressKind!==event.type)return;
+    }
+    if(sameName&&q.verb==='is'&&q.value.toUpperCase()==='<CNAME>')event.alias=true;
     if(q.kind==='forwarded'&&q.verb==='to'&&/^[\da-f:.]+(?:%[A-Za-z0-9_.-]+)?(?:#\d+)?$/i.test(q.value)){
       if(event.sent.indexOf(q.value)<0&&event.sent.length<6)event.sent.push(q.value);
     }else if(q.verb==='is'&&(q.kind==='cached'||q.kind==='cached-stale'||q.kind==='config'||q.kind==='reply')){
-      if(q.kind==='cached'||q.kind==='cached-stale')event.cached=true;
+      if((q.kind==='cached'||q.kind==='cached-stale')&&(q.value.toUpperCase()!=='<CNAME>'||event.type==='CNAME'))event.cached=true;
       if(q.kind==='config')event.local=true;
       if(q.kind==='reply')event.replied=true;
       // Preserve a concrete result when the same query also logs a CNAME.
@@ -8015,8 +8022,8 @@ function flowRoute(event,ports,cryptPort){
   else if(/^NODATA/.test(code))note+=' · нет записи этого типа';
   else if(code==='SERVFAIL')note+=' · ошибка DNS';
   else if(code==='REFUSED')note+=' · запрос отклонён';
-  else if(code==='<CNAME>')note+=' · имя ссылается на другое';
-  else if(result)note+=' · ответ: '+result;
+  else if(code==='<CNAME>')note+=' · DNS-алиас (CNAME)'+(event.type==='CNAME'?'':' · адрес в журнале не виден');
+  else if(result)note+=' · ответ: '+result+(event.alias?' через CNAME':'');
   else if(event.replied&&(toCrypt||configured.length||other.length))note+=' · ответ получен';
   if(event.duration)note+=' · '+event.duration;
   var targets=configured.concat(other);
@@ -8178,11 +8185,26 @@ function renderDnsFlowHistory(panel,events,selected,soften){
     list.insertBefore(follow,head);
   }else if(!panel.__dmSelectedKey&&follow)follow.remove();
   var old=list.__dmHistoryRows||new Map(), next=new Map(), seen=new Map();
+  var groups=[];
+  function seconds(time){
+    var t=/^(\d\d):(\d\d):(\d\d)$/.exec(time||'');
+    return t?Number(t[1])*3600+Number(t[2])*60+Number(t[3]):-1;
+  }
   events.forEach(function(event){
+    var route=flowRoute(event,panel.__dmFlowPorts||{},panel.__dmCryptPort),recent=groups[groups.length-1];
+    var signature=JSON.stringify([event.name.toLowerCase(),event.type,event.client||'',route.note,route.edges,route.raw]);
+    var at=seconds(event.time);
+    // Group presentation only. Keep the original events for playback and selection.
+    if(recent&&recent.signature===signature&&at>=0&&recent.at>=at&&recent.at-at<=(event.client?3:0))recent.events.push(event);
+    else groups.push({signature:signature,at:at,route:route,events:[event]});
+  });
+  groups.forEach(function(group){
+    var event=group.events[0], route=group.route;
+    var shownName=event.name+(group.events.length>1?' · ×'+group.events.length:'');
     // DNSCrypt can log byte-identical requests in the same second.
     var occurrence=seen.get(event.key)||0;seen.set(event.key,occurrence+1);
     var key=JSON.stringify([event.key,occurrence]);
-    var row=old.get(key), route=flowRoute(event,panel.__dmFlowPorts||{},panel.__dmCryptPort);
+    var row=old.get(key);
     if(!row){
       row=E('button',{'type':'button','class':'dm-flow-logrow'+(soften?' dm-flow-log-new':''),
         click:function(ev){
@@ -8191,13 +8213,14 @@ function renderDnsFlowHistory(panel,events,selected,soften){
           showDnsFlowEvent(panel,current,true);
           renderDnsFlowHistory(panel,currentEvents,current);
         }},[
-          E('small',{},[event.time||'—']),E('strong',{},[event.name]),
+          E('small',{},[event.time||'—']),E('strong',{'title':event.name},[shownName]),
           E('small',{'class':'dm-flow-qtype','title':'Тип записи: '+event.type},[flowTypeLabel(event.type)]),
           E('span',{'title':route.raw?'Код ответа: '+route.raw:null},[route.note])
         ]);
     }else{
       row.classList.remove('dm-flow-log-new');
       var result=row.children[3];
+      if(row.children[1].textContent!==shownName)row.children[1].textContent=shownName;
       if(result.textContent!==route.note)result.textContent=route.note;
       if(route.raw){var title='Код ответа: '+route.raw;if(result.getAttribute('title')!==title)result.setAttribute('title',title);}
       else result.removeAttribute('title');
@@ -8206,7 +8229,7 @@ function renderDnsFlowHistory(panel,events,selected,soften){
     var tone=flowResultTone(event);
     if(tone)row.setAttribute('data-flow-result',tone);
     else row.removeAttribute('data-flow-result');
-    var pressed=String(selected===event);
+    var pressed=String(group.events.indexOf(selected)>=0);
     if(row.getAttribute('aria-pressed')!==pressed)row.setAttribute('aria-pressed',pressed);
     next.set(key,row);
   });
@@ -11999,7 +12022,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.96
+// DNS Manager LuCI version: 3.30.97
 return view.extend({
   load: DM.load,
   render: DM.render,

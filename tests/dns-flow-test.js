@@ -188,7 +188,7 @@ async function run(){
   const cached=scope.flowLogEvents('dnsmasq',client+'\n'+tail+'cached example.org is NXDOMAIN')[0];
   const alias=tail+'reply example.org is <CNAME>';
   const cname=scope.flowLogEvents('dnsmasq',[client,hop,alias].join('\n'))[0];
-  assert.match(scope.flowRoute(cname,ports).note,/имя ссылается на другое/);
+  assert.match(scope.flowRoute(cname,ports).note,/DNS-алиас \(CNAME\)/);
   assert.equal(scope.flowRoute(cname,ports).raw,'CNAME');
   assert.equal(scope.flowTypeLabel('HTTPS'),'Параметры подключения');
   assert.equal(scope.flowTypeLabel('AAAA'),'IPv6-адрес');
@@ -200,7 +200,15 @@ async function run(){
   const kept=history[1];
   scope.renderDnsFlowHistory(panel,[cname,cname],cname,true);
   assert.equal(history[1],kept,'first occurrence survives a poll');
-  assert.notEqual(history[2],kept,'duplicate occurrence has its own row');
+  assert.equal(history.length,2,'identical adjacent events share a row');
+  assert.match(history[1].children[1].textContent,/×2/);
+  const target=tail+'reply example.cdn.net is 93.184.216.55';
+  const cnameAnswer=scope.flowLogEvents('dnsmasq',[client,hop,alias,target].join('\n'))[0];
+  assert.equal(cnameAnswer.result,'93.184.216.55');
+  assert.match(scope.flowRoute(cnameAnswer,ports).note,/93\.184\.216\.55 через CNAME/);
+  assert.notEqual(scope.flowLogEvents('dnsmasq',[client,hop,target].join('\n'))[0].result,'93.184.216.55');
+  const unrelatedTarget=target.replace(/\/\d+ reply /,'/1 reply ');
+  assert.equal(scope.flowLogEvents('dnsmasq',[client,hop,alias,unrelatedTarget].join('\n'))[0].result,'<CNAME>');
   assert.deepEqual(Array.from(history[1].children.at(-1).children),[scope.flowRoute(cname,{}).note]);
   assert.equal(history[1].children.at(-1).attrs.title,'Код ответа: CNAME');
   assert.equal(history[1].children[2].attrs.title,'Тип записи: A');
