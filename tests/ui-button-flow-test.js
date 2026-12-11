@@ -431,27 +431,28 @@ async function testCustomDnsFeedback(){
 }
 async function testBootstrapForm(){
   let sent=null, redraws=0, focus=0;
-  const ctx={state:{busy:false,jobRunning:false},window:{dmState:{}},E:(tag,attrs,children)=>({tag,attrs,children,value:attrs.value||'',checked:Object.prototype.hasOwnProperty.call(attrs,'checked'),disabled:false,focus(){focus++;},addEventListener(k,f){this[k]=f;}}),btn:(label,klass,click,attrs)=>({tag:'button',attrs,label,click}),card:(title,children)=>({tag:'card',children}),foldSection:(key,summary,content)=>content,renderDoH:()=>{redraws++;},refresh:()=>Promise.resolve(),awaitSettingResult:r=>Promise.resolve(r),withRpcError:(s,e)=>s+e.message,callBootstrap:(m,a,ids,extra)=>{sent=[m,a,ids,extra];return Promise.resolve({ok:true});}};
+  const ctx={state:{busy:false,jobRunning:false},window:{dmState:{}},E:(tag,attrs,children)=>({tag,attrs,children,value:attrs.value||'',checked:Object.prototype.hasOwnProperty.call(attrs,'checked'),disabled:false,focus(){focus++;},addEventListener(k,f){this[k]=f;}}),btn:(label,klass,click,attrs)=>({tag:'button',attrs,label,click,setAttribute(k,v){this.attrs[k]=v;},classList:{toggle(){}}}),card:(title,children)=>({tag:'card',children}),foldSection:(key,summary,content)=>content,renderDoH:()=>{redraws++;},refresh:()=>Promise.resolve(),awaitSettingResult:r=>Promise.resolve(r),withRpcError:(s,e)=>s+e.message,callBootstrap:(m,a,ids,extra)=>{sent=[m,a,ids,extra];return Promise.resolve({ok:true});}};
   vm.createContext(ctx);vm.runInContext(extract('var bootstrapPresets=[','function renderDoH(root,st){'),ctx);
   function form(st){
     const tree=ctx.renderBootstrap({},st||{});
     function find(n,p){if(!n||typeof n!=='object')return;if(p(n))return n;for(const c of Array.isArray(n.children)?n.children:[]){const node=find(c,p);if(node)return node;}}
     const byClass=c=>find(tree,n=>n.attrs&&n.attrs.class===c);
     return {options:byClass('dm-bootstrap-options').children, custom:byClass('dm-bootstrap-custom'),
-      mode:byClass('dm-bootstrap-mode').children[1], actions:byClass('dm-bootstrap-actions').children,
+      mode:byClass('dm-seg dm-bootstrap-mode-options').children, actions:byClass('dm-bootstrap-actions').children,
       input:byClass('dm-bootstrap-extra').children[1], warning:byClass('dm-inline-msg info'), applied:byClass('dm-bootstrap-applied')};
   }
-  const f=form(),select=f.mode,choices=f.options,actions=[f.input,f.actions[1]];
+  const f=form(),modes=f.mode,choices=f.options,actions=[f.input,f.actions[1]];
+  if(modes[0].attrs['aria-pressed']!=='true'||modes[1].attrs['aria-pressed']!=='false')throw Error('default mode is not visibly selected');
   if(!f.custom.hidden||!f.input.disabled||!choices.every(row=>row.children[0].disabled))throw Error('default mode exposes custom controls');
-  select.value='choose';select.change();choices[0].children[0].checked=true;choices[0].children[0].change();choices[1].children[0].checked=true;choices[1].children[0].change();
+  modes[1].click();choices[0].children[0].checked=true;choices[0].children[0].change();choices[1].children[0].checked=true;choices[1].children[0].change();
   actions[0].value='https://invalid.example';actions[0].input();actions[1].click();
   if(sent||focus!==1||redraws!==0||ctx.state.bootstrapNotice.type!=='error')throw Error('invalid IP did not produce inline error and preserve form');
   actions[0].value='9.9.9.9,1.1.1.1';actions[0].input();
   if(f.actions[0].textContent!=='Выбрано 9 из 48 адресов')throw Error('unique address count is incorrect');
-  select.value='default';select.change();
+  modes[0].click();
   if(!f.custom.hidden||!f.input.disabled||!choices[0].children[0].checked)throw Error('default toggle discards draft');
-  select.value='choose';select.change();
-  if(f.custom.hidden||f.input.disabled)throw Error('chosen mode did not reveal controls');
+  modes[1].click();
+  if(modes[1].attrs['aria-pressed']!=='true'||f.custom.hidden||f.input.disabled)throw Error('chosen mode did not reveal controls');
   actions[1].click();await delay();
   if(!sent||sent[0]!=='custom'||sent[1].split(',').length!==9||!sent[1].includes('9.9.9.9')||ctx.state.bootstrapNotice.type!=='ok'||ctx.state.bootstrapDraft!==null)throw Error('bootstrap combined form values incorrect');
   if(sent[2]!=='cloudflare,google'||sent[3]!=='9.9.9.9,1.1.1.1')throw Error('bootstrap selection metadata lost');
@@ -476,9 +477,9 @@ async function testBootstrapForm(){
   sent=null;missing.actions[1].click();
   if(sent||ctx.state.bootstrapNotice.type!=='error')throw Error('removed preset applied without explicit removal');
   ctx.state.busy=true;const pending=form(savedState);
-  if(!pending.mode.disabled||!pending.input.disabled||!pending.options.every(row=>row.children[0].disabled)||!pending.actions[1].attrs.disabled)throw Error('pending Bootstrap apply leaves a draft editable');
+  if(!pending.mode.every(button=>button.attrs.disabled)||!pending.input.disabled||!pending.options.every(row=>row.children[0].disabled)||!pending.actions[1].attrs.disabled)throw Error('pending Bootstrap apply leaves a draft editable');
   ctx.state.busy=false;const reset=form(savedState);
-  reset.mode.value='default';reset.mode.change();reset.actions[1].click();await delay();
+  reset.mode[0].click();reset.actions[1].click();await delay();
   if(sent.join('|')!=='default|||')throw Error('default mode incorrectly submitted an inactive draft');
 }
 async function testLogScroll(){

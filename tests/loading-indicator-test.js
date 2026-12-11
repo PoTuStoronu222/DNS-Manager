@@ -69,3 +69,19 @@ if(!src.includes('prefers-reduced-motion:reduce){.dm-flow-details[open] .dm-flow
 const map=extract('function buildDnsFlow(st,crypt){','function showDnsFlowEvent(');
 const resultRow=map.slice(map.indexOf("'dm-flow-result'"),map.indexOf("'dm-flow-details'"));
 if(!resultRow.includes('preview?null:')||!resultRow.includes('].filter(Boolean)'))throw Error('map preview must not render a null link as text');
+
+// A skipped poll must never leave a completed check disguised as a stale green result.
+{
+  const vm=require('vm'), steps={};
+  vm.createContext(steps);
+  vm.runInContext(extract('function versionStepProgress','function buildVersionsCard'),steps);
+  const get=(phase,step,enabled=true)=>steps.versionStepProgress({running:true,phase},step,enabled);
+  if(get('native','manager').label!=='Ожидает проверки')throw Error('manager must be shown as queued');
+  if(get('manager','manager').busy!==true)throw Error('manager must be shown as active');
+  if(get('catalog','catalog').busy!==true)throw Error('DNS catalog must be shown as active');
+  if(!get('engine','manager').label.startsWith('Этап завершён')||!get('engine','catalog').label.startsWith('Этап завершён'))throw Error('fast stages must remain visible as completed');
+  if(get('engine','native',false)!==null||steps.versionStepProgress({running:false},'catalog',true)!==null)throw Error('optional and finished stages must use their real result');
+  const card=extract('function buildVersionsCard','function repaintVersionsCard');
+  const order=['native','luci','manager','catalog','engine'].map(id=>card.indexOf("step('"+id+"'"));
+  if(order.some((pos,i)=>pos<0||(i>0&&pos<=order[i-1])))throw Error('display order differs from the worker');
+}
