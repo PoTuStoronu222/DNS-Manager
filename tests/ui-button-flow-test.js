@@ -242,6 +242,51 @@ async function testResumeCache(){
   resolveJob({ok:true});await delay();
   if(ctx.state.busy||ctx.state.busySetting||feedback[feedback.length-1].type!=='ok')throw Error('cache resume did not complete');
 }
+async function testReopenNamedJobs(){
+  let route='network', renders=0, feedback=[], lookups=[], refreshes=0;
+  let job={ok:true,status:'failed',result:'fail',name:'force',
+    finished:String(Math.floor(Date.now()/1000)),output:JSON.stringify({error:'Steer уже обрабатывает DNS'})};
+  let ctx={state:{pageNotice:{}},window:{dmState:{}},rootAlive:()=>true,currentRoute:()=>route,
+    callJob:async id=>{lookups.push(id);return job;},awaitSettingResult:()=>{throw Error('terminal job was polled again');},
+    setSettingFeedback:(key,msg,type)=>feedback.push([key,msg,type]),render:()=>{renders++;},
+    refresh:()=>{refreshes++;return Promise.resolve();}};
+  vm.createContext(ctx);vm.runInContext(extract('function recentCompletedJob(','function resumeCatalogTest(root){'),ctx);
+  await ctx.resumeSetting({});
+  assert.deepEqual(feedback.at(-1),['force','Steer уже обрабатывает DNS','error']);
+  assert.equal(ctx.state.pageNotice.doh,undefined);
+  job={...job,name:'hdp_query_log',status:'done',result:'ok',output:'{"ok":true}'};
+  await ctx.resumeSetting({});
+  assert.deepEqual(feedback.at(-1),['hdp_query_log','Настройка применена.','ok']);
+  job={...job,name:'set_watchdog_setting'};
+  await ctx.resumeAction({});
+  assert.deepEqual(feedback.at(-1),['watchdog_batch','Операция выполнена.','ok']);
+  job={...job,name:'set_ntp'};
+  route='time';await ctx.resumeAction({});
+  assert.equal(ctx.state.pageNotice.time,'Операция выполнена.');
+  assert.equal(ctx.state.timeNoticeType,'ok');
+  job={...job,name:'set_cache',finished:String(Math.floor(Date.now()/1000)-301)};
+  route='network';await ctx.resumeAction({});
+  assert.equal(renders,4);
+  assert.equal(refreshes,0);
+  assert.deepEqual(lookups,['setting','setting','action','action','action']);
+}
+async function testReopenDnscryptPool(){
+  let routed=false, resumed, lookups=0, root={};
+  let job={ok:true,status:'running',profile:'options:mixed:wp2:pool:one,two'};
+  const ctx={state:{pageNotice:{}},window:{dmState:{dnscrypt_engine:'dnscrypt-proxy2'}},
+    rootAlive:()=>true,currentRoute:()=> 'slots',callJob:async()=>{lookups++;return job;},
+    renderSlots:()=>{routed=true;},stripAnsi:x=>x,pollJob:(r,id,meta,finish)=>{assert.equal(id,'profile');assert.equal(meta.origin,'slots');resumed=finish;}};
+  vm.createContext(ctx);
+  vm.runInContext(extract('function recentCompletedJob(','function resumedMutationResult(')+
+    extract('function resumeRunningProfile(root){','function removeLegacyCbiActions(){'),ctx);
+  await ctx.resumeRunningProfile(root);await ctx.resumeRunningProfile(root);
+  assert.equal(lookups,1);assert.equal(routed,true);assert.equal(ctx.state.busy,true);
+  ctx.state.jobRunning=false;resumed({},{status:'done',result:'ok'});
+  assert.equal(ctx.state.busy,false);assert.equal(ctx.state.dnscryptDiagnostic,'Набор DNS применён.');
+  job={...job,status:'failed',finished:String(Math.floor(Date.now()/1000)),error:'DNS не отвечает'};
+  await ctx.resumeRunningProfile({});
+  assert.match(ctx.state.dnscryptDiagnostic,/DNS не отвечает/);
+}
 async function testSettingConnectionLoss(){
   let calls=0,queue=[];
   const ctx={window:{setTimeout:fn=>queue.push(fn)},Date,Promise,callJob:()=>{calls++;return Promise.reject(Error('timeout'));}};
@@ -994,4 +1039,4 @@ function testCustomCatalogFormsMatchEngine(){
   }
 }
 testCustomCatalogFormsMatchEngine();
-Promise.all([testDomainDiagnosticStaleResult(),testRecentJobUsesSingleRequest(),testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testBackgroundStartsAfterStatus(),testAdditionalRouteCache(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testLogAutoRefresh(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});
+Promise.all([testReopenNamedJobs(),testReopenDnscryptPool(),testDomainDiagnosticStaleResult(),testRecentJobUsesSingleRequest(),testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testBackgroundStartsAfterStatus(),testAdditionalRouteCache(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testLogAutoRefresh(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});

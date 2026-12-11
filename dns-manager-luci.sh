@@ -10417,7 +10417,7 @@ function paintCatalogProgress(root,p){
 
 function updateDnscryptCatalogProgress(root,j){
   state.dnscryptCatalogProgress={done:Number(j.progress_done)||0,total:Number(j.progress_total)||0,ok:Number(j.progress_ok)||0,fail:Number(j.progress_fail)||0,phase:String(j.phase||'')};
-  if(!state.dnscryptCatalogId)paintCatalogProgress(root,state.dnscryptCatalogProgress);
+  if(arguments[2]!==false&&!state.dnscryptCatalogId)paintCatalogProgress(root,state.dnscryptCatalogProgress);
 }
 function clearCatalogCheckResult(){state.dnscryptCatalogResult='';state.dnscryptCatalogProgress=null;if(state.fullTest&&state.fullTest.origin==='catalog'&&!state.jobRunning){state.fullTest=null;state.catalogProgress=null;}}
 function catalogFilterCheckActive(){return !!state.catalogCollecting||!!(state.dnscryptCatalogChecking&&!state.dnscryptCatalogId)||!!(state.jobRunning&&state.fullTest&&state.fullTest.origin==='catalog'&&state.fullTest.status==='RUNNING');}
@@ -10484,20 +10484,37 @@ function dnscryptCatalogCard(d,root,draft,nativeOnly){
   return E('div',{'class':'dm-card dm-catalog-item'},[E('h4',{},catalogDisplayName(d)),E('div',{'class':'dm-meta'},catName(d.category)),E('div',{'class':'dm-catalog-address'},(/^sdns:\/\//.test(String(d.url||''))?'Протокол DNSCrypt':String(d.url||'').replace(/^https?:\/\//,''))),E('div',{'class':'dm-catalog-status'},[checking?badge('dm-muted','проверяю…',true):dnscryptCatalogBadge(window.dmState||{},d.id)]),E('div',{'class':'dm-catalog-controls'},actions)]);
 }
 function resumeDnscryptCatalogLatency(root){
-  if(state.dnscryptCatalogChecking||(window.dmState||{}).dnscrypt_engine!=='dnscrypt-proxy2')return;
-  callJob('health').then(function(j){
-    if(!j||j.name!=='dnscrypt_catalog'||j.status!=='running'||state.dnscryptCatalogChecking)return;
-    state.busy=true;state.dnscryptCatalogChecking=true;renderCatalog(root);
+  if(root.__dmDnscryptCatalogResume||state.dnscryptCatalogChecking||(window.dmState||{}).dnscrypt_engine!=='dnscrypt-proxy2')return;
+  root.__dmDnscryptCatalogResume=true;
+  function finish(result){
+    clearCatalogStop();
+    state.dnscryptCatalogId='';
+    state.dnscryptCatalogResult=result.cancelled?'stopped':result.ok?'done':'failed';
+    state.pageNotice.catalog=result.ok||result.cancelled?'':result.output||'Не удалось проверить каталог DNS.';
+  }
+  return callJob('health').then(function(j){
+    if(!rootAlive(root)||!j||j.name!=='dnscrypt_catalog'||state.dnscryptCatalogChecking)return;
+    if(j.status!=='running'){
+      if(!recentCompletedJob(j))return;
+      finish({cancelled:j.cancelled==='1',ok:j.status==='done'&&j.result==='ok',output:j.error||j.output});
+      updateDnscryptCatalogProgress(root,j,false);
+      renderCatalog(root);
+      return;
+    }
+    state.busy=true;state.dnscryptCatalogChecking=true;
+    updateDnscryptCatalogProgress(root,j,false);renderCatalog(root);
     return waitDnsHealth({ok:true,job:'health'},true,function(progress){
       updateDnscryptCatalogProgress(root,progress);
     }).then(function(result){
-      clearCatalogStop();state.busy=false;state.dnscryptCatalogChecking=false;
-      state.dnscryptCatalogId='';
-      state.dnscryptCatalogResult=result.cancelled?'stopped':result.ok?'done':'failed';
-      if(!result.ok&&!result.cancelled)state.pageNotice.catalog=result.output||'Не удалось проверить каталог DNS.';
+      state.busy=false;state.dnscryptCatalogChecking=false;
+      finish(result);
       return refresh(root,true);
-    }).catch(function(err){clearCatalogStop();state.busy=false;state.dnscryptCatalogChecking=false;state.dnscryptCatalogResult='failed';state.pageNotice.catalog=(err&&err.message)||'Не удалось получить результат проверки.';renderCatalog(root);});
-  }).catch(function(){});
+    }).catch(function(err){
+      state.busy=false;state.dnscryptCatalogChecking=false;
+      finish({output:err&&err.message||'Не удалось получить результат проверки.'});
+      renderCatalog(root);
+    });
+  }).catch(function(){root.__dmDnscryptCatalogResume=false;});
 }
 function customDohForm(root,usingDnscrypt,nativeOnly){
   var customName=E('input',{'class':'dm-input','type':'text','maxlength':'80','placeholder':'Например, Мой DNS'});
@@ -11283,13 +11300,15 @@ function resumeEngine(root){
 }
 function waitDnsHealth(r,longJob,onProgress){
   if(!r||!r.ok||r.job!=='health')return Promise.reject(new Error((r&&r.error)||'Не удалось запустить проверку DNS.'));
-  var tries=0;
+  var tries=0,errors=0;
+  function retry(){return new Promise(function(resolve){window.setTimeout(resolve,1000);}).then(poll);}
   function poll(){return callJob('health').then(function(j){
-    if(j&&j.status==='running'&&tries++<(longJob?7200:120)){if(onProgress)onProgress(j);return new Promise(function(resolve){window.setTimeout(resolve,1000);}).then(poll);}
-    if(!j||j.status!=='done')throw new Error('Не удалось получить результат проверки DNS.');
+    errors=0;
+    if(j&&j.status==='running'&&tries++<(longJob?7200:120)){if(onProgress)onProgress(j);return retry();}
+    if(!j||(j.status!=='done'&&j.status!=='failed'))throw new Error('Не удалось получить результат проверки DNS.');
     if(onProgress)onProgress(j);
-    return {ok:j.result==='ok',output:j.output,cancelled:j.cancelled==='1'};
-  });}
+    return {ok:j.status==='done'&&j.result==='ok',output:j.error||j.output,cancelled:j.cancelled==='1'};
+  },function(err){if(++errors<3)return retry();throw err;});}
   return poll();
 }
 function renderDnscryptDiagnostic(root){if(currentRoute()==='slots')renderSlots(root,window.dmState||{});else renderDoH(root,window.dmState||{});}
@@ -11530,65 +11549,82 @@ function setForceMode(mode,root){
     renderDoH(root,window.dmState||{});
   });
 }
+function recentCompletedJob(j){
+  var finished=Number(j&&j.finished),age=Date.now()/1000-finished;
+  return !!finished&&age>=-5&&age<=300&&(j.status==='done'||j.status==='failed');
+}
+function resumedMutationResult(j){
+  var result;
+  try{result=JSON.parse(String(j.output||'').trim());}catch(e){result=null;}
+  if(j.status==='done'&&j.result==='ok'&&result&&result.ok)return result;
+  return {ok:false,error:(result&&result.error)||j.error||String(j.output||'').trim().slice(0,320)||'Не удалось подтвердить результат.'};
+}
 function resumeSetting(root){
-  if(state.settingResumeStarted||!rootAlive(root))return;
-  state.settingResumeStarted=true;
-  callJob('setting').then(function(j){
-    if(!j||!j.ok||j.status!=='running'||state.busy)return;
-    var name=String(j.name||'');
-    if(['force','encrypted_dns','browser_dns','watchdog','watchdog_autoreplace','dnsmasq_perf'].indexOf(name)<0)return;
+  if(root.__dmSettingResume||!rootAlive(root))return;
+  root.__dmSettingResume=true;
+  var route=currentRoute();
+  return callJob('setting').then(function(j){
+    if(!rootAlive(root)||currentRoute()!==route||!j||!j.ok||state.busy||state.jobRunning)return;
+    var name=String(j.name||''), running=j.status==='running';
+    if(['force','encrypted_dns','browser_dns','watchdog','watchdog_autoreplace','dnsmasq_perf','hdp_query_log','dc_cache','dc_cache_size','dc_cache_ttl','dc_force_tcp','dc_block_ipv6','dc_block_unqualified','dc_block_undelegated','dc_query_log','dc_log_upgrade'].indexOf(name)<0)return;
+    if(!running&&!recentCompletedJob(j))return;
+    function feedback(message,type){
+      if(route==='doh'&&name==='force')state.pageNotice.doh=message;
+      else setSettingFeedback(name,message,type);
+    }
+    function finish(r){
+      feedback(r&&r.ok?'Настройка применена.':((r&&r.error)||'Не удалось подтвердить результат настройки.'),r&&r.ok?'ok':'error');
+    }
+    if(!running){finish(resumedMutationResult(j));render(root,window.dmState||{});return;}
     state.busy=true;state.busySetting=name;state.busySettingValue=j.enabled;
-    if(name==='force')state.pageNotice.doh='Изменение перехвата DNS…';
-    else setSettingFeedback(name,'Применяю настройку…','info');
+    feedback(name==='force'?'Изменение перехвата DNS…':'Применяю настройку…','info');
     render(root,window.dmState||{});
-    return awaitSettingResult({ok:true,job:'setting'}).then(function(r){
+    return awaitSettingResult({ok:true,job:'setting'}).then(finish,function(err){
+      feedback(withRpcError('Не удалось получить результат настройки.',err),'error');
+    }).then(function(){
       state.busy=false;state.busySetting='';state.busySettingValue=null;
-      var message=(r&&r.ok)?'Настройка применена.':((r&&r.error)||'Не удалось подтвердить результат настройки.');
-      if(name==='force')state.pageNotice.doh=message;
-      else setSettingFeedback(name,message,r&&r.ok?'ok':'error');
       return refresh(root,true);
-    }).catch(function(err){
-      state.busy=false;state.busySetting='';state.busySettingValue=null;
-      var message=withRpcError('Не удалось получить результат настройки.',err);
-      if(name==='force')state.pageNotice.doh=message;else setSettingFeedback(name,message,'error');
-      render(root,window.dmState||{});
     });
-  }).catch(function(){});
+  }).catch(function(){root.__dmSettingResume=false;});
 }
 function resumeAction(root){
-  if(state.actionResumeStarted||!rootAlive(root))return;
-  state.actionResumeStarted=true;
-  callJob('action').then(function(j){
-    if(!j||!j.ok||j.status!=='running'||state.busy){state.actionResumeStarted=false;return;}
-    var route=currentRoute(),name=String(j.name||'');
+  if(root.__dmActionResume||!rootAlive(root))return;
+  root.__dmActionResume=true;
+  var route=currentRoute();
+  return callJob('action').then(function(j){
+    if(!rootAlive(root)||currentRoute()!==route||!j||!j.ok||state.busy||state.jobRunning)return;
+    var name=String(j.name||''), running=j.status==='running';
     var applies=(name==='set_slot'&&(route==='slots'||route==='catalog'||route==='doh'))||
       (name==='set_slot_domains'&&route==='slots')||(name==='set_device_dns'&&route==='devices')||
       (name==='set_ntp'&&route==='time')||((name==='set_cache'||name==='set_watchdog_setting'||name==='set_watchdog_settings')&&route==='network')||((name==='add_custom_dns'||name==='delete_custom_dns'||name==='set_test_age')&&route==='catalog')||((name==='reset_dns'||name==='set_bootstrap')&&route==='doh');
-    if(!applies){state.actionResumeStarted=false;return;}
-    var key=route==='devices'?'slots':route==='doh'?(name==='set_slot'?'doh':'profiles'):route;
-    state.busy=true;state.pageNotice[key]='Операция выполняется…';
-    if(name==='set_bootstrap'){state.busySetting='bootstrap';state.bootstrapNotice={type:'info',text:'Применяю bootstrap DNS…'};state.pageNotice[key]='';}
-    if(name==='set_cache'){state.busySetting='dns_cache';setSettingFeedback('dns_cache','Применяю настройки…','info');state.pageNotice[key]='';}
-    if(route==='doh')state.profileNoticeType='info';
-    if(route==='time')state.timeNoticeType='info';
+    if(!applies||(!running&&!recentCompletedJob(j)))return;
+    var noticeKey=route==='devices'?'slots':route==='doh'?(name==='set_slot'?'doh':'profiles'):route;
+    var feedbackKey={set_cache:'dns_cache',set_watchdog_setting:'watchdog_batch',set_watchdog_settings:'watchdog_batch',set_test_age:'testages'}[name];
+    function feedback(message,type){
+      if(name==='set_bootstrap'){
+        state.bootstrapNotice={type:type,text:message};
+        if(type==='ok')state.bootstrapDraft=null;
+      }else if(feedbackKey){
+        if(name==='set_cache'&&type==='ok')state.cacheDraft=null;
+        setSettingFeedback(feedbackKey,message,type);
+      }else state.pageNotice[noticeKey]=message;
+      if(route==='doh')state.profileNoticeType=type;
+      if(route==='time')state.timeNoticeType=type;
+    }
+    function finish(r){
+      feedback(r&&r.ok?'Операция выполнена.':((r&&r.error)||'Не удалось подтвердить результат.'),r&&r.ok?'ok':'error');
+    }
+    if(!running){finish(resumedMutationResult(j));render(root,window.dmState||{});return;}
+    state.busy=true;state.busySetting=name==='set_bootstrap'?'bootstrap':feedbackKey||'';
+    feedback(name==='set_bootstrap'?'Применяю bootstrap DNS…':'Операция выполняется…','info');
     render(root,window.dmState||{});
-    return awaitSettingResult({ok:true,job:'action'}).then(function(r){
-      state.busy=false;state.actionResumeStarted=false;
-      state.pageNotice[key]=r&&r.ok?'Операция выполнена.':((r&&r.error)||'Не удалось подтвердить результат.');
-      if(name==='set_bootstrap'){state.busySetting='';state.bootstrapNotice={type:r&&r.ok?'ok':'error',text:state.pageNotice[key]};state.pageNotice[key]='';if(r&&r.ok)state.bootstrapDraft=null;}
-      if(name==='set_cache'){state.busySetting='';if(r&&r.ok)state.cacheDraft=null;setSettingFeedback('dns_cache',state.pageNotice[key],r&&r.ok?'ok':'error');state.pageNotice[key]='';}
-      if(route==='doh')state.profileNoticeType=r&&r.ok?'ok':'error';
-      if(route==='time')state.timeNoticeType=r&&r.ok?'ok':'error';
-      return refresh(root,true);
-    }).catch(function(err){
-      state.busy=false;state.actionResumeStarted=false;state.pageNotice[key]=withRpcError('Не удалось получить результат операции.',err);
-      if(name==='set_bootstrap'){state.busySetting='';state.bootstrapNotice={type:'error',text:state.pageNotice[key]};state.pageNotice[key]='';}
-      if(name==='set_cache'){state.busySetting='';setSettingFeedback('dns_cache',state.pageNotice[key],'error');state.pageNotice[key]='';}
-      if(route==='doh')state.profileNoticeType='error';
-      if(route==='time')state.timeNoticeType='error';
+    return awaitSettingResult({ok:true,job:'action'}).then(finish,function(err){
+      feedback(withRpcError('Не удалось получить результат операции.',err),'error');
+    }).then(function(){
+      state.busy=false;state.busySetting='';
       return refresh(root,true);
     });
-  }).catch(function(){state.actionResumeStarted=false;});
+  }).catch(function(){root.__dmActionResume=false;});
 }
 function resumeCatalogTest(root){
   if(!rootAlive(root)||root.__dmCatalogResumed||state.jobRunning)return;
@@ -11893,24 +11929,40 @@ function showRecentJob(root){
 }
 
 function resumeRunningProfile(root){
-  if(state.profileResumeStarted||!rootAlive(root))return;
-  state.profileResumeStarted=true;
-  callJob('profile').then(function(j){
-    var st=String(j&&j.status||'').toLowerCase();
-    if(st!=='running')return;
-    var p=String(j.profile||'');
-    state.busy=true;
-    state.jobRunning=true;
-    state.lastJob='profile';
+  if(root.__dmProfileResume||!rootAlive(root))return;
+  root.__dmProfileResume=true;
+  var route=currentRoute();
+  return callJob('profile').then(function(j){
+    if(!rootAlive(root)||currentRoute()!==route||!j||state.busy||state.jobRunning)return;
+    var status=String(j.status||'').toLowerCase(), p=String(j.profile||'');
+    var pool=/(^|:)pool:/.test(p);
+    if(route==='slots'){
+      if(!pool||(window.dmState||{}).dnscrypt_engine!=='dnscrypt-proxy2')return;
+      function finish(ns,job){
+        state.busy=false;
+        var ok=job&&job.status==='done'&&job.result==='ok';
+        state.dnscryptDiagnosticKind='action';
+        state.dnscryptDiagnostic=ok?'Набор DNS применён.':
+          'Не удалось подтвердить применение набора. '+stripAnsi(String(job&&(job.error||job.output)||''));
+        if(rootAlive(root))renderSlots(root,ns||window.dmState||{});
+      }
+      if(status!=='running'){
+        if(recentCompletedJob(j))finish(window.dmState||{},j);
+        return;
+      }
+      state.busy=true;state.jobRunning=true;
+      state.dnscryptDiagnosticKind='action';state.dnscryptDiagnostic='Набор DNS уже применяется…';
+      renderSlots(root,window.dmState||{});
+      pollJob(root,'profile',{mode:'server',origin:'slots'},finish);
+      return;
+    }
+    if(status!=='running')return;
+    state.busy=true;state.jobRunning=true;state.lastJob='profile';
     state.profileProgress={p:5,label:'Профиль уже применяется…',detail:'Связь с задачей восстановлена. Продолжаю отслеживание.'};
     setAction(true,p?'Профиль «'+profileName(p)+'» уже применяется. Связь восстановлена.':'Применение профиля уже выполняется. Связь восстановлена.','running');
-    if(rootAlive(root))renderProfiles(root,window.dmState||{});
+    renderProfiles(root,window.dmState||{});
     pollJob(root,'profile',{mode:'profile',profile:p});
-  }).catch(function(err){
-    var msg=rpcErrorText(err);
-    if(msg&&/задач[ау] не найден|not found/i.test(msg))return;
-    if(rootAlive(root)&&msg)state.pageNotice.profiles='Проверил незавершённую операцию: '+msg;
-  });
+  }).catch(function(){root.__dmProfileResume=false;});
 }
 function removeLegacyCbiActions(){
   var nodes=document.querySelectorAll('.cbi-page-actions');
@@ -12084,11 +12136,14 @@ function startPageBackgroundTasks(root,route){
   if(route==='dashboard'||route==='doh'||route==='catalog')watchNativeCatalog(root);
   if(route==='dashboard'){watchBackground(root,'update');resumeVersionCheck(root);}
   if(route==='doh')watchBackground(root,'combined');
-  if(route==='catalog'){resumeCatalogTest(root);resumeDnscryptCatalogLatency(root);}
-  if(!state.profileResumeStarted&&route==='doh')resumeRunningProfile(root);
+  if(route==='catalog'){
+    if((window.dmState||{}).dnscrypt_engine==='dnscrypt-proxy2')resumeDnscryptCatalogLatency(root);
+    else resumeCatalogTest(root);
+  }
+  if(route==='doh'||route==='slots')resumeRunningProfile(root);
   if(!state.regionalResumeStarted&&route==='doh')resumeRegional(root);
-  if(!state.settingResumeStarted&&(route==='doh'||route==='network'))resumeSetting(root);
-  if(!state.actionResumeStarted)resumeAction(root);
+  if(route==='doh'||route==='network')resumeSetting(root);
+  resumeAction(root);
 }
 function setupPageNavigation(root){
   function navigate(url,addHistory){

@@ -47,15 +47,29 @@ progressTest();
 async function testResumedDnscrypt(){
   const start=src.indexOf('function resumeDnscryptCatalogLatency(root){'),end=src.indexOf('function customDohForm(',start);
   for(const [result,want] of [[{ok:true},'done'],[{ok:false,cancelled:true},'stopped'],[{ok:false,output:'No result'},'failed']]){
-    const state={pageNotice:{}};
-    const ctx=vm.createContext({state,window:{dmState:{dnscrypt_engine:'dnscrypt-proxy2'}},
-      callJob:async()=>({name:'dnscrypt_catalog',status:'running'}), waitDnsHealth:async()=>result,
-      renderCatalog:()=>{},refresh:()=>{}});
-    const clear=src.indexOf('function clearCatalogStop(){');
-    vm.runInContext(src.slice(clear,src.indexOf('function stopCatalogCheck(',clear))+src.slice(start,end),ctx);
-    ctx.resumeDnscryptCatalogLatency({});
-    await new Promise(resolve=>setImmediate(resolve));
-    if(state.dnscryptCatalogResult!==want||state.busy||!!state.pageNotice.catalog!==(want==='failed'))throw Error('wrong resumed DNSCrypt result: '+want);
+    for(const running of [true,false]){
+      const state={pageNotice:{}}, root={};
+      let waits=0;
+      const j={name:'dnscrypt_catalog',status:running?'running':want==='failed'?'failed':'done',result:result.ok?'ok':'fail',
+        finished:String(Math.floor(Date.now()/1000)),cancelled:result.cancelled?'1':'0',output:result.output,
+        progress_done:'4',progress_total:'9',progress_ok:'3',progress_fail:'1'};
+      const ctx=vm.createContext({state,window:{dmState:{dnscrypt_engine:'dnscrypt-proxy2'}},rootAlive:()=>true,
+        callJob:async()=>j,waitDnsHealth:async()=>{waits++;return result;},renderCatalog:()=>{},refresh:()=>{}});
+      const clear=src.indexOf('function clearCatalogStop(){'), progress=src.indexOf('function updateDnscryptCatalogProgress('),
+        recent=src.indexOf('function recentCompletedJob(');
+      vm.runInContext(src.slice(progress,src.indexOf('function clearCatalogCheckResult(',progress))+
+        src.slice(clear,src.indexOf('function stopCatalogCheck(',clear))+src.slice(recent,src.indexOf('function resumedMutationResult(',recent))+
+        src.slice(start,end),ctx);
+      await ctx.resumeDnscryptCatalogLatency(root);
+      if(state.dnscryptCatalogResult!==want||state.busy||!!state.pageNotice.catalog!==(want==='failed'))throw Error('wrong resumed DNSCrypt result: '+want);
+      if(waits!==Number(running)||state.dnscryptCatalogProgress.done!==4||state.dnscryptCatalogProgress.total!==9)throw Error('restart or lost progress on reopening DNSCrypt catalog');
+      if(!running){
+        j.finished=String(Math.floor(Date.now()/1000)-301);
+        state.dnscryptCatalogResult='';
+        await ctx.resumeDnscryptCatalogLatency({});
+        if(state.dnscryptCatalogResult)throw Error('stale DNSCrypt result was restored');
+      }
+    }
   }
 }
 (async()=>{await test('ok');await test('fail');await testResumedDnscrypt();console.log('catalog background display: OK');})().catch(e=>{console.error(e);process.exitCode=1});
