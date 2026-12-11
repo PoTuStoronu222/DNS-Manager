@@ -44,4 +44,17 @@ function progressTest(){
 
 }
 progressTest();
-(async()=>{await test('ok');await test('fail');console.log('catalog background display: OK');})().catch(e=>{console.error(e);process.exitCode=1});
+async function testResumedDnscrypt(){
+  const start=src.indexOf('function resumeDnscryptCatalogLatency(root){'),end=src.indexOf('function customDohForm(',start);
+  for(const [result,want] of [[{ok:true},'done'],[{ok:false,cancelled:true},'stopped'],[{ok:false,output:'No result'},'failed']]){
+    const state={pageNotice:{}};
+    const ctx=vm.createContext({state,window:{dmState:{dnscrypt_engine:'dnscrypt-proxy2'}},
+      callJob:async()=>({name:'dnscrypt_catalog',status:'running'}), waitDnsHealth:async()=>result,
+      renderCatalog:()=>{},refresh:()=>{}});
+    vm.runInContext(src.slice(start,end),ctx);
+    ctx.resumeDnscryptCatalogLatency({});
+    await new Promise(resolve=>setImmediate(resolve));
+    if(state.dnscryptCatalogResult!==want||state.busy||!!state.pageNotice.catalog!==(want==='failed'))throw Error('wrong resumed DNSCrypt result: '+want);
+  }
+}
+(async()=>{await test('ok');await test('fail');await testResumedDnscrypt();console.log('catalog background display: OK');})().catch(e=>{console.error(e);process.exitCode=1});

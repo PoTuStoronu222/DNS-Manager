@@ -588,7 +588,7 @@ async function testProfileClickBothEngines(){
     const ctx={state,st:{dnscrypt_engine:engine,engine_installed:1},root,PROFILE:[['clean','Без фильтрации'],['privacy','Конфиденциальность']],activeProfileId:()=>'clean',dnscryptOptions:()=>({protocol:'mixed'}),dnscryptOptionsChanged:()=>false,
       E:(tag,attrs,children)=>attrs.class==='dm-seg dm-profile-seg'?{appendChild:b=>buttons.push(b)}:{tag,children},btn:(label,cls,click,opts)=>({label,click,opts}),applyProfile:(...args)=>calls.push(args),renderProfiles:()=>{}};
     vm.createContext(ctx);const snippet=extract("  var g=E('div',{'class':'dm-seg dm-profile-seg'});","  var current=activeProfileLabel(st);");
-    vm.runInContext(snippet,ctx);if(!ctx.profileAction||ctx.profileAction.children[0].label!=='Проверить профиль заново')throw Error('profile recheck missing');
+    vm.runInContext(snippet,ctx);if(!ctx.profileAction||ctx.profileAction.children[0].label!=='Перепроверить и обновить набор')throw Error('profile recheck missing');
     ctx.profileAction.children[0].click();if(calls.length!==1||calls[0][0]!=='clean'||calls[0][2]!==true)throw Error('profile recheck did not use current profile');calls.length=0;
     buttons[1].click();if(calls.length||state.pendingProfile!=='privacy')throw Error('profile selection applied early');
     buttons=[];vm.runInContext(snippet,ctx);ctx.profileAction.children[0].click();if(calls.length!==1||calls[0][0]!=='privacy'||calls[0][2]!==true)throw Error('profile change not applied');
@@ -801,13 +801,13 @@ async function testDnscryptAutoCatalogNetworkControls(){
   }
   const base={dnscrypt_engine:'dnscrypt-proxy2',dnscrypt_servers:[],dc_cache:1,dc_cache_size:4096,dc_cache_ttl:0};
   const automatic=render({...base,dnscrypt_auto_catalog:1},{busy:false,jobRunning:false});
-  for(const title of ['Кэш DNSCrypt','Только TCP','Блокировать IPv6-ответы','Блокировать короткие имена','Блокировать локальные домены','Журнал запросов DNSCrypt']){
+  for(const title of ['Кэш DNSCrypt','Только TCP','Не возвращать IPv6-адреса (AAAA)','Блокировать короткие имена','Блокировать локальные домены','Журнал запросов DNSCrypt']){
     const toggle=automatic.toggles.find(x=>x.title===title);if(!toggle||toggle.disabled)throw Error('DNSCrypt network control disabled with automatic catalog: '+title);
   }
   if(!automatic.buttons.some(x=>x.label.includes('10 000')&&!x.attrs.disabled))throw Error('cache size choices disabled with automatic catalog');
   const noPool=render(base,{busy:false,jobRunning:false});
   if(!noPool.toggles.some(x=>x.title==='Журнал устройств и кэша'&&!x.disabled))throw Error('LAN journal must be available without a DNSCrypt pool');
-  for(const title of ['Кэш DNSCrypt','Только TCP','Блокировать IPv6-ответы','Журнал запросов DNSCrypt']){
+  for(const title of ['Кэш DNSCrypt','Только TCP','Не возвращать IPv6-адреса (AAAA)','Журнал запросов DNSCrypt']){
     const toggle=noPool.toggles.find(x=>x.title===title);if(!toggle||!toggle.disabled)throw Error('DNSCrypt network control enabled without a server pool: '+title);
   }
 }

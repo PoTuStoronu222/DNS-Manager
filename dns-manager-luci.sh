@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.94
+# Version: 3.30.95
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.94"
+VERSION="3.30.95"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2321,7 +2321,7 @@ EOF_DEVICE_DNS_SERVICE
     "action": { "type": "view", "path": "dns-manager/doh" }
   },
   "admin/services/dns-manager/slots": {
-    "title": "DNS по слотам",
+    "title": "DNS-серверы",
     "order": 25,
     "action": { "type": "view", "path": "dns-manager/slots" }
   },
@@ -2407,7 +2407,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.94"
+SELF_VERSION="3.30.95"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6981,7 +6981,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.94
+// DNS Manager LuCI common module version: 3.30.95
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7236,7 +7236,7 @@ function stateBadge(status,pingValue){
   }
   return badge('dm-bad','недоступен');
 }
-function settingName(n){ var m={watchdog:'Проверка DNS',watchdog_autoreplace:'Автозамена DNS',force:'Принудительный DNS',browser_dns:'Подсказка браузерам',encrypted_dns:'Не давать устройствам обходить блокировку',dnsmasq_perf:'Увеличенный кэш DNS',hdp_query_log:'Журнал запросов',dc_cache:'Кэш DNSCrypt',dc_cache_size:'Размер кэша DNSCrypt',dc_cache_ttl:'Время хранения DNSCrypt',dc_force_tcp:'Только TCP',dc_block_ipv6:'Блокировать IPv6-ответы',dc_block_unqualified:'Блокировать короткие имена',dc_block_undelegated:'Блокировать локальные домены',dc_query_log:'Журнал запросов',dc_log_upgrade:'Формат журнала DNSCrypt'}; return m[n]||n; }
+function settingName(n){ var m={watchdog:'Проверка DNS',watchdog_autoreplace:'Автозамена DNS',force:'Принудительный DNS',browser_dns:'Подсказка браузерам',encrypted_dns:'Не давать устройствам обходить блокировку',dnsmasq_perf:'Увеличенный кэш DNS',hdp_query_log:'Журнал запросов',dc_cache:'Кэш DNSCrypt',dc_cache_size:'Размер кэша DNSCrypt',dc_cache_ttl:'Время хранения DNSCrypt',dc_force_tcp:'Только TCP',dc_block_ipv6:'Не возвращать IPv6-адреса (AAAA)',dc_block_unqualified:'Блокировать короткие имена',dc_block_undelegated:'Блокировать локальные домены',dc_query_log:'Журнал запросов',dc_log_upgrade:'Формат журнала DNSCrypt'}; return m[n]||n; }
 function versionState(v,available,latest,checked,okWord,pending,error){
   if(pending)return badge('dm-warn',(v?shortVal(v)+' · ':'')+'проверяется…',true);
   if(!v)return badge('dm-bad','не установлена');
@@ -7774,14 +7774,14 @@ function buildSystemCard(st){
   var up=(b&&b.uptime!==undefined&&b.uptime!==null)?Number(b.uptime):Number(st.uptime);
   var cpu=isFinite(state.runtimeCpuLoad)?state.runtimeCpuLoad:loadPercent(st.load1,st.cpu_count);
   var ipv4=st.ipv4==='yes'?badge('dm-ok','есть'):badge('dm-bad','нет');
-  var ipv6=st.ipv6==='yes'?badge('dm-ok','есть'):badge('dm-off','выключен');
+  var ipv6=st.ipv6==='yes'?badge('dm-ok','маршрут есть'):badge('dm-off','нет маршрута по умолчанию');
   var left=[
     row('Модель',shortVal(st.model)),
     row('Архитектура',shortVal(st.arch)),
     row('Платформа',shortVal(st.target)),
     row('OpenWrt',shortVal(st.openwrt)),
     row('Время работы',E('span',{'id':'dm-runtime-uptime','class':'dm-uptime'},uptime(up))),
-    row('Интернет',E('span',{'id':'dm-runtime-internet'},internetStatusBadge())),
+    row('Пинг до ya.ru',E('span',{'id':'dm-runtime-internet'},internetStatusBadge())),
     row('IPv4',E('span',{'id':'dm-runtime-ipv4'},ipv4)),
     row('IPv6',E('span',{'id':'dm-runtime-ipv6'},ipv6)),
     row('LAN',shortVal(st.lan))
@@ -8560,7 +8560,7 @@ function renderOverview(root,st){
   e.appendChild(E('h2',{'class':'dm-overview-heading'},'Обзор'));
   e.appendChild(E('p',{'class':'dm-overview-subtitle'},'Состояние DNS, настройки и информация о системе.'));
   var statusCard=card('Состояние DNS',[
-    E('div',{'class':'dm-design-status'},[E('span',{'class':'dm-design-status-icon'+(!noEngine&&dohState==='ok'?' dm-dns-live':''),'aria-hidden':'true'},dohState==='ok'?'✓':'•'),E('strong',{},noEngine?'Движок не выбран':dohState==='ok'?'DNS-служба работает':'DNS-служба остановлена')]),
+    E('div',{'class':'dm-design-status'},[E('span',{'class':'dm-design-status-icon'+(!noEngine&&dohState==='ok'?' dm-dns-live':''),'aria-hidden':'true'},dohState==='ok'?'✓':'•'),E('strong',{},noEngine?'Движок не выбран':dohState==='ok'?'DNS-движок запущен':'DNS-движок не запущен')]),
     E('div',{'class':'dm-design-facts'},[E('div',{},[E('small',{},'Движок'),E('strong',{},noEngine?'Не выбран':isDnscrypt?'DNSCrypt Proxy 2':'HTTPS DNS Proxy')]),E('div',{},[E('small',{},'Профиль'),E('strong',{},activeProfileLabel(st))]),E('div',{},[E('small',{},'Последняя проверка'),E('strong',{},dateText(Math.max(Number(st.watchdog_last_check)||0,Number(st.last_full_test)||0)))])]),
     !noEngine?buildDnsFlow(st,isDnscrypt):null,
     E('a',{'class':'dm-design-open','href':L.url('admin/services/dns-manager/doh')},noEngine?'Выбрать DNS-движок →':'Настроить DNS →')
@@ -9410,12 +9410,12 @@ function renderProfiles(root,st){
   var profileAction=profileChanged?E('div',{'class':'dm-actions'},[
     btn('Применить изменения','cbi-button-action',function(){var selected=state.pendingProfile||currentId;state.pendingProfile='';applyProfile(selected,root,true);},{disabled:!!state.busy||!!state.jobRunning||(nativeOnly&&candidates&&Number(candidates[state.pendingProfile||currentId])===0)})
   ]):currentId?E('div',{'class':'dm-actions'},[
-    btn('Проверить профиль заново','cbi-button-neutral',function(){applyProfile(currentId,root,true);},{disabled:!!state.busy||!!state.jobRunning}),
+    btn('Перепроверить и обновить набор','cbi-button-neutral',function(){applyProfile(currentId,root,true);},{disabled:!!state.busy||!!state.jobRunning}),
     E('span',{'class':'dm-mini'},'Повторно проверит серверы и обновит набор, сохранив профиль и его настройки.')
   ]):null;
   var current=activeProfileLabel(st);
   var pch=[
-    row('Работает сейчас',badge(currentId?'dm-ok':'dm-muted',current)),
+    row('Текущий профиль',badge(currentId?'dm-ok':'dm-muted',current)),
     g,
     st.dnscrypt_engine==='dnscrypt-proxy2'?dnscryptOptionsControls(root,st,renderProfiles):null,
     st.dnscrypt_engine==='dnscrypt-proxy2'&&currentId==='clean'&&!state.pendingProfile?dnscryptCatalogToggle(root,st):null,
@@ -9443,7 +9443,7 @@ function renderProfiles(root,st){
   ]));
   pch.push(E('p',{'class':'dm-hint'},regionalMode==='legacy'
     ? 'Сейчас выбран региональный DoH: '+String(regionalSlot.name||regionalSlot.id)+'. Он сохранён после обновления; новый режим включится только после выбора.'
-    : regionalMode==='doh' ? (st.dnscrypt_engine==='dnscrypt-proxy2'?'Сейчас все сайты используют общие DNSCrypt-серверы.':'Сейчас все сайты используют общие DoH-серверы.')
+    : regionalMode==='doh' ? (st.dnscrypt_engine==='dnscrypt-proxy2'?'Отдельный региональный DNS не задан. По умолчанию используется общий набор DNSCrypt.':'Отдельный региональный DNS не задан. По умолчанию используются общие DoH-серверы; отдельные правила и привязки сохраняют приоритет.')
     : regionalMode==='yandex' ? 'Сейчас указанные домены используют Яндекс DNS (77.88.8.8, 77.88.8.1) напрямую, без шифрования.'
     : 'Сейчас указанные домены используют DNS провайдера напрямую, без шифрования: '+String((st.dnscrypt_engine==='dnscrypt-proxy2'?st.dnscrypt_regional_ips:st.regional_isp_ips)||'—')+'.'));
   if(Number(st.steer_dns_active)===1)pch.push(E('p',{'class':'dm-hint'},'Правила DNS в Steer могут обрабатывать отдельные запросы до dnsmasq.'));
@@ -9568,11 +9568,11 @@ function renderDeviceDns(root,st){
   var e=root.querySelector('#dm-devices');if(!e)return;e.innerHTML='';
   if(st.dnscrypt_engine==='dnscrypt-proxy2'){
     var inventory=window.dmLanDevices||{}, devices=Array.isArray(inventory.devices)?inventory.devices:[];
-    var content=[E('p',{'class':'dm-hint'},'Устройства используют DNS роутера. Для отдельных DNS настройте адрес DNS на устройстве или в DHCP OpenWrt; DNSCrypt использует один общий пул.')];
+    var content=[E('p',{'class':'dm-hint'},'В DNS Manager для DNSCrypt нет индивидуальных привязок: запросы через роутер используют общий набор. Заданный на устройстве DNS может перехватываться правилами сети.')];
     if(!inventory.ok)content.push(E('p',{'class':'dm-hint'},'Не удалось получить список устройств LAN.'));
     else if(!devices.length)content.push(E('p',{'class':'dm-hint'},'Роутер пока не обнаружил устройства LAN.'));
     else devices.forEach(function(d){content.push(E('div',{'class':'dm-row'},[E('strong',{},String(d.name||'Устройство без имени')),E('span',{},String(d.ip||'—')+' · '+String(d.mac||'—'))]));});
-    content.push(btn('Обновить список','cbi-button-neutral',function(){refresh(root,true);},{disabled:!!state.busy}));
+    content.push(btn('Обновить список устройств','cbi-button-neutral',function(){refresh(root,true);},{disabled:!!state.busy}));
     e.appendChild(card('Устройства LAN',content));
     return;
   }
@@ -9950,7 +9950,7 @@ function domainDiagnosticCard(){
       E('div',{'class':'dm-setting-desc'},'Увеличение срока может сохранять устаревшие адреса.'),
       settingFeedback('','dc_cache_ttl'),
       settingToggle(root,'Только TCP','Использовать TCP для связи с DNS-серверами. Может увеличить задержку; шифрование работает и через UDP.',yes(st.dc_force_tcp),'dc_force_tcp',noPool,why),
-      settingToggle(root,'Блокировать IPv6-ответы','Возвращать пустой ответ на запросы адресов IPv6 (AAAA). Может мешать работе некоторых устройств.',yes(st.dc_block_ipv6),'dc_block_ipv6',noPool,why),
+      settingToggle(root,'Не возвращать IPv6-адреса (AAAA)','Возвращать пустой ответ на запросы адресов IPv6 (AAAA). Может мешать работе некоторых устройств.',yes(st.dc_block_ipv6),'dc_block_ipv6',noPool,why),
       settingToggle(root,'Блокировать короткие имена','Отвечать на запросы A и AAAA для имён без домена, не передавая их DNS-серверам.',yes(st.dc_block_unqualified),'dc_block_unqualified',noPool,why),
       settingToggle(root,'Блокировать локальные домены','Отвечать на запросы локальных зон, не передавая их DNS-серверам.',yes(st.dc_block_undelegated),'dc_block_undelegated',noPool,why),
       settingToggle(root,'Журнал устройств и кэша','Показывает на карте запросы устройств и локальные ответы dnsmasq. Записи идут в системный журнал роутера и хранятся по его настройкам.',yes(st.hdp_query_log),'hdp_query_log',false),
@@ -10014,7 +10014,7 @@ function renderTime(root,st){
   preset=ntpActualPreset(servers);
   var selected=ntpPresetName(preset);
   var body=[];
-  body.push(E('div',{'class':'dm-hint'},'Настройка серверов точного времени роутера через стандартный system.ntp/sysntpd.'));
+  body.push(E('div',{'class':'dm-hint'},'Нажатие сразу применяет набор NTP-серверов. Список показывает настройки, а не факт синхронизации часов.'));
   body.push(E('div',{'class':'dm-grid2'},[
     row('Выбранный набор',selected)
   ]));
@@ -10057,7 +10057,7 @@ function renderTime(root,st){
     if(locked)attrs.disabled=true;
     body.push(E('div',{'style':'margin-bottom:8px'},[E('button',attrs,[
       E('span',{'class':'dm-toggle-main'},[E('span',{'class':'dm-setting-title'},x[1]),E('span',{'class':'dm-setting-desc'},addressNodes)]),
-      E('span',{'class':'dm-toggle-side'},[badge(active?'dm-ok':'dm-muted',active?'выбрано':'выбрать')])
+      E('span',{'class':'dm-toggle-side'},[badge(active?'dm-ok':'dm-muted',active?'применён':'применить')])
     ])]));
   });
   if(state.pageNotice.time)body.unshift(E('div',{'class':'dm-inline-msg '+(state.timeNoticeType||'info')},state.pageNotice.time));
@@ -10271,9 +10271,11 @@ function resumeDnscryptCatalogLatency(root){
       updateDnscryptCatalogProgress(root,progress);
     }).then(function(result){
       state.busy=false;state.dnscryptCatalogChecking=false;
-      if(!result.ok)state.pageNotice.catalog=result.output||'Не удалось проверить каталог DNS.';
+      state.dnscryptCatalogId='';
+      state.dnscryptCatalogResult=result.cancelled?'stopped':result.ok?'done':'failed';
+      if(!result.ok&&!result.cancelled)state.pageNotice.catalog=result.output||'Не удалось проверить каталог DNS.';
       return refresh(root,true);
-    }).catch(function(err){state.busy=false;state.dnscryptCatalogChecking=false;state.pageNotice.catalog=(err&&err.message)||'Не удалось получить результат проверки.';renderCatalog(root);});
+    }).catch(function(err){state.busy=false;state.dnscryptCatalogChecking=false;state.dnscryptCatalogResult='failed';state.pageNotice.catalog=(err&&err.message)||'Не удалось получить результат проверки.';renderCatalog(root);});
   }).catch(function(){});
 }
 function customDohForm(root,usingDnscrypt,nativeOnly){
@@ -10348,7 +10350,7 @@ function renderCatalog(root){
   var body=E('div',{'id':'dm-cat-body'});
   if(!window.dmCatalog&&!state.pageNotice.catalog)body.appendChild(E('div',{'class':'dm-hint'+(state.catalogLoading?' dm-pending':'')},state.catalogLoading?'Загрузка каталога DNS…':'Каталог DNS недоступен.'));
   var ch=[
-    E('div',{'class':'dm-mini'},'Каталог DNS отображается постоянно. Выбор категории и назначение доступны ниже.'),
+    E('div',{'class':'dm-mini'},'Проверяются все страницы выбранной категории. Проверка не меняет DNS роутера.'),
     E('div',{'class':'dm-actions'},[
       state.jobRunning&&state.fullTest&&state.fullTest.origin==='catalog'?btn(state.catalogStopping?'Останавливаю…':'Остановить','cbi-button-neutral',function(){stopCatalogCheck(root,false);},{'data-dm-catalog-stop':'',busy:!!state.catalogStopping,disabled:!!state.catalogStopping||!!state.catalogCollecting}):btn('Проверить DNS по фильтрам','cbi-button-action',function(){testAll(root,'catalog');},{disabled:!!state.busy||!!state.jobRunning||!Number((window.dmCatalog||{}).server_total||0)})
     ])
@@ -10475,7 +10477,7 @@ function renderLog(root){
       btn(state.queryGroup===false?'Группировка выключена':'Группировка включена',state.queryGroup===false?'':'active',function(){
         if(state.logLoading)return;state.queryGroup=state.queryGroup===false;showLog(root);
       },{'data-dm-log-focus':'group','aria-disabled':busy?'true':null,'aria-pressed':state.queryGroup===false?'false':'true'})]));
-    ch.push(E('div',{'class':'dm-mini'},'Поиск и группировка по последним 10 000 доступным записям; показано до 160 результатов. При группировке указана последняя запись и число запросов одного типа и клиента.'));
+    ch.push(E('div',{'class':'dm-mini'},'Поиск по части домена в последних 10 000 доступных записях. Показано до 160 результатов. Группировка объединяет запросы одного домена, типа и источника; в DNSCrypt также учитывается результат.'));
   }
   var body=tab==='events'?state.logText:state.queryLog;
   var currentFilter=tab==='events'||(state.queryLogSearch==null&&!state.querySearch)||
@@ -10500,7 +10502,7 @@ function renderLog(root){
 function render(root,st){
   document.querySelectorAll('a[href*="/dns-manager/slots"]').forEach(function(link){
     var label=link.querySelector('.dm-design-icon + span, .dm-mobile-icon + span')||link;
-    label.textContent=st.dnscrypt_engine==='dnscrypt-proxy2'?'DNS-серверы':'DNS по слотам';
+    label.textContent='DNS-серверы';
   });
   renderHeader(root,st,state.statusFromCache?(state.statusError||'Обновляю данные…'):null);
   state.activeTab=currentRoute();
@@ -11950,7 +11952,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.94
+// DNS Manager LuCI version: 3.30.95
 return view.extend({
   load: DM.load,
   render: DM.render,
