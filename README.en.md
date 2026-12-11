@@ -10,15 +10,15 @@ DNS-over-HTTPS and DNSCrypt in LuCI: choose resolvers, configure DNS for your de
 
 [Quick start](#quick-start) · [Installation](#installation) · [Updates](#updates) · [Engines](#engines-and-profiles) · [Catalog](#dns-catalog) · [Log](#logs-and-diagnostics)
 
-![DNS Manager in LuCI: DNS status, the path to a resolver, and a cached response](docs/readme/luci-overview.gif)
+![DNS Manager in LuCI: DNS status, the path to a resolver, and a cached response](docs/readme/luci-overview-en.gif)
 
-*The LuCI demos show the Russian interface with sample data.*
+*The LuCI demos use sample data. Labels in the recordings are translated for this guide.*
 
 ## Quick start
 
-1. Open **LuCI → Services → DNS Manager**.
+1. If DNS Manager is not installed yet, start with [Installation](#installation). Then open **LuCI → Services → DNS Manager**.
 2. On the **Secure DNS** tab, choose an engine, then select a profile or your own server set. Switching the engine does not apply a profile.
-3. Apply your settings and run a DNS check. Check service status on **Overview**, or open **Log** to see queries if logging is enabled.
+3. Apply your settings. On **Secure DNS**, choose **Check current DNS** for HTTPS DNS Proxy or **Check DNS** for DNSCrypt Proxy 2. See service status on **Overview** and query entries on **Log** if query logging is enabled.
 
 ![Installation, opening LuCI, selecting DNS, and checking the result](docs/readme/setup-flow-en.gif)
 
@@ -34,7 +34,7 @@ The installer supports `apk` and `opkg`. It installs LuCI if needed. If the DNS 
 
 ## Updates
 
-Go to **Overview → Versions**, check for updates, and use the update button offered there. The manager update button updates DNS Manager, LuCI, and the built-in catalog. Use the separate update button for the DNS engine package. If an older LuCI interface cannot download the new installer, run the **Installation** command over the existing installation. This does not select a new DNS profile.
+Go to **Overview → Versions**, check for updates, and use the update button offered there. The manager update button updates DNS Manager, LuCI, and the built-in catalog. Use **Update DNS engine** for the engine package. When the DNSCrypt catalog appears in the versions list, **Check for updates** also starts refreshing this signed list. If an older LuCI interface cannot download the new installer, run the **Installation** command over the existing installation. This does not select a new DNS profile.
 
 Long-running jobs execute on the router. You can leave the page and return to check their status in LuCI. When a LuCI update succeeds, the tab that started it reloads the new interface if it is still active and visible. Otherwise, refresh manually if needed.
 
@@ -49,11 +49,15 @@ Long-running jobs execute on the router. You can leave the page and return to ch
 | Device assignments | Assign a device to a separate slot | No separate slots |
 | Server selection | Slot and profile settings | Native DNSCrypt strategy; list order alone does not set priority |
 
+**HTTPS DNS Proxy.** With parallel querying (`allservers`) enabled, dnsmasq sends an uncached query to all eligible servers and returns the first response. This is a dnsmasq setting, not a server health check or a DNSCrypt strategy.
+
 Profiles select servers for a purpose: no filtering, threat protection, privacy, ad blocking, family filtering, DNSSEC, or geoblock bypass. The result depends on the protocol and which servers are reachable from your network. DNS Manager operates at the DNS layer; it does not replace a VPN or DPI bypass tools.
 
-![DNSCrypt Proxy 2 selecting a resolver from the shared set](docs/readme/dnscrypt-flow-en.gif)
+![Query from a device through dnsmasq and DNSCrypt Proxy 2 to a DNSCrypt or DoH resolver](docs/readme/dnscrypt-flow-en.gif)
 
-Automatic selection in the **No filtering** profile uses the [signed DNSCrypt public resolver catalog](https://github.com/DNSCrypt/dnscrypt-resolvers/blob/master/v3/public-resolvers.md). It excludes four specific entries: `dnscry.pt-moscow-ipv4`, `dnscry.pt-moscow-ipv6`, `dnscry.pt-doh-moscow-ipv4`, and `dnscry.pt-doh-moscow-ipv6`. This is not a city or country filter.
+In **DNSCrypt Proxy 2**, **DNSCrypt and DoH** allows both protocols; **DNSCrypt only** excludes DoH. The strategy, such as **Smart selection** or **Fastest**, controls how DNSCrypt Proxy 2 picks among available servers. Protocol and strategy are saved when you apply the profile or server set. Profile badges count catalog entries, not servers that are currently responding.
+
+Automatic selection in the **No filtering** profile uses the [signed DNSCrypt public resolver catalog](https://github.com/DNSCrypt/dnscrypt-resolvers/blob/master/v3/public-resolvers.md). It excludes four specific entries: `dnscry.pt-moscow-ipv4`, `dnscry.pt-moscow-ipv6`, `dnscry.pt-doh-moscow-ipv4`, and `dnscry.pt-doh-moscow-ipv6`. This is not a city or country filter. When automatic selection is on, LuCI does not show the full list of responding servers.
 
 > Changing engines resets the profile, slots, and device assignments. LuCI warns you before applying the change.
 
@@ -72,15 +76,18 @@ Automatic selection in the **No filtering** profile uses the [signed DNSCrypt pu
 
 ## DNS catalog
 
-![Filtering DNS resolvers by country in LuCI](docs/readme/luci-catalog.gif)
+![Filtering DNS resolvers by country in LuCI](docs/readme/luci-catalog-en.gif)
 
-The catalog lets you filter servers, test one server or a group, and stop group tests. **All DNS** has a country filter and groups variants from the same provider. When DNSCrypt Proxy 2 is active, the catalog lets you select a protocol. In **DNSCrypt only** mode, you can view DoH entries but cannot add them to your server set.
+The catalog lets you filter servers, test one server or a group, and stop group tests. Testing does not change the active DNS settings. **All DNS** has a country filter and groups variants from the same provider. When DNSCrypt Proxy 2 is active, the catalog lets you select a protocol. In **DNSCrypt only** mode, you can view DoH entries but cannot add them to your server set.
 
 ## Checks and recovery
 
 ![Scheduled check and replacement of an unavailable DoH server](docs/readme/watchdog-actions-en.gif)
 
-Scheduled checks run through `cron`. In **HTTPS DNS Proxy**, slot checks and automatic replacement are separate settings. An overall network outage should not trigger server replacement. In **DNSCrypt Proxy 2**, the engine selects a working resolver itself. After repeated failures, the check can restart the service if the network is up, without replacing the profile.
+Configure scheduled checks in **Network → Network tuning**. They run through `cron` and are separate from one-off checks and catalog tests.
+
+- **HTTPS DNS Proxy.** You can enable checks without automatic replacement. If replacement is enabled and failures repeat, DNS Manager first looks for a replacement in the same category. It does not replace custom or system DoH servers, and avoids replacing servers blindly when several active servers fail together.
+- **DNSCrypt Proxy 2.** The engine chooses among available resolvers. After repeated failures, the check may restart the service if the network is up, without changing the profile. There is no per-slot automatic replacement.
 
 ![Applying settings and verifying the result](docs/readme/apply-flow-en.gif)
 
@@ -97,13 +104,13 @@ For `.ru`, `.su`, `.рф`, `.by`, `.kz`, and selected domains used by Russian se
 ## Forced DNS
 
 - DNS interception sends ordinary device queries to the router's DNS on port **53**, over **TCP and UDP**.
-- A separate bypass restriction rejects LAN → WAN connections on port **853**: **TCP** for DoT and **UDP** for DoQ. It works independently of forced DNS and does not block arbitrary DoH over HTTPS on port **443**.
+- A separate bypass restriction rejects LAN → WAN connections on port **853**: **TCP** for DoT and **UDP** for DoQ. The HTTPS DNS Proxy interface exposes this as a separate setting. It does not block arbitrary DoH over HTTPS on port **443**. Built-in HTTPS DNS Proxy rules or rules from another service may block port 853 independently.
 - The hint that asks compatible browsers and devices to use the router's DNS is a separate option. It does not override manual client settings.
 - If Steer or another service intercepts a query first, its rules also affect the route. Device assignments to DoH slots may then not apply. DNS encryption does not route queries through a VPN by itself.
 
 ## Logs and diagnostics
 
-![Searching DNS queries by domain in the LuCI log](docs/readme/luci-journal.gif)
+![Searching DNS queries by domain in the LuCI log](docs/readme/luci-journal-en.gif)
 
 **DNS queries** and **Events and errors** are separate in **Log**. Query logging must be enabled separately. Domain search and grouping use the last 10,000 available entries and show up to 160 results. The actual history depends on log size; the temporary DNSCrypt log is cleared on reboot.
 
