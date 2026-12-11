@@ -1,6 +1,9 @@
 'use strict';
 const fs = require('fs'), vm = require('vm'), assert = require('node:assert/strict');
 const src = fs.readFileSync(process.argv[2], 'utf8');
+assert.match(src, /@keyframes dm-path-x\{0%\{transform:translateX/);
+assert.match(src, /@keyframes dm-path-y\{0%\{transform:translateY/);
+assert.match(src, /queue=fresh\.slice\(0,3\)\.reverse\(\)/);
 let reads = 0, hidden = false, route = 'dashboard', result, waiter;
 const scope = {
   E: (tag, attrs, children) => {
@@ -307,7 +310,7 @@ async function run(){
   assert.deepEqual(fresh(['a'],['v','z']),['v','z']);
   const queued=new Map();
   let nextId=0;
-  scope.window.setTimeout=(fn,ms)=>{assert.equal(ms,790);queued.set(++nextId,fn);return nextId;};
+  scope.window.setTimeout=(fn,ms)=>{assert.equal(ms,1580);queued.set(++nextId,fn);return nextId;};
   scope.window.clearTimeout=id=>queued.delete(id);
   const step=()=>{const [key,fn]=queued.entries().next().value;queued.delete(key);fn();};
   scope.setDnsFlowJournal(panel,true);
