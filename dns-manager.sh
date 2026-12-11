@@ -6,7 +6,7 @@ if [ -t 0 ] && [ ! -t 1 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
     exec </dev/tty >/dev/tty 2>&1
 fi
 MANAGER_PATH="/usr/bin/dns-manager"
-VERSION="4.51.18"
+VERSION="4.51.19"
 # 3.86: make LuCI the primary interface and preserve external DNS on removal.
 # 3.85: revalidate Watchdog settings before recovery.
 # 3.84: cap DNS catalog test concurrency by total RAM on small routers.
@@ -7779,7 +7779,12 @@ watchdog_embedded_loop() {
     fi
     _wd_cycle_records="$(mktemp "$STATE_DIR/dns-watchdog-cycle.XXXXXX")" || return 1
     _checked=0; _failed=0; _threshold_slots=''
-    watchdog_refresh_listener_snapshot
+    if ! watchdog_refresh_listener_snapshot; then
+        rm -f "$_wd_cycle_records"
+        log_msg 'Проверка DNS пропущена: не удалось прочитать локальные порты.'
+        save_watchdog_state
+        return $?
+    fi
     for _slot in 1 2 3 4 5 6 RU; do
         eval "_id=\${SLOT_${_slot}:-}"
         watchdog_loop_track_slot "$_slot" "$_id"
@@ -7791,11 +7796,15 @@ watchdog_embedded_loop() {
         [ -n "$_port" ] || continue
         _checked=$((_checked+1))
         case "$_slot" in RU) _domain=yandex.ru ;; *) _domain=example.com ;; esac
-        _probe_rc=1
-        if watchdog_listener_snapshot_has_port "$_port"; then
-            local_dns_query_ok "$_port" "$_domain"
-            _probe_rc=$?
+        if ! watchdog_listener_snapshot_has_port "$_port"; then
+            # The local service recovery path already handled the listener.
+            # A missing socket breaks the streak of upstream DNS failures.
+            watchdog_append_check_record "$_wd_cycle_records" "$_slot" "$_id" "$_category" NO_LISTENER
+            eval "WD_FAIL_${_slot}=0"
+            continue
         fi
+        local_dns_query_ok "$_port" "$_domain"
+        _probe_rc=$?
         if [ "$_probe_rc" = 2 ]; then
             watchdog_append_check_record "$_wd_cycle_records" "$_slot" "$_id" "$_category" SKIPPED
             continue
@@ -7822,8 +7831,9 @@ watchdog_embedded_loop() {
             case "$_wd_system_addr" in ''|127.0.0.1) ;; *) _wd_system_index=$((_wd_system_index+1)); continue;; esac
             case "$_wd_system_port" in ''|*[!0-9]*) _wd_system_index=$((_wd_system_index+1)); continue;; esac
             if [ "$_wd_system_port" -gt 0 ] && [ "$_wd_system_port" -le 65535 ]; then
-                _wd_system_result=FAIL
+                _wd_system_result=NO_LISTENER
                 if watchdog_listener_snapshot_has_port "$_wd_system_port"; then
+                    _wd_system_result=FAIL
                     local_dns_query_ok "$_wd_system_port" example.com
                     case "$?" in 0) _wd_system_result=OK;; 2) _wd_system_result=SKIPPED;; esac
                 fi
