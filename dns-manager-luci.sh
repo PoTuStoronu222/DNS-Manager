@@ -7826,7 +7826,7 @@ function injectStyle(root){
     '.dm-bootstrap-extra{display:grid;gap:5px}.dm-bootstrap-extra .dm-input{width:min(100%,42rem)}.dm-bootstrap-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}.dm-bootstrap-count{margin-inline-end:auto;font-size:12px;opacity:.75;font-variant-numeric:tabular-nums}.dm-bootstrap-count.is-over{color:var(--dm-catalog-error);opacity:1}'+
     '@media(max-width:600px){.dm-bootstrap-mode{grid-template-columns:minmax(0,1fr)}.dm-bootstrap-actions{justify-content:flex-start}}'+
     '@media(prefers-reduced-motion:no-preference){.dm-bootstrap-custom:not([hidden]){animation:dm-feedback-in .36s var(--dm-motion-ease) both}.dm-bootstrap-option{transition:border-color .28s var(--dm-motion-ease),background-color .28s var(--dm-motion-ease),opacity .24s var(--dm-motion-ease)}}';
-  css += '.dm-journal-privacy{margin:0 0 8px;padding:5px 8px;border-left:2px solid var(--dm-catalog-accent,#5cbab0)}'+
+  css += '.dm-journal-privacy{margin:0 0 8px;padding:5px 8px;border-left:2px solid var(--dm-catalog-accent,#5cbab0)}.dm-journal-row-filters .cbi-button.active{border-color:var(--dm-catalog-accent,#5cbab0);background:color-mix(in srgb,var(--dm-catalog-accent,#5cbab0) 15%,transparent)}'+
     '@media(prefers-reduced-motion:no-preference){.dm-journal-privacy:not([hidden]){animation:dm-feedback-in .3s var(--dm-motion-ease) both}}';
   css += '.dm-journal-row-filters{display:flex;align-items:center;gap:7px;min-width:0;flex-wrap:wrap;margin:8px 0}.dm-journal-row-filters select{width:auto;min-width:0;max-width:min(100%,255px);flex:0 1 auto;border-radius:8px}.dm-journal-row-filters select.is-filtered{border-color:var(--dm-catalog-accent,#5cbab0)}.dm-journal-filter-count{font-variant-numeric:tabular-nums}'+
     '@media(max-width:480px){.dm-journal-row-filters select{flex:1 1 125px;max-width:100%}}';
@@ -11180,7 +11180,7 @@ function renderLog(root,fromAuto){
       });
     });
     ui.mask=control('Скрыть клиентов',function(){journalMaskClients(!journalMaskClients());renderLog(root);},{'aria-describedby':'dm-journal-privacy-note'});
-    ui.maskHint=E('p',{'id':'dm-journal-privacy-note','class':'dm-mini dm-journal-privacy','role':'status',hidden:true},'Данные клиентов и сырые строки скрыты только во вкладке DNS-запросов. Домены и источники остаются видны. Журнал на роутере не меняется.');
+    ui.maskHint=E('p',{'id':'dm-journal-privacy-note','class':'dm-mini dm-journal-privacy','role':'status',hidden:true},'Клиенты и сырые строки скрыты только здесь. Домены и источники видны.');
     ui.filterCount=E('span',{'class':'dm-mini dm-journal-filter-count','aria-live':'polite'});
     ui.rowFilters=E('div',{'class':'dm-journal-row-filters','role':'group','aria-label':'Фильтры загруженных запросов'},[ui.resultFilter,ui.sourceFilter,ui.mask,ui.filterCount]);
     ui.notice=E('div',{'class':'dm-inline-msg error dm-operation-result','role':'alert',hidden:true});
