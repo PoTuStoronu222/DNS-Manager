@@ -28,6 +28,7 @@ sh tests/regional-device-test.sh || fail "regional routes for bound devices"
 sh tests/regional-watch-test.sh || fail "regional provider watcher"
 sh tests/setting-job-test.sh || fail "settings background job"
 sh tests/force-readback-test.sh || fail "forced DNS readback"
+sh tests/domain-diagnostic-test.sh || fail "domain diagnostic types and result states"
 for method in network_status_json doh_status_json; do
     sed -n "/^${method}() {/,/^}/p" dns-manager-luci.sh | grep -Fq 'browser_dns_status_json' || fail "$method lacks browser DNS state"
 done

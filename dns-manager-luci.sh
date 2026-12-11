@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.118"
+VERSION="3.30.119"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2437,7 +2437,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.118"
+SELF_VERSION="3.30.119"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -4167,20 +4167,53 @@ browser_dns_status_json() {
 }
 
 diagnose_domain_json() {
-    local domain answer rc outcome slot names item rules explain engine id label
+    local domain qtype answer rc outcome rcode lookup slot names item rules explain engine id label
     domain="$(jget domain | tr 'A-Z' 'a-z')"
+    qtype="$(jget qtype | tr 'a-z' 'A-Z')"
+    case "$qtype" in '') qtype=A;; A|AAAA|HTTPS|SVCB) ;; *) json_error 'Выберите тип записи: A, AAAA, HTTPS или SVCB.'; return;; esac
     case "$domain" in ''|.*|*.|*..*|*[!a-z0-9.-]*) json_error 'Введите домен латиницей или в формате Punycode.'; return;; esac
     [ "${#domain}" -le 253 ] || { json_error 'Слишком длинное имя домена.'; return; }
     if ! printf '%s\n' "$domain" | awk -F. '{for(i=1;i<=NF;i++) if(length($i)>63 || $i !~ /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/) exit 1}'; then
         json_error 'Проверьте длину и дефисы в имени домена.'; return
     fi
-    answer="$(nslookup -type=A -timeout=3 -retry=1 "$domain" 127.0.0.1 2>&1)"; rc=$?
-    if printf '%s\n' "$answer" | grep -qi 'NXDOMAIN'; then outcome=nxdomain
-    elif printf '%s\n' "$answer" | grep -qiE 'SERVFAIL|REFUSED|FORMERR'; then outcome=dns_error
-    elif printf '%s\n' "$answer" | grep -qiE 'timed out|no servers could be reached|connection refused'; then outcome=timeout
-    elif printf '%s\n' "$answer" | grep -q '^Address[[:space:]]*:[[:space:]]*[0-9][0-9.]*[[:space:]]*$'; then outcome=address
-    elif [ "$rc" -eq 0 ] || printf '%s\n' "$answer" | grep -qiE 'no answer|NODATA'; then outcome=nodata
-    else outcome=unknown; fi
+    # Always inspect the router's listener. Do not query public resolvers or guess
+    # which upstream answered. Older BusyBox builds have no HTTPS/SVCB names.
+    outcome=unknown
+    if command -v dig >/dev/null 2>&1; then
+        lookup=dig
+        rc=0
+        answer="$(LC_ALL=C dig +nosearch +time=3 +tries=1 +noall +comments +answer @127.0.0.1 "$domain" "$qtype" 2>&1)" || rc=$?
+        rcode="$(printf '%s\n' "$answer" | sed -n 's/^;; ->>HEADER<<- .*status: \([A-Z0-9]*\),.*/\1/p' | head -n1)"
+        if [ "$rc" -eq 0 ] && [ -n "$rcode" ]; then
+            case "$rcode" in
+                NXDOMAIN) outcome=nxdomain;;
+                NOERROR)
+                    if printf '%s\n' "$answer" | awk -v t="$qtype" '$0 !~ /^;/ && $3=="IN" && ($4==t || (t=="HTTPS" && $4=="TYPE65") || (t=="SVCB" && $4=="TYPE64")) { found=1 } END { exit !found }'; then
+                        outcome=record
+                    else outcome=nodata; fi;;
+                *) outcome=dns_error;;
+            esac
+        elif printf '%s\n' "$answer" | grep -qiE 'timed out|no servers could be reached|connection refused'; then outcome=timeout; fi
+    else
+        case "$qtype" in HTTPS|SVCB) json_error 'Для HTTPS и SVCB нужен пакет bind-dig. A и AAAA доступны без него.'; return;; esac
+        command -v nslookup >/dev/null 2>&1 || { json_error 'Не найден инструмент проверки DNS (nslookup или dig).'; return; }
+        lookup=nslookup
+        rc=0
+        answer="$(LC_ALL=C nslookup -type="$qtype" -timeout=3 -retry=1 "$domain" 127.0.0.1 2>&1)" || rc=$?
+        if printf '%s\n' "$answer" | grep -qiE ':[[:space:]]*NXDOMAIN[[:space:]]*$'; then outcome=nxdomain
+        elif printf '%s\n' "$answer" | grep -qiE ':[[:space:]]*(SERVFAIL|REFUSED|FORMERR|NOTIMP)[[:space:]]*$'; then outcome=dns_error
+        elif printf '%s\n' "$answer" | grep -qiE 'timed out|no servers could be reached|connection refused'; then outcome=timeout
+        elif [ "$rc" -eq 0 ] && printf '%s\n' "$answer" | awk -v t="$qtype" '
+            /^Name[[:space:]]*:/ { name=1 }
+            name && /^Address([[:space:]]+[0-9]+)?[[:space:]]*:/ {
+                addr=$0; sub(/^[^:]*:[[:space:]]*/, "", addr); sub(/[[:space:]].*$/, "", addr)
+                if (t=="A" && addr ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) found=1
+                if (t=="AAAA" && addr ~ /^[a-fA-F0-9:.]+$/ && index(addr,":")) found=1
+            }
+            END { exit !found }
+        '; then outcome=record
+        elif printf '%s\n' "$answer" | grep -qiE ':[[:space:]]*(no answer|NODATA)[[:space:]]*$'; then outcome=nodata; fi
+    fi
     rules=''
     for slot in 1 2 3 4 5 6; do
         names="$(cfg_get "SLOT_${slot}_DOMAINS" | tr 'A-Z,' 'a-z ')"
@@ -4198,7 +4231,7 @@ diagnose_domain_json() {
     fi
     engine="$(uci -q get dns-manager.global.active_engine 2>/dev/null || true)"
     printf '{"ok":true,"query_ok":%s,"engine":' "$( [ "$rc" -eq 0 ] && printf true || printf false )"
-    json_quote "$engine"; printf ',"outcome":'; json_quote "$outcome"; printf ',"answer":'
+    json_quote "$engine"; printf ',"qtype":'; json_quote "$qtype"; printf ',"lookup":'; json_quote "$lookup"; printf ',"outcome":'; json_quote "$outcome"; printf ',"answer":'
     json_quote "$answer"; printf ',"configured_rules":'; json_quote "$rules"
     printf ',"steer":'; json_quote "$explain"; printf '}'
 }
@@ -7059,7 +7092,7 @@ case "${1:-}" in
     mutation_worker) mutation_worker "$2" "$3" "$4";;
     test_worker) test_worker "$2" "$3";;
     list)
-        printf '{"diagnose_domain":{"domain":"String"},"status":{},"runtime":{"flow":0},"connectivity":{},"doh_status":{},"network_status":{"path":0},"lan_devices":{},"set_device_dns":{"mac":"String","slots":"String"},"set_cache":{"total":0,"ttl":0},"time_status":{},"page_meta":{},"catalog":{"category":"String","offset":0,"limit":0,"only_ok":0},"update_check":{"force":0},"update":{},"update_manager":{},"update_hdp":{},"update_catalog":{},"update_all":{},"update_background":{},"test_combined":{},"switch_engine":{"target_engine":"String"},"dnscrypt_test":{},"dnscrypt_latencies":{"ids":"String"},"dnscrypt_cancel":{},"test_page":{"ids":"String"},"test_page_cancel":{},"dnscrypt_log":{},"system_dns_test":{},"set_profile":{"profile":"String"},"set_regional":{"enabled":0},"reset_dns":{"mode":"String"},"uninstall":{},"uninstall_status":{},"set_slot":{"slot":"String","id":"String","expected":"String"},"set_slot_domains":{"slot":"String","domains":"String"},"add_custom_dns":{"name":"String","url":"String","protocol":"String"},"delete_custom_dns":{"id":"String"},"set_setting":{"name":"String","enabled":0},"set_bootstrap":{"mode":"String","addresses":"String","preset_ids":"String","extra_addresses":"String"},"set_watchdog_setting":{"name":"String","value":0},"set_watchdog_settings":{"interval":0,"threshold":0,"repair_cooldown":0,"max_restarts":0,"guard_interval":0},"set_ntp":{"preset":"String"},"set_test_age":{"category":"String","hours":0},"test_all":{},"test_current":{},"test_one":{"id":"String"},"test_system":{},"job":{"id":"String"},"job_status":{"id":"String"},"multi":{"calls":"String"},"log":{"lines":0,"search":"String","grouped":"String"}}\n'
+        printf '{"diagnose_domain":{"domain":"String","qtype":"String"},"status":{},"runtime":{"flow":0},"connectivity":{},"doh_status":{},"network_status":{"path":0},"lan_devices":{},"set_device_dns":{"mac":"String","slots":"String"},"set_cache":{"total":0,"ttl":0},"time_status":{},"page_meta":{},"catalog":{"category":"String","offset":0,"limit":0,"only_ok":0},"update_check":{"force":0},"update":{},"update_manager":{},"update_hdp":{},"update_catalog":{},"update_all":{},"update_background":{},"test_combined":{},"switch_engine":{"target_engine":"String"},"dnscrypt_test":{},"dnscrypt_latencies":{"ids":"String"},"dnscrypt_cancel":{},"test_page":{"ids":"String"},"test_page_cancel":{},"dnscrypt_log":{},"system_dns_test":{},"set_profile":{"profile":"String"},"set_regional":{"enabled":0},"reset_dns":{"mode":"String"},"uninstall":{},"uninstall_status":{},"set_slot":{"slot":"String","id":"String","expected":"String"},"set_slot_domains":{"slot":"String","domains":"String"},"add_custom_dns":{"name":"String","url":"String","protocol":"String"},"delete_custom_dns":{"id":"String"},"set_setting":{"name":"String","enabled":0},"set_bootstrap":{"mode":"String","addresses":"String","preset_ids":"String","extra_addresses":"String"},"set_watchdog_setting":{"name":"String","value":0},"set_watchdog_settings":{"interval":0,"threshold":0,"repair_cooldown":0,"max_restarts":0,"guard_interval":0},"set_ntp":{"preset":"String"},"set_test_age":{"category":"String","hours":0},"test_all":{},"test_current":{},"test_one":{"id":"String"},"test_system":{},"job":{"id":"String"},"job_status":{"id":"String"},"multi":{"calls":"String"},"log":{"lines":0,"search":"String","grouped":"String"}}\n'
         ;;
     call)
         case "${2:-}" in
@@ -7158,7 +7191,7 @@ function dmRpc(o){
 var callStatus = dmRpc({ object:'dns_manager', method:'status', params:['detail'], expect:{} });
 var callDohStatus = dmRpc({ object:'dns_manager', method:'doh_status', expect:{} });
 var callNetworkStatus = dmRpc({ object:'dns_manager', method:'network_status', params:['path'], expect:{} });
-var callDiagnoseDomain = dmRpc({ object:'dns_manager', method:'diagnose_domain', params:['domain'], expect:{} });
+var callDiagnoseDomain = dmRpc({ object:'dns_manager', method:'diagnose_domain', params:['domain','qtype'], expect:{} });
 var callLanDevices = dmRpc({ object:'dns_manager', method:'lan_devices', expect:{} });
 var callSetDeviceDns = dmRpc({ object:'dns_manager', method:'set_device_dns', params:['mac','slots'], expect:{} });
 var callSetCache = dmRpc({ object:'dns_manager', method:'set_cache', params:['total','ttl'], expect:{} });
@@ -7518,6 +7551,7 @@ function injectStyle(root){
   ".dm-test-age-list{display:flex;flex-direction:column;gap:0;margin:0;padding:0}.dm-test-age-row{display:grid;grid-template-columns:minmax(0,1fr) 90px 20px;align-items:center;gap:8px;min-height:36px;margin:0;padding:3px 0;border:0!important}.dm-test-age-label{font-size:13px;font-weight:600;white-space:nowrap}.dm-test-age-unit,.dm-watchdog-unit{font-size:12px;opacity:.62;white-space:nowrap}.dm-test-age-common{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.dm-test-age-common .dm-input{width:60px!important;min-width:60px!important;margin:0;box-sizing:border-box}.dm-test-age-common .cbi-button{margin:0}.dm-test-age-row .dm-input{width:90px!important;margin:0;box-sizing:border-box}.dm-test-age-list + .dm-actions{margin-top:10px}.dm-watchdog-list{display:flex;flex-direction:column;gap:1px;margin-top:5px}.dm-watchdog-row{display:grid;grid-template-columns:minmax(180px,1fr) 105px 90px;align-items:center;gap:9px;min-height:36px;padding:3px 0}.dm-watchdog-row .dm-setting-title{font-size:12.5px}.dm-setting-range{font-size:11px;opacity:.55;white-space:nowrap}.dm-watchdog-row .dm-input{width:105px!important;margin:0;box-sizing:border-box}.dm-watchdog-save{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:12px}.dm-watchdog-save .cbi-button{padding:5px 12px;font-size:12.5px}.dm-watchdog-advanced{margin-top:8px;border-top:1px solid rgba(110,118,129,.14);padding-top:8px}.dm-watchdog-advanced>summary{cursor:pointer;font-size:12.5px;font-weight:600;opacity:.72;list-style:none}.dm-watchdog-advanced>summary::-webkit-details-marker{display:none}.dm-watchdog-advanced>summary:before{content:'▸';display:inline-block;margin-right:6px;transition:transform .15s ease}.dm-watchdog-advanced[open]>summary:before{transform:rotate(90deg)}.dm-setting-feedback{font-size:11.5px;line-height:1.3;white-space:nowrap}.dm-setting-feedback.ok{color:#1a7f37}.dm-setting-feedback.error{color:#cf222e}.dm-setting-feedback.info{opacity:.65}"+
   '.dm-card{min-width:0;box-sizing:border-box;background:var(--background-color-medium,transparent);border:1px solid rgba(0,0,0,.08);border-radius:11px;padding:15px 18px;box-shadow:0 1px 3px rgba(0,0,0,.04),0 1px 2px rgba(0,0,0,.03);overflow-wrap:break-word}.dm-card:hover{box-shadow:0 2px 7px rgba(0,0,0,.06)}'+
   'html[data-darkmode="true"] .dm-card{background:#1c2128;border-color:rgba(255,255,255,.10);box-shadow:0 1px 3px rgba(0,0,0,.22)}'+
+  '.dm-diagnostic-controls{align-items:center}.dm-diagnostic-controls input{min-width:0;max-width:100%;flex:1 1 195px}.dm-diagnostic-controls select{width:auto;max-width:100%}.dm-diagnostic-result pre{white-space:pre-wrap;overflow-wrap:anywhere}'+
   '.dm-version-action{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.dm-version-action .cbi-button{padding:4px 9px;font-size:12px}.dm-version-error{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap}.dm-version-error-text{font-size:11.5px;opacity:.72}.dm-version-line{display:flex;align-items:center;gap:9px;margin:7px 0;flex-wrap:wrap}.dm-version-name{font-size:13px;font-weight:600;flex:0 1 160px;min-width:135px}.dm-version-state{min-width:0;flex:1 1 auto}.dm-card h3{margin:0 0 10px;font-size:15px;font-weight:600;display:flex;align-items:center;gap:7px;flex-wrap:wrap}.dm-doh-profile{display:inline-flex;align-items:center;gap:5px;margin-left:auto;padding:4px 9px;border:1px solid rgba(110,118,129,.18);border-radius:999px;background:rgba(110,118,129,.06);font-size:11.5px;font-weight:500;white-space:nowrap}.dm-doh-profile-label{opacity:.62}.dm-doh-profile-value{font-weight:650}.dm-row{display:flex;align-items:center;gap:10px;margin:6px 0;font-size:13px;flex-wrap:wrap}.dm-label{opacity:.65;flex-shrink:0}.dm-row-value{overflow-wrap:anywhere}'+
   '.dm-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}.dm-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex-shrink:0}'+
   '.dm-ok{background:rgba(46,160,67,.12);color:#1a7f37}.dm-ok .dm-dot{background:#1a7f37}.dm-bad{background:rgba(207,34,46,.10);color:#cf222e}.dm-bad .dm-dot{background:#cf222e}.dm-warn{background:rgba(191,135,0,.12);color:#9a6700}.dm-warn .dm-dot{background:#9a6700}.dm-off{background:rgba(9,105,218,.10);color:#0969da}.dm-off .dm-dot{background:#0969da}.dm-muted{background:transparent;color:inherit;opacity:.6}.dm-muted .dm-dot{background:currentColor}'+
@@ -10323,17 +10357,22 @@ function domainDiagnosticCard(){
   }
   var inputRevision=0;
   if(input.addEventListener)input.addEventListener('input',function(){inputRevision++;result.textContent='';});
+  var type=E('select',{'class':'cbi-input-select','aria-label':'Тип DNS-записи'},[
+    ['A','A · IPv4'],['AAAA','AAAA · IPv6'],['HTTPS','HTTPS'],['SVCB','SVCB']
+  ].map(function(item){return E('option',{'value':item[0]},[item[1]]);}));
+  if(type.addEventListener)type.addEventListener('change',function(){inputRevision++;result.textContent='';});
   var button=btn('Проверить','cbi-button',function(){
-    var domain=input.value.trim(), revision=inputRevision;
-    function isCurrent(){return revision===inputRevision&&input.value.trim()===domain;}
+    var domain=input.value.trim(), qtype=type.value||'A', revision=inputRevision;
+    function isCurrent(){return revision===inputRevision&&input.value.trim()===domain&&(type.value||'A')===qtype;}
     if(!domain){feedback('Введите домен.','error');return;}
     button.disabled=true;button.classList.add('dm-pending');button.setAttribute('aria-busy','true');feedback('Проверяю…','info');
-    callDiagnoseDomain(domain).then(function(r){
+    callDiagnoseDomain(domain,qtype).then(function(r){
       button.disabled=false;button.classList.remove('dm-pending');button.removeAttribute('aria-busy');
       if(!isCurrent())return;
       if(!r||!r.ok){feedback((r&&r.error)||'Не удалось выполнить проверку.','error');return;}
+      if((r.qtype||'A')!==qtype){feedback('DNS-тип не подтверждён сервером. Обновите DNS Manager и перезагрузите страницу.','error');return;}
       result.innerHTML='';
-      var outcomes={address:['DNS роутера вернул IPv4-адрес.','ok'],nxdomain:['DNS роутера ответил: домен не найден (NXDOMAIN).','info'],nodata:['DNS роутера ответил, но записи IPv4 (A) нет.','info'],timeout:['Не удалось связаться с локальным DNS или дождаться ответа.','error'],dns_error:['DNS роутера вернул ошибку.','error'],unknown:['Не удалось определить результат ответа DNS.','error']};
+      var outcomes={record:['DNS роутера вернул запись '+qtype+'.','ok'],address:['DNS роутера вернул запись A.','ok'],nxdomain:['DNS роутера ответил: домен не найден (NXDOMAIN).','info'],nodata:['DNS роутера ответил, но записи '+qtype+' нет.','info'],timeout:['Не удалось связаться с локальным DNS или дождаться ответа.','error'],dns_error:['DNS роутера вернул ошибку.','error'],unknown:['Не удалось определить результат ответа DNS.','error']};
       var status=outcomes[r.outcome]||(r.query_ok?['Ответ DNS роутера:','ok']:['Не удалось получить ответ DNS роутера.','error']);
       feedback(status[0],status[1]);
       result.appendChild(E('pre',{},[r.answer||'Нет ответа']));
@@ -10344,7 +10383,7 @@ function domainDiagnosticCard(){
       result.appendChild(E('p',{},'Запрос выполнен с роутера. Путь устройства может отличаться; фактически ответивший внешний DNS не определён.'));
     }).catch(function(){button.disabled=false;button.classList.remove('dm-pending');button.removeAttribute('aria-busy');if(isCurrent())feedback('Не удалось выполнить проверку.','error');});
   });
-  return card('Диагностика домена',[E('p',{'class':'dm-mini'},'Запрашивает IPv4-адрес (A) у DNS роутера и показывает настроенные правила.'),input,button,result]);
+  return card('Диагностика домена',[E('p',{'class':'dm-mini'},'Запрашивает выбранную запись у DNS роутера и показывает настроенные правила. Для HTTPS и SVCB нужен bind-dig.'),E('div',{'class':'dm-actions dm-diagnostic-controls'},[input,type,button]),result]);
 }
   var e=root.querySelector('#dm-network');if(!e)return;
   var diagnostic=state.domainDiagnosticCard||(state.domainDiagnosticCard=domainDiagnosticCard());

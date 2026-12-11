@@ -4,24 +4,76 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 sed -n '/^diagnose_domain_json() {/,/^}/p' "$ROOT/dns-manager-luci.sh" > "$tmp/function"
-cat > "$tmp/run" <<'EOF'
-jget() { printf '%s' "$TEST_DOMAIN"; }
-json_quote() { printf '"%s"' "$1"; }
-json_error() { printf 'ERROR:%s' "$1"; }
+cat > "$tmp/run" <<'RUN'
+jget() {
+    case "$1" in domain) printf '%s' "$TEST_DOMAIN";; qtype) printf '%s' "$TEST_TYPE";; esac
+}
+json_quote() { python3 -c 'import json,sys; print(json.dumps(sys.argv[1], ensure_ascii=False), end="")' "$1"; }
+json_error() { printf '{"ok":false,"error":'; json_quote "$1"; printf '}'; }
 cfg_get() { case "$1" in SLOT_1_DOMAINS) printf 'example.com';; SLOT_1) printf 'test-server';; esac; }
 catalog_field() { printf 'Test DNS'; }
-nslookup() { printf 'DNS answer'; }
+command() {
+    case "$*" in '-v dig') [ "$LOOKUP" = dig ];; '-v nslookup'|'-v steer') return 0;; *) return 1;; esac
+}
+dig() {
+    [ "$1 $2 $3 $4 $5 $6 $7 $8 $9" = "+nosearch +time=3 +tries=1 +noall +comments +answer @127.0.0.1 $TEST_DOMAIN $EXPECT_TYPE" ] || return 92
+    case "$MODE" in
+      record) printf ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\n%s. 30 IN %s example-data\n' "$TEST_DOMAIN" "$EXPECT_TYPE";;
+      aliases) printf ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\n%s. 30 IN CNAME alias.example.\n' "$TEST_DOMAIN";;
+      rr65) printf ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\n%s. 30 IN TYPE65 example-data\n' "$TEST_DOMAIN";;
+      nxdomain) printf ';; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 1\n';;
+      refused) printf ';; ->>HEADER<<- opcode: QUERY, status: REFUSED, id: 1\n';;
+      timeout) printf ';; connection refused\n'; return 9;;
+    esac
+}
+nslookup() {
+    [ "$*" = "-type=$EXPECT_TYPE -timeout=3 -retry=1 $TEST_DOMAIN 127.0.0.1" ] || return 92
+    printf 'Server: 127.0.0.1\nAddress: 127.0.0.1\n\n'
+    case "$MODE" in
+      ipv4) printf 'Name: %s\nAddress: 192.0.2.45\n' "$TEST_DOMAIN";;
+      ipv6) printf 'Name: %s\nAddress: 2001:db8::45\n' "$TEST_DOMAIN";;
+      nodata) printf "*** Can't find %s: No answer\n" "$TEST_DOMAIN";;
+      nxdomain) printf "** server can't find %s: NXDOMAIN\n" "$TEST_DOMAIN"; return 1;;
+      timeout) printf ';; connection timed out; no servers could be reached\n'; return 1;;
+      server_only) :;;
+    esac
+}
 uci() { printf 'https-dns-proxy'; }
 ubus() { printf '{"running": true}'; }
 steer() { printf 'diagnostic rule'; }
 . "$FUNCTION_FILE"
 diagnose_domain_json
-EOF
-out=$(TEST_DOMAIN='www.example.com' FUNCTION_FILE="$tmp/function" sh "$tmp/run")
-printf '%s' "$out" | grep -q 'DNS 1: Test DNS (example.com)' || { echo 'Domain rule did not match subdomain' >&2; exit 1; }
-printf '%s' "$out" | grep -q 'diagnostic rule' || { echo 'Steer result missing' >&2; exit 1; }
-out=$(TEST_DOMAIN='notexample.com' FUNCTION_FILE="$tmp/function" sh "$tmp/run")
-printf '%s' "$out" | grep -q 'отдельное правило DNS Manager не задано' || { echo 'Unrelated domain matched' >&2; exit 1; }
-out=$(TEST_DOMAIN='example.com;id' FUNCTION_FILE="$tmp/function" sh "$tmp/run")
-case "$out" in ERROR:*) ;; *) echo 'Invalid domain accepted' >&2; exit 1;; esac
-printf '%s\n' 'OK: domain diagnostics matches rules, shows Steer and rejects invalid input'
+RUN
+run() {
+    TEST_DOMAIN="$1" TEST_TYPE="$2" LOOKUP="$3" MODE="$4" EXPECT_TYPE="$5" FUNCTION_FILE="$tmp/function" sh "$tmp/run"
+}
+check() {
+    outcome="$6"
+    run "$1" "$2" "$3" "$4" "$5" | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+assert d["ok"] and d["qtype"]==sys.argv[1] and d["lookup"]==sys.argv[2] and d["outcome"]==sys.argv[3], d
+assert d["steer"]=="diagnostic rule", d
+if sys.argv[4] in ("example.com","www.example.com"): assert "DNS 1: Test DNS (example.com)" in d["configured_rules"], d
+else: assert "отдельное правило DNS Manager не задано" in d["configured_rules"], d
+' "$5" "$3" "$outcome" "$1"
+}
+check www.example.com '' nslookup ipv4 A record
+check notexample.com aaaa nslookup ipv6 AAAA record
+check nxdomain.example AAAA nslookup ipv6 AAAA record
+check example.com AAAA nslookup nodata AAAA nodata
+check example.com A nslookup server_only A unknown
+check example.com AAAA nslookup nxdomain AAAA nxdomain
+check example.com A nslookup timeout A timeout
+check example.com HTTPS dig record HTTPS record
+check example.com SVCB dig record SVCB record
+check example.com HTTPS dig rr65 HTTPS record
+check example.com HTTPS dig aliases HTTPS nodata
+check example.com AAAA dig nxdomain AAAA nxdomain
+check example.com SVCB dig refused SVCB dns_error
+check example.com SVCB dig timeout SVCB timeout
+for args in 'example.com HTTPS nslookup' 'example.com TXT dig' 'a..example A dig'; do
+    set -- $args
+    run "$1" "$2" "$3" unexpected unused | python3 -c 'import json,sys; d=json.load(sys.stdin); assert not d["ok"] and d["error"], d'
+done
+printf '%s\n' 'OK: read-only local diagnostics, four query types, BusyBox fallback, routing hints and outcome distinctions'

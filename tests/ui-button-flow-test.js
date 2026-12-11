@@ -1065,16 +1065,17 @@ async function testDomainDiagnosticStaleResult(){
     E:(tag,attrs,children)=>({tag,attrs,children,value:'',textContent:'',addEventListener(k,fn){this[k]=fn;},replaceChildren(node){this.textContent=node.children.join('');},appendChild(){}}),
     btn:(label,cls,click)=>({click,disabled:false,classList:new Set(),setAttribute(){},removeAttribute(){}}),
     card:(label,nodes)=>nodes,
-    callDiagnoseDomain:domain=>new Promise((resolve,fail)=>{domainSent=domain;respond=resolve;reject=fail;})
+    callDiagnoseDomain:(domain,qtype)=>new Promise((resolve,fail)=>{domainSent=[domain,qtype];respond=resolve;reject=fail;})
   };
   vm.createContext(ctx);
   vm.runInContext(extract('function domainDiagnosticCard(){',"\n  var e=root.querySelector('#dm-network')"),ctx);
-  const [,input,button,result]=ctx.domainDiagnosticCard();
+  const [,controls,result]=ctx.domainDiagnosticCard();
+  const [input,type,button]=controls.children;
   button.classList.remove=button.classList.delete;
   const edit=value=>{input.value=value;input.input();};
   for(const [kind,edited] of [['reject',true],['reject',false],['error',true],['error',false],['success',true],['revert',true]]){
     edit('old.example');button.click();
-    assert.equal(domainSent,'old.example');
+    assert.deepEqual(domainSent,['old.example','A']);
     assert.equal(button.disabled,true);
     if(edited)edit('new.example');
     if(kind==='revert')edit('old.example');
@@ -1085,8 +1086,23 @@ async function testDomainDiagnosticStaleResult(){
     assert.equal(button.disabled,false);
     assert.equal(button.classList.has('dm-pending'),false);
     assert.equal(result.textContent,edited?'':kind==='reject'?'Не удалось выполнить проверку.':'Тестовая ошибка');
-  }
+  }  edit('example.com');
+  type.value='AAAA';type.change();button.click();
+  assert.deepEqual(domainSent,['example.com','AAAA']);
+  type.value='HTTPS';type.change();
+  respond({ok:true,qtype:'AAAA',outcome:'record'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(result.textContent,'');
+  button.click();
+  respond({ok:true,outcome:'address'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(result.textContent,/DNS-тип не подтверждён/);
+  button.click();
+  respond({ok:true,qtype:'HTTPS',outcome:'nodata',answer:'NOERROR',configured_rules:''});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(result.textContent,/записи HTTPS нет/);
 }
+
 function testCustomCatalogFormsMatchEngine(){
   let nodes=[];
   const pane={classList:{add(){},remove(){}},appendChild(n){nodes.push(n);}};

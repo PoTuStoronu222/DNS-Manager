@@ -119,7 +119,7 @@ For `.ru`, `.su`, `.рф`, `.by`, `.kz`, and selected domains used by Russian se
 | **dnsmasq** | “Query received” means the query reached dnsmasq. This log does not measure response time, so it has no latency column. |
 | **DNSCrypt Proxy 2** | An entry may include a result, latency, resolver, or cache marker. A `127.0.0.1` address between components does not identify the original device. |
 
-Domain diagnostics run an **A** query from the router and show hints based on configuration, including Steer rules. They do not prove which upstream resolver answered or which path a specific client's query will take. The **DNS · port 53** panel lists listeners and detected redirect rules separately: a rule alone does not show that traffic used it.
+Domain diagnostics ask the router’s DNS listener for an **A**, **AAAA**, **HTTPS**, or **SVCB** record and show configuration hints, including Steer rules. **HTTPS** and **SVCB** require the `bind-dig` package. These are DNS record types, not tests of DoH3 or DoQ. They do not prove which upstream resolver answered or which path a specific client's query will take. The **DNS · port 53** panel lists listeners and detected redirect rules separately: a rule alone does not show that traffic used it.
 
 For a basic check over SSH:
 
