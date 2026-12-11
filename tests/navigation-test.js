@@ -9,15 +9,29 @@ const oldNav={querySelectorAll:()=>[],querySelector:()=>null};
 const root={addEventListener:(name,fn)=>{if(name==='click')click=fn;},querySelector:()=>oldNav,replaceWith:n=>{replaced=n;}};
 const pathname='/cgi-bin/luci/admin/services/dns-manager/network';
 const location={pathname,origin:'http://router',href:'http://router'+pathname,assign:()=>{throw Error('unexpected reload');}};
-const next={querySelector:()=>({replaceWith:node=>{if(node!==oldNav)throw Error('navigation was replaced');}})};
-const ctx={URL,document:{},state:{},rootAlive:()=>true,cachedRouteStatus:()=>null,managerView:{prototype:{render:st=>{rendered=st;return next;}}},window:{location,history:{pushState:(_a,_b,url)=>{history.push(url);location.pathname=url;location.href=location.origin+url;}},addEventListener:(_n,fn)=>{pop=fn;},removeEventListener:()=>{},scrollTo:()=>{}}};
+let headingFocus=0;
+const next={querySelector:selector=>selector==='#dm-page-title h1'?{focus:opts=>{if(!opts.preventScroll)throw Error('heading focus scrolled');headingFocus++;}}:{replaceWith:node=>{if(node!==oldNav)throw Error('navigation was replaced');}}};
+const entries=[];let historyIndex=0,scrolls=[];
+const browserHistory={scrollRestoration:'auto',get state(){return entries[historyIndex]?.state||null;},
+  replaceState(state){entries[historyIndex]={state,url:location.pathname};},
+  pushState(state,_title,url){entries.splice(++historyIndex);entries[historyIndex]={state,url};history.push(url);location.pathname=url;location.href=location.origin+url;}
+};
+const ctx={URL,document:{},state:{},rootAlive:()=>true,cachedRouteStatus:()=>null,managerView:{prototype:{render:st=>{rendered=st;return next;}}},window:{location,history:browserHistory,scrollY:0,addEventListener:(_n,fn)=>{pop=fn;},removeEventListener:()=>{},scrollTo:(_x,y)=>{ctx.window.scrollY=y;scrolls.push(y);}}};
 vm.createContext(ctx);vm.runInContext(source.slice(begin,end),ctx);ctx.setupPageNavigation(root);
-function event(path){let prevented=false;const link={href:'http://router'+path,target:'',hasAttribute:()=>false};return {button:0,target:{closest:()=>link},preventDefault:()=>{prevented=true;},get prevented(){return prevented;}};}
+function event(path,detail=1){let prevented=false;const link={href:'http://router'+path,target:'',hasAttribute:()=>false};return {button:0,detail,target:{closest:()=>link},preventDefault:()=>{prevented=true;},get prevented(){return prevented;}};}
 const dest='/cgi-bin/luci/admin/services/dns-manager/devices';
-let ev=event(dest);click(ev);
+ctx.window.scrollY=417;
+let ev=event(dest,0);click(ev);
 if(!ev.prevented||history[0]!==dest||replaced!==next||!rendered.__dmLoading)throw Error('normal navigation did not keep the shell');
 ctx.state.busy=true;ev=event(pathname);click(ev);if(ev.prevented||history.length!==1)throw Error('busy navigation did not use the normal link');
 if(typeof pop!=='function')throw Error('browser history handler missing');
+if(headingFocus!==1||scrolls.at(-1)!==0||browserHistory.scrollRestoration!=='manual')throw Error('keyboard route did not focus heading without scrolling');
+ctx.state.busy=false;ctx.setupPageNavigation(root);ctx.window.scrollY=166;
+function stepHistory(index){historyIndex=index;location.pathname=entries[index].url;location.href=location.origin+location.pathname;pop();}
+stepHistory(0);
+if(scrolls.at(-1)!==417)throw Error('Back lost the original entry position');
+ctx.setupPageNavigation(root);stepHistory(1);
+if(scrolls.at(-1)!==166||headingFocus!==1)throw Error('Forward lost its own position or stole focus');
 console.log('Navigation shell and busy fallback: OK');
 
 
@@ -61,3 +75,25 @@ console.log('Motion: stable route title, reduced-motion bypass and modal lifecyc
 
 const deleteSrc=source.slice(source.indexOf('function deleteCustomDns('),source.indexOf('function dnscryptCatalogBadge('));
 if(!deleteSrc.includes('state[key].id===d.id')||!source.includes("customDnsNotice={type:'ok',id:r.id")||!source.includes("customDnscryptNotice={type:'ok',id:r.id"))throw Error('catalog success notices must refer to the current record');
+
+const catalogStart=source.indexOf('function loadCatalog(root');
+const catalogEnd=source.indexOf('function showLog(root',catalogStart);
+if(catalogStart<0||catalogEnd<0)throw Error('catalog loader missing');
+(async()=>{
+  for(const mode of ['success','failure','manual-focus','other-route']){
+    const body={},oldSelect={},external={};let focused='',current=oldSelect;
+    const title={tagName:'H1',focus:o=>{if(!o.preventScroll)throw Error('heading restored with scroll');focused='title';}};
+    const country={focus:o=>{if(!o.preventScroll)throw Error('select restored with scroll');focused='country';}};
+    const root={querySelector:s=>s==='#dm-catalog-country'?current:title};
+    const ctx={state:{pageNotice:{}},document:{activeElement:oldSelect,body},window:{dmCurrentRoot:root},
+      renderCatalog(_root,arrival){current=arrival?country:null;if(ctx.document.activeElement===oldSelect)ctx.document.activeElement=body;},
+      rootAlive:()=>true,currentRoute:()=>mode==='other-route'?'log':'catalog',catalogCategory:()=>'all',
+      callCatalog:()=>Promise.resolve().then(()=>{if(mode==='failure')throw Error('RPC failed');if(mode==='manual-focus')ctx.document.activeElement=external;return {ok:true};}),
+      withRpcError:(_prefix,err)=>err.message
+    };
+    vm.createContext(ctx);vm.runInContext(source.slice(catalogStart,catalogEnd),ctx);
+    await ctx.loadCatalog(root,true);
+    if(focused!==({success:'country',failure:'title'}[mode]||''))throw Error('catalog focus: '+mode+' -> '+focused);
+  }
+  console.log('Catalog country reload: focus restored without stealing focus');
+})().catch(err=>{console.error(err);process.exitCode=1;});

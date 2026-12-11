@@ -385,7 +385,7 @@ async function testCatalogError(){
   let resolveFirst,rendered=[];
   const state={catalogLoading:false,category:'all',offset:0,limit:18,pageNotice:{}};
   const ctx={state,window:{dmCatalog:{servers:[{id:'stale'}]}},catalogCategory:()=>state.category,callCatalog:()=>new Promise(resolve=>{resolveFirst=resolve;}),renderCatalog:()=>rendered.push(state.catalogLoading),renderCatalogBody:()=>{},withRpcError:(s,e)=>s+' '+e.message};
-  vm.createContext(ctx);vm.runInContext(extract('function loadCatalog(root){','function showLog(root){'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function loadCatalog(root,restoreCountryFocus){','function showLog(root){'),ctx);
   const pending=ctx.loadCatalog({});if(!state.catalogLoading||rendered[0]!==true)throw Error('catalog controls were not locked while loading');
   resolveFirst({ok:false,error:'failed'});await pending;
   if(ctx.window.dmCatalog!==null||!state.pageNotice.catalog.includes('failed')||state.catalogLoading)throw Error('catalog failure or stale entries hidden');
@@ -858,7 +858,7 @@ async function testEncryptedDnsControls(){
   }
 }
 async function testBrowserDnsControls(){
-  const network=extract('function dnsPortCard(st){','function ntpPresetName(p){');
+  const network=extract('function dnsPortCard(st,animate){','function ntpPresetName(p){');
   if(!network.includes("card('Браузеры и DNS'"))throw Error('browser DNS control missing from network');
   const code=extract('  var browserEnabled=yes(st.browser_dns)',"}\nfunction ntpPresetName(p){");
   for(const engine of ['https-dns-proxy','dnscrypt-proxy2'])for(const enabled of [false,true]){
@@ -884,7 +884,7 @@ async function testBrowserDnsControls(){
   }
 }
 async function testDnscryptAutoCatalogNetworkControls(){
-  const code=extract('function dnsPortCard(st){','function ntpPresetName(p){');
+  const code=extract('function dnsPortCard(st,animate){','function ntpPresetName(p){');
   function render(st,state){
     const toggles=[],cards=[],buttons=[],network={innerHTML:'',appendChild:x=>cards.push(x)};
     const ctx={root:{querySelector:()=>network},state,yes:v=>!!v,E:(tag,attrs,children)=>({tag,attrs,children}),card:(title,children)=>({title,children}),badge:(kind,label)=>({kind,label}),settingToggle:(root,title,desc,enabled,key,disabled,reason)=>{toggles.push({title,disabled,reason});return {title};},settingFeedback:()=>null,btn:(label,cls,click,attrs)=>{const b={label,attrs};buttons.push(b);return b;},dateText:()=>''};
