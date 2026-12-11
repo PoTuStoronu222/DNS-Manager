@@ -531,6 +531,15 @@ async function testLogScroll(){
   assert.equal(ui.raw.textContent,old+'\n'+newer+'\n'+extra);
   const added=dc('04','latest.example');ctx.state.queryLog=newer+'\n'+extra+'\n'+added;ctx.renderLog(root,true);
   assert.equal(ui.view,view);assert.equal(view.body.children.length,3);assert.notEqual(view.body.children[0],original);
+  assert.equal(view.labels.at(-1),'Задержка');
+  assert.match(view.body.children[0].children.at(-1).textContent,/ мс/);
+  ctx.state.queryEngine='dnsmasq';
+  ctx.state.queryLog='Fri Dec 11 13:06:00 2026 daemon.info dnsmasq[5]: query[A] example.org from 192.168.1.3';
+  ctx.renderLog(root);
+  assert.equal(ui.view.labels.length,5);assert.equal(ui.view.body.children[0].children.length,5);
+  assert.match(ui.hint.textContent,/не измеряет время ответа/);
+  ctx.state.queryEngine='dnscrypt';ctx.state.queryLog=newer+'\n'+extra+'\n'+added;ctx.renderLog(root);
+  assert.equal(ui.view.labels.at(-1),'Задержка');
   ui.events.click();assert.match(ui.raw.textContent,/Service started/);
   ui.queries.click();assert.match(ui.raw.textContent,/latest.example/);
   searchInput.value=' Example.COM ';searchInput.on.keydown({key:'Enter',preventDefault:()=>{}});assert.equal(ctx.state.querySearch,'Example.COM');
