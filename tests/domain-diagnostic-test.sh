@@ -36,6 +36,8 @@ nslookup() {
       nxdomain) printf "** server can't find %s: NXDOMAIN\n" "$TEST_DOMAIN"; return 1;;
       timeout) printf ';; connection timed out; no servers could be reached\n'; return 1;;
       server_only) :;;
+      empty_non_authoritative) printf 'Non-authoritative answer:\n';;
+      server_error) return 1;;
     esac
 }
 uci() { printf 'https-dns-proxy'; }
@@ -62,7 +64,9 @@ check www.example.com '' nslookup ipv4 A record
 check notexample.com aaaa nslookup ipv6 AAAA record
 check nxdomain.example AAAA nslookup ipv6 AAAA record
 check example.com AAAA nslookup nodata AAAA nodata
-check example.com A nslookup server_only A unknown
+check example.com A nslookup server_only A nodata
+check example.com AAAA nslookup empty_non_authoritative AAAA nodata
+check example.com AAAA nslookup server_error AAAA unknown
 check example.com AAAA nslookup nxdomain AAAA nxdomain
 check example.com A nslookup timeout A timeout
 check example.com HTTPS dig record HTTPS record

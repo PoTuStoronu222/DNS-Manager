@@ -4212,7 +4212,15 @@ diagnose_domain_json() {
             }
             END { exit !found }
         '; then outcome=record
-        elif printf '%s\n' "$answer" | grep -qiE ':[[:space:]]*(no answer|NODATA)[[:space:]]*$'; then outcome=nodata; fi
+        elif printf '%s\n' "$answer" | grep -qiE ':[[:space:]]*(no answer|NODATA)[[:space:]]*$'; then outcome=nodata
+        # BusyBox emits only its trusted local-server heading for a successful NOERROR without records.
+        elif [ "$rc" -eq 0 ] && printf '%s\n' "$answer" | awk '
+            /^[[:space:]]*$/ || /^Non-authoritative answer:[[:space:]]*$/ { next }
+            /^Server:[[:space:]]+127\.0\.0\.1[[:space:]]*$/ && !server && !addr { server=1; next }
+            /^Address:[[:space:]]+127\.0\.0\.1([:#][0-9]+)?[[:space:]]*$/ && server && !addr { addr=1; next }
+            { unexpected=1 }
+            END { exit !(server && addr && !unexpected) }
+        '; then outcome=nodata; fi
     fi
     rules=''
     for slot in 1 2 3 4 5 6; do
@@ -11070,10 +11078,15 @@ function journalFilterOptions(select,labels,selected,all){
   var items=Array.from(new Set(selected?labels.concat([selected]):labels)).sort(function(a,b){return a.localeCompare(b,'ru');});
   var key=JSON.stringify(items);
   if(select.__dmKeys!==key){
-    select.__dmKeys=key;
-    select.replaceChildren(E('option',{'value':''},all));
-    items.forEach(function(label){select.appendChild(E('option',{'value':label},label));});
-  }
+    if(select.__dmKeys!==undefined&&typeof document!=='undefined'&&document.activeElement===select){
+      select.__dmPendingOptions=function(){journalFilterOptions(select,labels,selected,all);};
+    }else{
+      select.__dmPendingOptions=null;
+      select.__dmKeys=key;
+      select.replaceChildren(E('option',{'value':''},all));
+      items.forEach(function(label){select.appendChild(E('option',{'value':label},label));});
+    }
+  }else select.__dmPendingOptions=null;
   if(select.value!==selected)select.value=selected;
   select.classList.toggle('is-filtered',!!selected);
 }
@@ -11145,6 +11158,11 @@ function renderLog(root,fromAuto){
     ui.sourceFilter=E('select',{'class':'cbi-input-select','aria-label':'Фильтр по источнику'});
     ui.resultFilter.addEventListener('change',function(){state.journalResult=ui.resultFilter.value;renderLog(root);});
     ui.sourceFilter.addEventListener('change',function(){state.journalSource=ui.sourceFilter.value;renderLog(root);});
+    [ui.resultFilter,ui.sourceFilter].forEach(function(select){
+      select.addEventListener('blur',function(){
+        if(select.__dmPendingOptions)select.__dmPendingOptions();
+      });
+    });
     ui.filterCount=E('span',{'class':'dm-mini dm-journal-filter-count','aria-live':'polite'});
     ui.rowFilters=E('div',{'class':'dm-journal-row-filters','role':'group','aria-label':'Фильтры загруженных запросов'},[ui.resultFilter,ui.sourceFilter,ui.filterCount]);
     ui.notice=E('div',{'class':'dm-inline-msg error dm-operation-result','role':'alert',hidden:true});
@@ -12566,7 +12584,7 @@ function toggleLogAuto(root){
     state.logAuto=true;
     logAutoTimer=setInterval(function(){
       if(!rootAlive(root)||window.dmCurrentRoot!==root||currentRoute()!=='log'){clearInterval(logAutoTimer);logAutoTimer=null;state.logAuto=false;return;}
-      if(document.hidden||state.logLoading||(root.contains(document.activeElement)&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)))return;
+      if(document.hidden||state.logLoading||(root.contains(document.activeElement)&&/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)))return;
       showLog(root,true);
     },5000);
   }

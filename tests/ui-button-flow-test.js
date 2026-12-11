@@ -550,6 +550,19 @@ async function testLogScroll(){
   assert.match(view.body.children[0].children[1].children[0].textContent,/cache[.]example/);
   select(ui.resultFilter,'');select(ui.sourceFilter,'');
   assert.equal(view.body.children.length,4);assert.equal(refreshes,0);
+  select(ui.resultFilter,'Ответ получен');
+  ctx.document={activeElement:ui.resultFilter};
+  const refusal=dc('06','refused.example','REFUSED','resolver.2');
+  const late=dc('07','late.example','PASS','resolver.2');
+  ctx.state.queryLog=loadedRaw+'\n'+refusal+'\n'+late;
+  view.node.scrollTop=1000;ctx.renderLog(root,true);
+  assert.match(ui.raw.textContent,/refused[.]example/);
+  assert.equal(view.body.children.length,3);
+  assert.equal(ui.resultFilter.value,'Ответ получен');
+  assert.equal(ui.resultFilter.children.some(opt=>opt.attrs.value==='Отказ DNS'),false);
+  ctx.document.activeElement=null;ui.resultFilter.on.blur();
+  assert.equal(ui.resultFilter.children.some(opt=>opt.attrs.value==='Отказ DNS'),true);
+  select(ui.resultFilter,'');
   ctx.state.queryEngine='dnsmasq';
   ctx.state.queryLog='Fri Dec 11 13:06:00 2026 daemon.info dnsmasq[5]: query[A] example.org from 192.168.1.3';
   ctx.renderLog(root);
@@ -574,8 +587,10 @@ async function testLogAutoRefresh(){
   vm.createContext(ctx);vm.runInContext(extract('var logAutoTimer=null;','var autoStatusTimer=null;'),ctx);
   ctx.toggleLogAuto(root);if(!state.logAuto||interval!==5000)throw Error('log auto refresh not enabled at 5 seconds');
   tick();if(refreshes!==1)throw Error('log auto refresh did not run');
-  state.logLoading=true;tick();state.logLoading=false;doc.hidden=true;tick();doc.hidden=false;doc.activeElement={tagName:'INPUT'};tick();doc.activeElement={tagName:'SELECT'};tick();
+  state.logLoading=true;tick();state.logLoading=false;doc.hidden=true;tick();doc.hidden=false;doc.activeElement={tagName:'INPUT'};tick();
   if(refreshes!==1)throw Error('log auto refresh interrupted input or ran while busy or hidden');
+  doc.activeElement={tagName:'SELECT'};tick();tick();
+  if(refreshes!==3)throw Error('log auto refresh stalled while a filter kept focus');
   doc.activeElement=null;ctx.toggleLogAuto(root);if(state.logAuto||cleared!==1||renders!==2)throw Error('log auto refresh did not stop');
   ctx.toggleLogAuto(root);ctx.window.dmCurrentRoot={};tick();if(state.logAuto||cleared!==2)throw Error('log auto refresh continued after navigation');
 }
