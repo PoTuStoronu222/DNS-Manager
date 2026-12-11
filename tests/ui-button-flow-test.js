@@ -578,6 +578,26 @@ async function testLogScroll(){
   ctx.state.queryLog='';ctx.state.queryStatus='disabled';ctx.state.queryLogSearch='Example.COM';ctx.state.queryLogGrouped=false;ctx.renderLog(root);
   assert.match(ui.message.textContent,/выключен/);assert.equal(ui.raw.textContent,'');
   ctx.state.queryStatus='unsupported';ctx.renderLog(root);assert.match(ui.message.textContent,/недоступно/);
+  const localKV=new Map();
+  ctx.window={sessionStorage:{getItem:key=>localKV.get(key),setItem:(key,value)=>localKV.set(key,value)}};
+  ctx.state.queryStatus='enabled';ctx.state.queryLog=dc('09','private.example').replace('127.0.0.1','192.0.2.42');
+  ctx.renderLog(root);assert.equal(ui.view.body.children[0].children[1].children.at(-1).textContent,'192.0.2.42');
+  assert.match(ui.raw.textContent,/192[.]0[.]2[.]42/);
+  const beforeMask=refreshes;
+  ui.mask.click();
+  assert.equal(ui.mask.attrs['aria-pressed'],'true');assert.equal(ui.details.hidden,true);assert.equal(ui.raw.textContent,'');
+  assert.equal(ui.view.body.children[0].children[1].children.at(-1).textContent,'Клиент скрыт');
+  assert.equal(ctx.state.queryLog.includes('192.0.2.42'),true);assert.equal(refreshes,beforeMask);
+  ctx.state.queryLog+='\n'+dc('10','fresh.example').replace('127.0.0.1','192.0.2.43');
+  ctx.renderLog(root,true);assert.equal(ui.raw.textContent,'');
+  assert.equal(ui.view.body.children.length,2);
+  assert.equal(ui.view.body.children[1].children[1].children.at(-1).textContent,'Клиент скрыт');
+  assert.equal(localKV.get('dns-manager.journal.hide-clients'),'1');
+  delete ctx.state.journalHideClients;ctx.renderLog(root);assert.equal(ui.mask.attrs['aria-pressed'],'true');
+  ui.events.click();assert.equal(ui.rowFilters.hidden,true);assert.match(ui.raw.textContent,/Service started/);
+  ui.queries.click();assert.equal(ui.raw.textContent,'');
+  ui.mask.click();assert.equal(ui.mask.attrs['aria-pressed'],'false');assert.match(ui.raw.textContent,/192[.]0[.]2[.]43/);
+  assert.equal(ui.view.body.children[1].children[1].children.at(-1).textContent,'192.0.2.43');
 }
 async function testLogAutoRefresh(){
   let tick,cleared=0,refreshes=0,renders=0,interval=0;

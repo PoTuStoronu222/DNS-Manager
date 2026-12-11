@@ -112,7 +112,7 @@ For `.ru`, `.su`, `.рф`, `.by`, `.kz`, and selected domains used by Russian se
 
 ![Searching DNS queries by domain in the LuCI log](docs/readme/luci-journal-en.gif)
 
-**DNS queries** and **Events and errors** are separate in **Log**. Query logging must be enabled separately. Domain search and grouping use the last 10,000 available entries and show up to 160 results. The actual history depends on log size; the temporary DNSCrypt log is cleared on reboot. Result and source filters narrow only the loaded rows, without changing the raw log.
+**DNS queries** and **Events and errors** are separate in **Log**. Query logging must be enabled separately. Domain search and grouping use the last 10,000 available entries and show up to 160 results. The actual history depends on log size; the temporary DNSCrypt log is cleared on reboot. Result and source filters narrow only the loaded rows, without changing the raw log. **Hide clients** hides client identities and the raw lines on the DNS queries tab. Domains, sources, and the separate events tab are unchanged; it does not erase the router log.
 
 | Source | How to read an entry |
 |---|---|
