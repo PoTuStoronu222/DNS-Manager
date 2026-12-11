@@ -12748,7 +12748,7 @@ function pollSystem(root){
 function pollConnectivity(root){
   if(!rootAlive(root)||document.hidden||currentRoute()!=='dashboard'||state.internetPollBusy)return Promise.resolve();
   var now=Date.now();
-  if(state.internetProbeStarted!=null&&now>=state.internetProbeStarted&&now-state.internetProbeStarted<10000)return Promise.resolve();
+  if(state.internetProbeStarted!=null&&now>=state.internetProbeStarted&&now-state.internetProbeStarted<5000)return Promise.resolve();
   state.internetPollBusy=true;
   state.internetProbeStarted=now;
   renderInternetStatus(root);

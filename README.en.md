@@ -74,7 +74,7 @@ Automatic selection in the **No filtering** profile uses the [signed DNSCrypt pu
 | **DNS catalog** | Resolver search, filters, testing, and manual selection. |
 | **Log** | DNS queries separate from events and errors. |
 
-On the Overview tab, System checks reachability from the router when opened and about every 10 seconds while visible. If a probe gets no reply, it tries another address. Ping does not test DNS or website availability. CPU and memory update in one request about every 5 seconds.
+On the Overview tab, System checks reachability from the router when opened and about every 5 seconds while visible. If a probe gets no reply, it tries another address. Ping does not test DNS or website availability. CPU and memory update in one request about every 5 seconds.
 
 ## DNS catalog
 

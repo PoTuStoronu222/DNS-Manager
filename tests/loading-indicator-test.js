@@ -80,10 +80,13 @@ if(label.textContent!=='Нет данных'||badgeNode.className.includes('dm-o
     const initial=c.pollConnectivity({});await c.pollConnectivity({});
     if(calls!==1)throw Error('overlapping connectivity check');
     release({ok:true,reachable:true});await initial;
-    now=9999;await c.pollConnectivity({});if(calls!==1)throw Error('ping ran too early');
-    now=10000;c.document.hidden=true;await c.pollConnectivity({});if(calls!==1)throw Error('ping ran in hidden tab');
-    c.document.hidden=false;const second=c.pollConnectivity({});if(calls!==2)throw Error('ping did not resume after 10s');
+    now=4999;await c.pollConnectivity({});if(calls!==1)throw Error('ping ran too early');
+    now=5000;c.document.hidden=true;await c.pollConnectivity({});if(calls!==1)throw Error('ping ran in hidden tab');
+    c.document.hidden=false;const second=c.pollConnectivity({});if(calls!==2)throw Error('ping did not resume after 5s');
+    now=11000;await c.pollConnectivity({});if(calls!==2)throw Error('a slow probe may not overlap the next interval');
     release({ok:true,reachable:true});await second;
+    const resumed=c.pollConnectivity({});if(calls!==3)throw Error('ping stalled after a slow probe');
+    release({ok:true,reachable:true});await resumed;
   })().catch(e=>{console.error(e);process.exitCode=1;});
 }
 if(overview.includes('firstElementChild.replaceWith(sysCard)')||!overview.includes('systemDetails(system.firstElementChild,st)'))
