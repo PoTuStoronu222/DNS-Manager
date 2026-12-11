@@ -235,3 +235,42 @@ for payload in '{"dns_cache_inserted":247}' '{"dns_cache_live_freed":-3}' '{"dns
     [ -z "$(dnsmasq_cache_evictions_json 1000)" ]
 done
 echo 'Stock dnsmasq eviction counter: OK'
+
+# Network's explicit path check reports actual sockets and active redirect rules,
+# never attributing a random rule to a package based on process names.
+awk '/^dns_port_path_json\(\) \{/,/^}/' dns-manager-luci.sh > "$tmp/port53"
+. "$tmp/port53"
+netstat(){
+    cat <<'SOCKETS'
+tcp 0 0 192.168.1.1:53 0.0.0.0:* LISTEN 54/dnsmasq
+udp 0 0 127.0.0.1:53 0.0.0.0:* 54/dnsmasq
+udp 0 0 0.0.0.0:5354 0.0.0.0:* 1000/other
+SOCKETS
+}
+nft(){
+    cat <<'RULES'
+table inet steer {
+    chain prerouting_dns {
+        iifname "br-lan" tcp dport 53 redirect to :5300
+    }
+}
+table inet dawnline {
+    chain dns {
+        iifname "dawn0" th dport { 53, 853 } redirect to :5354
+        iifname "dawn0" udp dport 853 redirect to :5355
+    }
+}
+table inet other {
+    chain custom {
+        udp dport 53 dnat ip to 192.168.1.1:53
+    }
+}
+RULES
+}
+{ printf '{"ok":true'; dns_port_path_json; printf '}\n'; } | node -e '
+  const assert=require("node:assert/strict");
+  const x=JSON.parse(require("fs").readFileSync(0,"utf8"));
+  assert.deepEqual(x.dns53_listeners,[{program:"dnsmasq",protocol:"TCP"},{program:"dnsmasq",protocol:"UDP"}]);
+  assert.deepEqual(x.dns53_redirects,[{owner:"Steer",scope:"br-lan",target:":5300"},{owner:"Dawnline",scope:"dawn0",target:":5354"},{owner:"other/custom",scope:"other/custom",target:"192.168.1.1:53"}]);
+'
+echo 'DNS port 53: confirmed sockets, nftables path and protocol scope OK'

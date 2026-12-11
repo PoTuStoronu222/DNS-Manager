@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.98
+# Version: 3.30.99
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.98"
+VERSION="3.30.99"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2407,7 +2407,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.98"
+SELF_VERSION="3.30.99"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -4107,11 +4107,20 @@ browser_dns_status_json() {
 }
 
 diagnose_domain_json() {
-    local domain answer rc slot names item rules explain engine id label
+    local domain answer rc outcome slot names item rules explain engine id label
     domain="$(jget domain | tr 'A-Z' 'a-z')"
     case "$domain" in ''|.*|*.|*..*|*[!a-z0-9.-]*) json_error 'Введите домен латиницей или в формате Punycode.'; return;; esac
     [ "${#domain}" -le 253 ] || { json_error 'Слишком длинное имя домена.'; return; }
+    if ! printf '%s\n' "$domain" | awk -F. '{for(i=1;i<=NF;i++) if(length($i)>63 || $i !~ /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/) exit 1}'; then
+        json_error 'Проверьте длину и дефисы в имени домена.'; return
+    fi
     answer="$(nslookup -type=A -timeout=3 -retry=1 "$domain" 127.0.0.1 2>&1)"; rc=$?
+    if printf '%s\n' "$answer" | grep -qi 'NXDOMAIN'; then outcome=nxdomain
+    elif printf '%s\n' "$answer" | grep -qiE 'SERVFAIL|REFUSED|FORMERR'; then outcome=dns_error
+    elif printf '%s\n' "$answer" | grep -qiE 'timed out|no servers could be reached|connection refused'; then outcome=timeout
+    elif printf '%s\n' "$answer" | grep -q '^Address[[:space:]]*:[[:space:]]*[0-9][0-9.]*[[:space:]]*$'; then outcome=address
+    elif [ "$rc" -eq 0 ] || printf '%s\n' "$answer" | grep -qiE 'no answer|NODATA'; then outcome=nodata
+    else outcome=unknown; fi
     rules=''
     for slot in 1 2 3 4 5 6; do
         names="$(cfg_get "SLOT_${slot}_DOMAINS" | tr 'A-Z,' 'a-z ')"
@@ -4129,9 +4138,66 @@ diagnose_domain_json() {
     fi
     engine="$(uci -q get dns-manager.global.active_engine 2>/dev/null || true)"
     printf '{"ok":true,"query_ok":%s,"engine":' "$( [ "$rc" -eq 0 ] && printf true || printf false )"
-    json_quote "$engine"; printf ',"answer":'
+    json_quote "$engine"; printf ',"outcome":'; json_quote "$outcome"; printf ',"answer":'
     json_quote "$answer"; printf ',"configured_rules":'; json_quote "$rules"
     printf ',"steer":'; json_quote "$explain"; printf '}'
+}
+
+dns_port_path_json() {
+    local sockets listeners rules routes proc proto owner scope target sep
+    sockets=''
+    if sockets="$(netstat -lnptu 2>/dev/null)"; then
+        printf ',"dns53_listeners":['
+        listeners="$(printf '%s\n' "$sockets" | awk '
+            $1 ~ /^(tcp|udp)6?$/ && $4 ~ /:53$/ {
+                p=$NF; if(p ~ /^[0-9]+\//) sub(/^[0-9]+\//,"",p); else p="?"
+                t=toupper(substr($1,1,3)); if(!seen[p,t]++) print p "|" t
+            }' | head -n 16)"
+        sep=""
+        while IFS='|' read -r proc proto; do
+            [ -n "$proc" ] || continue
+            printf '%s{"program":' "$sep"; json_quote "$proc"; printf ',"protocol":'; json_quote "$proto"; printf '}'
+            sep=,
+        done <<EOF_PORT53_LISTEN
+$listeners
+EOF_PORT53_LISTEN
+        printf ']'
+    fi
+    if rules="$(nft list ruleset 2>/dev/null)"; then
+        printf ',"dns53_redirects":['
+        # Identify a service only when the active table/chain or a Manager-owned
+        # rule label establishes it. A running process is not proof of ownership.
+        routes="$(printf '%s\n' "$rules" | awk '
+            /^table[[:space:]]/ { table=$3; chain="" }
+            $1=="chain" { chain=$2 }
+            /dport[[:space:]]+(53([[:space:]]|$)|\{[^}]*([ ,{])53([ ,}]))/ &&
+            /(redirect|dnat)([[:space:]]+(ip|ip6))?[[:space:]]+to[[:space:]]+/ {
+                path=table "/" chain; iface=""
+                if(match($0,/iifname[[:space:]]+"[^"]+"/)) {
+                    iface=substr($0,RSTART,RLENGTH);gsub(/"/,"",iface);sub(/^iifname[[:space:]]+/,"",iface)
+                }
+                destination=""
+                if(match($0,/(redirect|dnat)([[:space:]]+(ip|ip6))?[[:space:]]+to[[:space:]]+/))destination=substr($0,RSTART+RLENGTH)
+                split(destination,part,/[[:space:]]+/); destination=part[1]
+                if(destination ~ /^[a-fA-F0-9.:\[\]-]+$/ && destination ~ /[0-9]/) {
+                    label=path
+                    if(table=="steer" && chain=="prerouting_dns" && destination ~ /:5300$/) label="Steer"
+                    else if(table=="dawnline") label="Dawnline"
+                    else if(table=="dm_device_dns" || $0 ~ /!fw4: Force-DNS-DNSCrypt"/) label="DNS Manager"
+                    scope=iface!=""?iface:path
+                    if(!seen[label,scope,destination]++) print label "|" scope "|" destination
+                }
+            }' | head -n 20)"
+        sep=""
+        while IFS='|' read -r owner scope target; do
+            [ -n "$target" ] || continue
+            printf '%s{"owner":' "$sep"; json_quote "$owner"; printf ',"scope":'; json_quote "$scope"; printf ',"target":'; json_quote "$target"; printf '}'
+            sep=,
+        done <<EOF_PORT53_ROUTE
+$routes
+EOF_PORT53_ROUTE
+        printf ']'
+    fi
 }
 
 network_status_json() {
@@ -4205,6 +4271,7 @@ network_status_json() {
     detect_steer_dns_runtime >/dev/null 2>&1 || true
     printf ',"steer_dns_active":%s' "${STEER_DNS_ACTIVE:-0}"
     browser_dns_status_json
+    [ "${1:-0}" != 1 ] || dns_port_path_json
     printf '}'
 }
 
@@ -6020,7 +6087,7 @@ job_json() {
 # every dashboard refresh. Never read query records when logging is disabled.
 flow_dnsmasq_rows() {
     # Old logs without transaction IDs show arrival, never a guessed route.
-    logread -e dnsmasq 2>/dev/null | awk '
+    logread -e dnsmasq -l 240 2>/dev/null | awk '
         {
             for (i=1;i<=NF;i++) if ($i ~ /^dnsmasq(\[[0-9]+\])?:$/) {
                 tag=$i; j=i+1; key=""
@@ -6911,14 +6978,14 @@ case "${1:-}" in
     mutation_worker) mutation_worker "$2" "$3" "$4";;
     test_worker) test_worker "$2" "$3";;
     list)
-        printf '{"diagnose_domain":{"domain":"String"},"status":{},"runtime":{"flow":0},"connectivity":{},"doh_status":{},"network_status":{},"lan_devices":{},"set_device_dns":{"mac":"String","slots":"String"},"set_cache":{"total":0,"ttl":0},"time_status":{},"page_meta":{},"catalog":{"category":"String","offset":0,"limit":0,"only_ok":0},"update_check":{"force":0},"update":{},"update_manager":{},"update_hdp":{},"update_catalog":{},"update_all":{},"update_background":{},"test_combined":{},"switch_engine":{"target_engine":"String"},"dnscrypt_test":{},"dnscrypt_latencies":{"ids":"String"},"dnscrypt_cancel":{},"test_page":{"ids":"String"},"test_page_cancel":{},"dnscrypt_log":{},"system_dns_test":{},"set_profile":{"profile":"String"},"set_regional":{"enabled":0},"reset_dns":{"mode":"String"},"uninstall":{},"uninstall_status":{},"set_slot":{"slot":"String","id":"String","expected":"String"},"set_slot_domains":{"slot":"String","domains":"String"},"add_custom_dns":{"name":"String","url":"String","protocol":"String"},"delete_custom_dns":{"id":"String"},"set_setting":{"name":"String","enabled":0},"set_bootstrap":{"mode":"String","addresses":"String","preset_ids":"String","extra_addresses":"String"},"set_watchdog_setting":{"name":"String","value":0},"set_watchdog_settings":{"interval":0,"threshold":0,"repair_cooldown":0,"max_restarts":0,"guard_interval":0},"set_ntp":{"preset":"String"},"set_test_age":{"category":"String","hours":0},"test_all":{},"test_current":{},"test_one":{"id":"String"},"test_system":{},"job":{"id":"String"},"job_status":{"id":"String"},"multi":{"calls":"String"},"log":{"lines":0,"search":"String","grouped":"String"}}\n'
+        printf '{"diagnose_domain":{"domain":"String"},"status":{},"runtime":{"flow":0},"connectivity":{},"doh_status":{},"network_status":{"path":0},"lan_devices":{},"set_device_dns":{"mac":"String","slots":"String"},"set_cache":{"total":0,"ttl":0},"time_status":{},"page_meta":{},"catalog":{"category":"String","offset":0,"limit":0,"only_ok":0},"update_check":{"force":0},"update":{},"update_manager":{},"update_hdp":{},"update_catalog":{},"update_all":{},"update_background":{},"test_combined":{},"switch_engine":{"target_engine":"String"},"dnscrypt_test":{},"dnscrypt_latencies":{"ids":"String"},"dnscrypt_cancel":{},"test_page":{"ids":"String"},"test_page_cancel":{},"dnscrypt_log":{},"system_dns_test":{},"set_profile":{"profile":"String"},"set_regional":{"enabled":0},"reset_dns":{"mode":"String"},"uninstall":{},"uninstall_status":{},"set_slot":{"slot":"String","id":"String","expected":"String"},"set_slot_domains":{"slot":"String","domains":"String"},"add_custom_dns":{"name":"String","url":"String","protocol":"String"},"delete_custom_dns":{"id":"String"},"set_setting":{"name":"String","enabled":0},"set_bootstrap":{"mode":"String","addresses":"String","preset_ids":"String","extra_addresses":"String"},"set_watchdog_setting":{"name":"String","value":0},"set_watchdog_settings":{"interval":0,"threshold":0,"repair_cooldown":0,"max_restarts":0,"guard_interval":0},"set_ntp":{"preset":"String"},"set_test_age":{"category":"String","hours":0},"test_all":{},"test_current":{},"test_one":{"id":"String"},"test_system":{},"job":{"id":"String"},"job_status":{"id":"String"},"multi":{"calls":"String"},"log":{"lines":0,"search":"String","grouped":"String"}}\n'
         ;;
     call)
         case "${2:-}" in
             diagnose_domain) INPUT="$(cat 2>/dev/null || true)"; diagnose_domain_json;;
             status) INPUT="$(cat 2>/dev/null || true)"; status_json;;
             doh_status) doh_status_json;;
-            network_status) network_status_json;;
+            network_status) INPUT="$(cat 2>/dev/null || true)"; network_status_json "$(jget path)";;
             lan_devices) lan_devices_json;;
             time_status) time_status_json;;
             page_meta) page_meta_json;;
@@ -6991,7 +7058,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.98
+// DNS Manager LuCI common module version: 3.30.99
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7009,7 +7076,7 @@ function dmRpc(o){
 }
 var callStatus = dmRpc({ object:'dns_manager', method:'status', params:['detail'], expect:{} });
 var callDohStatus = dmRpc({ object:'dns_manager', method:'doh_status', expect:{} });
-var callNetworkStatus = dmRpc({ object:'dns_manager', method:'network_status', expect:{} });
+var callNetworkStatus = dmRpc({ object:'dns_manager', method:'network_status', params:['path'], expect:{} });
 var callDiagnoseDomain = dmRpc({ object:'dns_manager', method:'diagnose_domain', params:['domain'], expect:{} });
 var callLanDevices = dmRpc({ object:'dns_manager', method:'lan_devices', expect:{} });
 var callSetDeviceDns = dmRpc({ object:'dns_manager', method:'set_device_dns', params:['mac','slots'], expect:{} });
@@ -7041,7 +7108,7 @@ var callAddCustomDns = dmRpc({ object:'dns_manager', method:'add_custom_dns', pa
 var callDeleteCustomDns = dmRpc({ object:'dns_manager', method:'delete_custom_dns', params:['id'], expect:{} });
 var callSetting = dmRpc({ object:'dns_manager', method:'set_setting', params:['name','enabled'], expect:{} });
 var callBootstrap = dmRpc({ object:'dns_manager', method:'set_bootstrap', params:['mode','addresses','preset_ids','extra_addresses'], expect:{} });
-var callWatchdogSettings = dmRpc({ object:'dns_manager', method:'set_watchdog_settings', params:['interval','threshold','repair_cooldown','max_restarts','guard_interval'], expect:{} });
+var callWatchdogSetting = dmRpc({ object:'dns_manager', method:'set_watchdog_setting', params:['name','value'], expect:{} });
 var callNtp = dmRpc({ object:'dns_manager', method:'set_ntp', params:['preset'], expect:{} });
 var callTestAge = dmRpc({ object:'dns_manager', method:'set_test_age', params:['category','hours'], expect:{} });
 var callDnscryptCancel = dmRpc({ object:'dns_manager', method:'dnscrypt_cancel', expect:{} });
@@ -7618,6 +7685,12 @@ function injectStyle(root){
     '#dm-catalog .dm-catalog-item .dm-catalog-controls{grid-area:actions;margin-top:3px;padding-top:6px;border-top:1px solid var(--design-line)}'+
     '#dm-catalog .dm-catalog-family{padding:10px 11px;background:color-mix(in srgb,var(--dm-catalog-accent) 6%,var(--design-panel,transparent))}'+
     '@media(max-width:375px){#dm-catalog .dm-catalog-item{grid-template-columns:minmax(0,1fr);grid-template-areas:"name" "address" "category" "status" "actions"}#dm-catalog .dm-catalog-status{justify-self:start;text-align:left}}';
+  css += '.dm-lan-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 11px}.dm-lan-search{inline-size:min(100%,290px);min-height:36px}.dm-lan-count{font-variant-numeric:tabular-nums}'+
+    '.dm-lan-rows{display:grid;gap:5px}.dm-lan-list [hidden]{display:none!important}.dm-lan-row{padding:9px 12px;border:1px solid var(--design-line);border-radius:11px}.dm-lan-head{display:grid;grid-template-columns:34px minmax(0,1fr) max-content;align-items:center;gap:10px;width:100%;text-align:left}'+
+    '.dm-lan-avatar{display:grid;place-items:center;block-size:32px;inline-size:32px;border-radius:8px;color:var(--dm-catalog-accent);background:color-mix(in srgb,var(--dm-catalog-accent) 15%,transparent);font-size:11px;font-weight:700}.dm-lan-id{min-width:0;display:grid;gap:3px;overflow-wrap:anywhere}.dm-lan-ip{font-size:11px;opacity:.73;font-variant-numeric:tabular-nums}'+
+    '.dm-lan-route{border:1px solid var(--design-line);border-radius:7px;padding:3px 7px;font-size:11px;white-space:nowrap;opacity:.8}.dm-lan-route.is-assigned{color:var(--dm-catalog-ok);background:color-mix(in srgb,var(--dm-catalog-ok) 11%,transparent);opacity:1}'+
+    '.dm-wrap .dm-lan-rows .dm-device-dns-entry{margin:0;padding:0}.dm-wrap .dm-lan-rows .dm-device-fold>summary{padding:8px 11px}.dm-wrap .dm-lan-rows .dm-device-fold[open]>summary{border-bottom:1px solid var(--design-line)}'+
+    '@media(max-width:420px){.dm-lan-head{grid-template-columns:28px minmax(0,1fr) max-content;gap:7px}.dm-lan-avatar{inline-size:26px;block-size:26px}.dm-lan-route{padding-inline:4px}}';
   root.appendChild(E('style',{},css));
 }
 
@@ -7976,7 +8049,13 @@ function flowLogEvents(engine,rows){
       if(q.kind==='reply')event.replied=true;
       // Preserve a concrete result when the same query also logs a CNAME.
       if(/^(?:[\da-f:.]+|NXDOMAIN|NODATA[^ ]*|REFUSED|SERVFAIL|<CNAME>)$/i.test(q.value)&&
-         (!event.result||q.value.toUpperCase()!=='<CNAME>'))event.result=q.value;
+         (!event.result||q.value.toUpperCase()!=='<CNAME>')){
+        event.result=q.value;
+        if(addressKind===event.type){
+          var addresses=event.answers||(event.answers=[]);
+          if(addresses.length<16&&addresses.indexOf(q.value)<0)addresses.push(q.value);
+        }
+      }
     }
   });
   return events.slice(-6).reverse();
@@ -8033,7 +8112,10 @@ function flowRoute(event,ports,cryptPort){
   else if(code==='SERVFAIL')note+=' · ошибка DNS';
   else if(code==='REFUSED')note+=' · запрос отклонён';
   else if(code==='<CNAME>')note+=' · DNS-алиас (CNAME)'+(event.type==='CNAME'?'':' · адрес в журнале не виден');
-  else if(result)note+=' · ответ: '+result+(event.alias?' через CNAME':'');
+  else if(result){
+    var answers=(event.answers||[]).slice().sort();
+    note+=' · ответ: '+(answers.length?answers[0]+(answers.length>1?' +'+(answers.length-1):''):result)+(event.alias?' через CNAME':'');
+  }
   else if(event.replied&&(toCrypt||configured.length||other.length))note+=' · ответ получен';
   if(event.duration)note+=' · '+event.duration;
   var targets=configured.concat(other);
@@ -8202,7 +8284,7 @@ function renderDnsFlowHistory(panel,events,selected,soften){
   }
   events.forEach(function(event){
     var route=flowRoute(event,panel.__dmFlowPorts||{},panel.__dmCryptPort),recent=groups[groups.length-1];
-    var signature=JSON.stringify([event.name.toLowerCase(),event.type,event.client||'',route.note,route.edges,route.raw]);
+    var signature=JSON.stringify([event.name.toLowerCase(),event.type,event.client||'',route.note,route.edges,route.raw,(event.answers||[]).slice().sort()]);
     var at=seconds(event.time);
     // Group presentation only. Keep the original events for playback and selection.
     if(recent&&recent.signature===signature&&at>=0&&recent.at>=at&&recent.at-at<=(event.client?3:0))recent.events.push(event);
@@ -9616,6 +9698,41 @@ function renderSlots(root,st){
 
 }
 
+function deviceListHead(d,dns){
+  var name=String(d.name||'').trim()||'Устройство без имени';
+  var letters=name==='Устройство без имени'?'·':name.slice(0,2).toUpperCase();
+  return E('span',{'class':'dm-lan-head'},[
+    E('span',{'class':'dm-lan-avatar','aria-hidden':'true'},letters),
+    E('span',{'class':'dm-lan-id'},[
+      E('strong',{},name),
+      E('span',{'class':'dm-lan-ip'},[d.ip||'—',d.mac?' · '+d.mac:''])
+    ]),
+    E('span',{'class':'dm-lan-route'+(/^DNS /.test(dns)?' is-assigned':'')},dns)
+  ]);
+}
+function searchableLanRows(devices,rows){
+  var input=E('input',{'type':'search','class':'dm-input dm-lan-search','aria-label':'Поиск устройств','placeholder':'Имя, IP или MAC'});
+  input.value=state.lanDeviceFilter||'';
+  var count=E('span',{'class':'dm-mini dm-lan-count','role':'status'});
+  var empty=E('div',{'class':'dm-hint','hidden':true},'По этому поиску ничего не найдено.');
+  var assigned=devices.filter(function(d){return !!String(d.assigned_slots||'').trim();}).length;
+  function apply(){
+    var value=String(input.value||'').trim().toLowerCase();
+    var n=0;
+    devices.forEach(function(d,i){
+      var match=[d.name,d.ip,d.mac].some(function(x){return String(x||'').toLowerCase().indexOf(value)>=0;});
+      rows[i].hidden=!match;if(match)n++;
+    });
+    count.textContent='Показано '+n+' из '+devices.length+(assigned?' · с привязкой '+assigned:'');
+    empty.hidden=n>0;
+  }
+  input.addEventListener('input',function(){state.lanDeviceFilter=input.value;apply();});
+  apply();
+  return E('div',{'class':'dm-lan-list'},[
+    E('div',{'class':'dm-lan-tools'},[input,count]),empty,
+    E('div',{'class':'dm-lan-rows'},rows)
+  ]);
+}
 function renderDeviceDns(root,st){
   var e=root.querySelector('#dm-devices');if(!e)return;e.innerHTML='';
   if(st.dnscrypt_engine==='dnscrypt-proxy2'){
@@ -9623,7 +9740,9 @@ function renderDeviceDns(root,st){
     var content=[E('p',{'class':'dm-hint'},'В DNS Manager для DNSCrypt нет индивидуальных привязок: запросы к DNS роутера используют общий набор. Заданный на устройстве DNS может перехватываться правилами сети.')];
     if(!inventory.ok)content.push(E('p',{'class':'dm-hint'},'Не удалось получить список устройств LAN.'));
     else if(!devices.length)content.push(E('p',{'class':'dm-hint'},'Роутер пока не обнаружил устройства LAN.'));
-    else devices.forEach(function(d){content.push(E('div',{'class':'dm-row'},[E('strong',{},String(d.name||'Устройство без имени')),E('span',{},String(d.ip||'—')+' · '+String(d.mac||'—'))]));});
+    else content.push(searchableLanRows(devices,devices.map(function(d){
+      return E('div',{'class':'dm-lan-row'},[deviceListHead(d,'Общий DNS')]);
+    })));
     content.push(btn('Обновить список устройств','cbi-button-neutral',function(){refresh(root,true);},{disabled:!!state.busy}));
     e.appendChild(card('Устройства LAN',content));
     return;
@@ -9654,8 +9773,6 @@ function renderDeviceDns(root,st){
   }else{
     var deviceRows=[];
     devices.forEach(function(d){
-      var active=String(d.online)==='1';
-      var name=String(d.name||'').trim()||'Устройство без имени';
       var source=String(d.source||'');
       var sourceLabel=source==='DHCP'?'DHCP-аренда':(source==='ARP'?'ARP-кэш':(source==='NDP'?'IPv6-сосед (NDP)':(source==='ASSIGN'?'сохранённая привязка':'статическая DHCP-запись')));
       var chosen=String(d.assigned_slots||'').split(',').filter(Boolean);
@@ -9684,17 +9801,13 @@ function renderDeviceDns(root,st){
         state.deviceDnsDrafts=state.deviceDnsDrafts||{};
         state.deviceDnsDrafts[String(d.mac||'')]=Array.prototype.filter.call(controls.querySelectorAll('input.dm-device-dns-checkbox'),function(input){return input.checked;}).map(function(input){return String(input.value);});
       });
-      var statusText=active?'В сети':(source==='ASSIGN'?'Не в сети · привязка сохранена':'Неактивно');
       var effectiveText=chosen.length
         ? 'DNS '+chosen.join(', ')+' назначены этому устройству.'
         : 'Индивидуальная привязка не задана; используется обычный DNS-маршрут роутера.';
       var savedWarning=chosen.some(function(n){return available[n]!==true;})
         ? E('div',{'class':'dm-inline-msg info'},'В привязке есть слот, который сейчас не назначен. При сохранении он будет удалён из выбора.')
         : null;
-      var deviceHeading=E('span',{'class':'dm-device-dns-head'},[
-          E('div',{'class':'dm-device-dns-name'},name),
-          E('span',{'class':'dm-device-dns-status '+(active?'is-online':'is-offline')},statusText)
-        ]);
+      var deviceHeading=deviceListHead(d,chosen.length?'DNS '+chosen.join(', '):'Общий DNS');
       var children=[
         E('div',{'class':'dm-device-dns-meta'},[
           E('div',{'class':'dm-device-dns-meta-item'},[
@@ -9727,11 +9840,11 @@ function renderDeviceDns(root,st){
       ]));
     });
 
-    deviceChildren.push(E('div',{'class':'dm-slot-table'},deviceRows));
+    deviceChildren.push(searchableLanRows(devices,deviceRows));
   }
   deviceChildren.push(E('div',{'class':'dm-device-dns-note'},[
     E('div',{'class':'dm-device-dns-note-title'},'ⓘ О привязке устройств'),
-    E('div',{'class':'dm-device-dns-note-text'},'Список объединяет DHCP-аренды, IPv4 ARP, IPv6 NDP и статические DHCP-записи.'),
+    E('div',{'class':'dm-device-dns-note-text'},'Список объединяет DHCP-записи и соседей IPv4/IPv6. Наличие в списке не означает, что устройство сейчас онлайн.'),
     E('div',{'class':'dm-device-dns-note-text'},'Привязка действует для обычного DNS на порту 53. Собственный DoH через HTTPS/443 и DoT на порту 853 не перенаправляются.'),
     E('div',{'class':'dm-device-dns-note-text'},'После подключения нового устройства нажмите «Обновить список устройств».')
   ]));
@@ -9818,7 +9931,7 @@ function watchdogCard(root,st){
 
   var intervalMinutes=minuteValue(st.watchdog_interval,120);
   var failThreshold=Number(st.watchdog_fail_threshold)||2;
-  var cooldownMinutes=minuteValue(st.watchdog_repair_cooldown,5);
+  var cooldownMinutes=minuteValue(st.watchdog_repair_cooldown,300);
   var spec=[
     ['watchdog_repair_cooldown','Пауза между попытками восстановления DNS',5,120,'мин','Минимальная пауза перед следующей попыткой восстановления или замены того же слота.',true]
   ];
@@ -9827,7 +9940,7 @@ function watchdogCard(root,st){
     var values=[],invalid='';
     spec.forEach(function(x){
       var raw=String(inputs[x[0]].value||'').trim(),n=Number(raw);
-      var valid=raw!==''&&isFinite(n)&&n>=x[2]&&n<=x[3]&&(x[6]||/^\d+$/.test(raw));
+      var valid=/^\d+$/.test(raw)&&isFinite(n)&&n>=x[2]&&n<=x[3];
       if(!valid){if(!invalid)invalid=x[1]+': от '+x[2]+' до '+x[3]+' '+x[4]+'.';return;}
       values.push(x[6]?Math.round(n*60):Math.round(n));
     });
@@ -9836,14 +9949,10 @@ function watchdogCard(root,st){
       renderNetwork(root,window.dmState||{});
       return;
     }
-    var restarts=Number(st.watchdog_max_restarts||2);
-    if(!isFinite(restarts)||restarts<1||restarts>5)restarts=2;
-    var guard=Number(st.watchdog_guard_interval||3600);
-    if(!isFinite(guard)||guard<900||guard>10800)guard=3600;
     clearSettingFeedback();
     state.busy=true;state.busySetting='watchdog_batch';
     renderNetwork(root,window.dmState||{});
-    callWatchdogSettings(Number(st.watchdog_interval)||120,failThreshold,values[0],Math.round(restarts),Math.round(guard)).then(awaitSettingResult).then(function(r){
+    callWatchdogSetting('repair_cooldown',values[0]).then(awaitSettingResult).then(function(r){
       state.busy=false;state.busySetting='';
       if(r&&r.ok)state.watchdogCooldownDraft=null;
       setSettingFeedback('watchdog_batch',r&&r.ok?'Настройки проверки сохранены.':((r&&r.error)||'Не удалось сохранить настройки контроля.'),r&&r.ok?'ok':'error');
@@ -9868,11 +9977,10 @@ function watchdogCard(root,st){
     toggleRow('Проверка DNS','Проверяет DoH в слотах или системные DoH, если слоты не заданы.',en,'watchdog',false),
     toggleRow('Автозамена DNS','Порог ошибок подряд: '+failThreshold+'. После этого ищет DNS той же категории. При общем сбое сети подбор замены может не завершиться. Пауза между попытками — не менее '+cooldownMinutes+' мин. Системные и пользовательские DoH не заменяются.',auto,'watchdog_autoreplace',!en),
     E('div',{'class':'dm-hint'},'Разовая проверка текущих DoH и дополнительных системных экземпляров доступна на вкладке «Защищённый DNS» кнопкой «Проверить текущие DNS». Она проверяет реальные DoH-endpoint’ы и не включает периодический контроль.'),
-    E('details',{'class':'dm-watchdog-advanced'},[
-      E('summary',{},'Дополнительные параметры'),
+    foldSection('watchdog-advanced','Дополнительные параметры',E('div',{},[
       E('div',{'class':'dm-watchdog-list'},spec.map(function(x){return param(x[0],x[1],x[2],x[3],x[4],x[5],x[6]);})),
       E('div',{'class':'dm-watchdog-save'},[save,feedback])
-    ])
+    ]),'dm-watchdog-advanced')
   ]);
 }
 
@@ -9959,7 +10067,9 @@ function domainDiagnosticCard(){
       if(!isCurrent())return;
       if(!r||!r.ok){feedback((r&&r.error)||'Не удалось выполнить проверку.','error');return;}
       result.innerHTML='';
-      feedback(r.query_ok?'Ответ DNS роутера:':'DNS роутера не ответил или вернул ошибку:',r.query_ok?'ok':'error');
+      var outcomes={address:['DNS роутера вернул IPv4-адрес.','ok'],nxdomain:['DNS роутера ответил: домен не найден (NXDOMAIN).','info'],nodata:['DNS роутера ответил, но записи IPv4 (A) нет.','info'],timeout:['Не удалось связаться с локальным DNS или дождаться ответа.','error'],dns_error:['DNS роутера вернул ошибку.','error'],unknown:['Не удалось определить результат ответа DNS.','error']};
+      var status=outcomes[r.outcome]||(r.query_ok?['Ответ DNS роутера:','ok']:['Не удалось получить ответ DNS роутера.','error']);
+      feedback(status[0],status[1]);
       result.appendChild(E('pre',{},[r.answer||'Нет ответа']));
       result.appendChild(E('p',{},'Настроенный движок: '+(r.engine||'не определён')));
       result.appendChild(E('p',{},'Настроенные правила DNS Manager: '+r.configured_rules));
@@ -9968,7 +10078,7 @@ function domainDiagnosticCard(){
       result.appendChild(E('p',{},'Запрос выполнен с роутера. Путь устройства может отличаться; фактически ответивший внешний DNS не определён.'));
     }).catch(function(){button.disabled=false;button.classList.remove('dm-pending');button.removeAttribute('aria-busy');if(isCurrent())feedback('Не удалось выполнить проверку.','error');});
   });
-  return card('Диагностика домена',[E('p',{'class':'dm-mini'},'Проверяет ответ DNS роутера и показывает настроенные правила.'),input,button,result]);
+  return card('Диагностика домена',[E('p',{'class':'dm-mini'},'Запрашивает IPv4-адрес (A) у DNS роутера и показывает настроенные правила.'),input,button,result]);
 }
   var e=root.querySelector('#dm-network');if(!e)return;e.innerHTML='';
   var body=st.dnscrypt_engine==='dnscrypt-proxy2'
@@ -9981,6 +10091,23 @@ function domainDiagnosticCard(){
     : [watchdogCard(root,st), cacheCard(root,st)];
   e.appendChild(domainDiagnosticCard());
   e.appendChild(card('Сетевой тюнинг',body));
+  if(Array.isArray(st.dns53_listeners)||Array.isArray(st.dns53_redirects)){
+    var listeners=Object.create(null);
+    (st.dns53_listeners||[]).forEach(function(r){
+      var name=r.program==='?'?'Процесс не определён':String(r.program||'');
+      if(name)(listeners[name]=listeners[name]||[]).push(r.protocol);
+    });
+    var socketNames=Object.keys(listeners);
+    var routes=st.dns53_redirects||[];
+    e.appendChild(card('DNS · порт 53',[
+      E('div',{'class':'dm-mini'},'Кто слушает порт и какие активные правила перенаправляют запросы. Правила могут действовать только для отдельных интерфейсов или клиентов.'),
+      E('div',{'class':'dm-row'},[E('strong',{},'Слушают TCP / UDP'),E('span',{},!Array.isArray(st.dns53_listeners)?'Нет данных':socketNames.length?socketNames.map(function(n){return n+' · '+listeners[n].join(' / ');}).join(', '):'Слушатели не обнаружены')]),
+      E('div',{'class':'dm-section-title'},'Перенаправление с порта 53'),
+      !Array.isArray(st.dns53_redirects)?E('div',{'class':'dm-mini'},'Активные правила nftables недоступны.'):!routes.length?E('div',{'class':'dm-mini'},'Перенаправление в nftables не обнаружено.'):E('div',{},routes.map(function(r){
+        return E('div',{'class':'dm-row'},[E('strong',{},String(r.owner||'Правило')),E('span',{},String(r.scope||'')+' → '+String(r.target||''))]);
+      }))
+    ]));
+  }
   if(st.dnscrypt_engine!=='dnscrypt-proxy2')e.appendChild(card('Журнал DNS',[settingToggle(root,'Журнал запросов','Записывает запросы, прошедшие через dnsmasq, в системный журнал роутера. Настройки системного журнала определяют, где и как долго хранятся записи. Другие приложения могут вести свой журнал.',yes(st.hdp_query_log),'hdp_query_log',false)]));
   if(st.dnscrypt_engine==='dnscrypt-proxy2'){
     var noPool=Number(st.dnscrypt_auto_catalog)!==1&&!(st.dnscrypt_servers||[]).length;
@@ -10636,7 +10763,7 @@ function routeStatusCall(){
         callDohStatus(),
         callLanDevices().catch(function(){return {ok:false,devices:[]};})
       ]).then(function(v){window.dmLanDevices=v[1]||{};return v[0]||{};});
-    case 'network': return callNetworkStatus();
+    case 'network': return callNetworkStatus(1);
     case 'time': return callTimeStatus();
     case 'catalog':
       var requestedCategory=state.category, requestedProtocol=state.catalogProtocol, requestedCountry=state.catalogCountry, requestedOffset=state.offset, requestedLimit=state.limit;
@@ -11827,12 +11954,12 @@ function applyBoardInfo(root,b){
   if(isFinite(totalKb)&&totalKb>0)state.runtimeMemoryTotal=totalKb;
   if(isFinite(availKb)&&availKb>=0)state.runtimeMemoryAvailable=availKb;
 }
-function pollSystem(root){
+function pollSystem(root,includeBoard){
   if(!rootAlive(root)||document.hidden||currentRoute()!=='dashboard'||state.systemPollBusy)return Promise.resolve();
   state.systemPollBusy=true;
   var panel=root.querySelector('.dm-dns-flow[data-dm-flow-enabled="0"]');
   return Promise.all([
-    callBoardInfo().catch(function(){return null;}),
+    includeBoard===false?Promise.resolve(null):callBoardInfo().catch(function(){return null;}),
     callRuntime(panel?1:0).catch(function(){return null;})
   ]).then(function(v){
     if(!rootAlive(root)||document.hidden||currentRoute()!=='dashboard')return;
@@ -11870,14 +11997,11 @@ function startAutoStatus(root){
     if(document.hidden||(route!=='dashboard'&&route!=='doh'))return;
     tick++;
     if(route==='dashboard')tickLocalUptime(root);
-    if(route==='dashboard'&&tick%5===0){
-      pollSystem(root);
-      pollConnectivity(root);
-      pollDnsFlow(root);
-    }
+    if(route==='dashboard'&&tick%5===0){pollSystem(root,tick%15===0);pollDnsFlow(root);}
+    if(route==='dashboard'&&tick%15===0)pollConnectivity(root);
     if(tick%30===0&&!watchdogPollBusy){
       watchdogPollBusy=true;
-      callNetworkStatus().then(function(st){
+      callNetworkStatus(0).then(function(st){
         if(!rootAlive(root)||currentRoute()!==route||!st||!st.ok)return;
         var combined=Object.assign({},window.dmState||{},st);
         renderHeader(root,combined);
@@ -12032,7 +12156,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.98
+// DNS Manager LuCI version: 3.30.99
 return view.extend({
   load: DM.load,
   render: DM.render,

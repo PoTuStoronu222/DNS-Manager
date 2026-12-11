@@ -894,7 +894,7 @@ ok "NTP status follows actual OpenWrt system.ntp.server configuration"
 awk '/^function watchdogCard\(root,st\)\{/,/^function renderTestAgeCommon/' "$tmp/common.js" > "$tmp/watchdog_card.sh"
 grep -Fq "var intervalMinutes=minuteValue(st.watchdog_interval,120);" "$tmp/watchdog_card.sh" || fail "configured watchdog interval is not displayed"
 grep -Fq "var failThreshold=Number(st.watchdog_fail_threshold)||2;" "$tmp/watchdog_card.sh" || fail "watchdog failure threshold is not displayed"
-grep -Fq 'callWatchdogSettings(Number(st.watchdog_interval)||120,failThreshold,values[0]' "$tmp/watchdog_card.sh" || fail "watchdog settings do not preserve the configured interval and threshold"
+grep -Fq "callWatchdogSetting('repair_cooldown',values[0])" "$tmp/watchdog_card.sh" || fail "watchdog settings do not preserve the configured interval and threshold"
 grep -q "Пауза между попытками восстановления DNS" "$tmp/watchdog_card.sh" || fail "watchdog repair cooldown label is not user-friendly"
 grep -q "5,120,'мин'" "$tmp/watchdog_card.sh" || fail "watchdog repair cooldown range is not practical"
 grep -q "'step':'1'" "$tmp/watchdog_card.sh" || fail "watchdog fields must use whole-number steps"
@@ -909,7 +909,7 @@ fi
 if grep -q "Сколько раз можно перезапустить DNS" "$tmp/watchdog_card.sh"; then
     fail "internal watchdog restart limit is still exposed in LuCI"
 fi
-grep -Fq 'callWatchdogSettings(Number(st.watchdog_interval)||120,failThreshold,values[0],Math.round(restarts),Math.round(guard))' "$tmp/watchdog_card.sh" || fail "watchdog settings are not preserved when saving"
+grep -Fq "callWatchdogSetting('repair_cooldown',values[0])" "$tmp/watchdog_card.sh" || fail "watchdog settings are not preserved when saving"
 if grep -q "Интервал проверки.*30.*600.*'с'" "$tmp/watchdog_card.sh"; then
     fail "watchdog interval still exposes seconds"
 fi
