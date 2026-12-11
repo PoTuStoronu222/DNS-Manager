@@ -858,7 +858,7 @@ async function testEncryptedDnsControls(){
   }
 }
 async function testBrowserDnsControls(){
-  const network=extract('function renderNetwork(root,st){','function ntpPresetName(p){');
+  const network=extract('function dnsPortCard(st){','function ntpPresetName(p){');
   if(!network.includes("card('Браузеры и DNS'"))throw Error('browser DNS control missing from network');
   const code=extract('  var browserEnabled=yes(st.browser_dns)',"}\nfunction ntpPresetName(p){");
   for(const engine of ['https-dns-proxy','dnscrypt-proxy2'])for(const enabled of [false,true]){
@@ -884,7 +884,7 @@ async function testBrowserDnsControls(){
   }
 }
 async function testDnscryptAutoCatalogNetworkControls(){
-  const code=extract('function renderNetwork(root,st){','function ntpPresetName(p){');
+  const code=extract('function dnsPortCard(st){','function ntpPresetName(p){');
   function render(st,state){
     const toggles=[],cards=[],buttons=[],network={innerHTML:'',appendChild:x=>cards.push(x)};
     const ctx={root:{querySelector:()=>network},state,yes:v=>!!v,E:(tag,attrs,children)=>({tag,attrs,children}),card:(title,children)=>({title,children}),badge:(kind,label)=>({kind,label}),settingToggle:(root,title,desc,enabled,key,disabled,reason)=>{toggles.push({title,disabled,reason});return {title};},settingFeedback:()=>null,btn:(label,cls,click,attrs)=>{const b={label,attrs};buttons.push(b);return b;},dateText:()=>''};
