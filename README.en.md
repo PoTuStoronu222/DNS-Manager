@@ -12,7 +12,7 @@ DNS-over-HTTPS and DNSCrypt in LuCI: choose resolvers, configure DNS for your de
 
 ![DNS Manager in LuCI: DNS status, the path to a resolver, and a cached response](docs/readme/luci-overview.gif)
 
-*The LuCI demo shows the Russian interface.*
+*The LuCI demos show the Russian interface with sample data.*
 
 ## Quick start
 
@@ -97,7 +97,7 @@ For `.ru`, `.su`, `.рф`, `.by`, `.kz`, and selected domains used by Russian se
 ## Forced DNS
 
 - DNS interception sends ordinary device queries to the router's DNS on port **53**, over **TCP and UDP**.
-- A separate bypass restriction rejects outbound connections on port **853**: **TCP** for DoT and **UDP** for DoQ. It works independently of forced DNS and does not block arbitrary DoH over HTTPS on port **443**.
+- A separate bypass restriction rejects LAN → WAN connections on port **853**: **TCP** for DoT and **UDP** for DoQ. It works independently of forced DNS and does not block arbitrary DoH over HTTPS on port **443**.
 - The hint that asks compatible browsers and devices to use the router's DNS is a separate option. It does not override manual client settings.
 - If Steer or another service intercepts a query first, its rules also affect the route. Device assignments to DoH slots may then not apply. DNS encryption does not route queries through a VPN by itself.
 
@@ -125,6 +125,6 @@ In DNSCrypt mode, the local proxy uses port `5053`; clients normally query `dnsm
 
 ## Author and support
 
-By [PoTuStoronu222](https://github.com/PoTuStoronu222) · [Support the author](https://pay.cloudtips.ru/p/4b34af49) · [Star the project](https://github.com/PoTuStoronu222/DNS-Manager/stargazers)
+By [PoTuStoronu222](https://github.com/PoTuStoronu222) · [Support the author](https://pay.cloudtips.ru/p/4b34af49) · [Star the project on GitHub](https://github.com/PoTuStoronu222/DNS-Manager)
 
 [Apache License 2.0](LICENSE) · [Attribution](NOTICE). Third-party components have their own licenses. [Report vulnerabilities privately through GitHub](https://github.com/PoTuStoronu222/DNS-Manager/security/advisories); see the [security policy](SECURITY.md) for details.
