@@ -586,7 +586,7 @@ grep -Fq 'lan_devices_json() {' "$tmp/backend.sh" || fail "LAN device inventory 
 grep -Fq '/tmp/dhcp.leases' "$tmp/backend.sh" || fail "LAN inventory does not include DHCP leases"
 grep -Fq '/proc/net/arp' "$tmp/backend.sh" || fail "LAN inventory does not include ARP neighbours"
 grep -Fq 'ip -6 neigh show dev' "$tmp/backend.sh" || fail "LAN inventory does not include IPv6 neighbours"
-grep -Fq 'Список объединяет DHCP-аренды, IPv4 ARP, IPv6 NDP и статические DHCP-записи.' "$tmp/common.js" || fail "LAN device inventory scope is not explained"
+grep -Fq 'Список объединяет DHCP-записи и соседей IPv4/IPv6. Наличие в списке не означает, что устройство сейчас онлайн.' "$tmp/common.js" || fail "LAN device inventory scope is not explained"
 grep -Fq 'Индивидуальная привязка не задана; используется обычный DNS-маршрут роутера.' "$tmp/common.js" || fail "unassigned devices are not described as using normal router DNS"
 grep -Fq "method:'set_device_dns', params:['mac','slots']" dns-manager-luci.sh || fail "per-device DNS RPC has unnecessary parameters"
 if grep -Fq 'Общий выбор DNS применяется ко всем LAN-устройствам' "$tmp/common.js"; then fail "global DNS selector remains in LuCI"; fi
