@@ -1,7 +1,16 @@
 'use strict';
 const fs=require('fs'),vm=require('vm');
 const source=fs.readFileSync(process.argv[2],'utf8');
+const motionStart=source.indexOf('function brandMotionStyle(){');
 const begin=source.indexOf('function setupPageNavigation(root){');
+let clock=13500;
+const brand={Date:{now:()=>clock}};
+vm.createContext(brand);vm.runInContext(source.slice(motionStart,begin),brand);
+if(brand.brandMotionStyle()!=='--dm-brand-period:9000ms;--dm-brand-delay:-4500ms')throw Error('wrong brand phase on first mount');
+clock=13750;
+if(!brand.brandMotionStyle().endsWith(':-4750ms'))throw Error('route remount reset the brand phase');
+clock=22750;
+if(!brand.brandMotionStyle().endsWith(':-4750ms'))throw Error('brand phase did not wrap seamlessly');
 const end=source.indexOf('var managerView=baseclass.extend({',begin);
 if(begin<0||end<0)throw Error('navigation code missing');
 let click,pop,replaced,rendered,history=[];
