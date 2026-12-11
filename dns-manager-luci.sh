@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.122
+# Version: 3.30.123
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.122"
+VERSION="3.30.123"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2437,7 +2437,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.122"
+SELF_VERSION="3.30.123"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -3916,8 +3916,21 @@ runtime_json() {
     _uptime="$(runtime_uptime_seconds 2>/dev/null || true)"
     [ -n "$_uptime" ] || _uptime=0
     _load="$(cpu_load_percent)"
-    _mem_t="$(awk '/MemTotal:/ {print $2;exit}' /proc/meminfo 2>/dev/null || true)"; [ -n "$_mem_t" ] || _mem_t=0
-    _mem_a="$(awk '/MemAvailable:/ {print $2;exit}' /proc/meminfo 2>/dev/null || true)"; [ -n "$_mem_a" ] || _mem_a=0
+    _memory="$(awk '
+        $1=="MemTotal:" {total=$2}
+        $1=="MemAvailable:" {available=$2}
+        $1=="MemFree:" {free=$2}
+        $1=="Buffers:" {buffers=$2}
+        $1=="Cached:" {cached=$2}
+        END {
+            if (total=="" || total !~ /^[0-9]+$/) {print "null null"; exit}
+            if (available=="" && free ~ /^[0-9]+$/) available=free+buffers+cached
+            if (available !~ /^[0-9]+$/) available="null"
+            print total, available
+        }' /proc/meminfo 2>/dev/null || true)"
+    _mem_t="${_memory%% *}"; _mem_a="${_memory#* }"
+    [ -n "$_mem_t" ] || _mem_t=null
+    [ -n "$_mem_a" ] || _mem_a=null
     printf '{"ok":true,"uptime":'; json_quote "$_uptime"
     printf ',"cpu_load":%s,"memory_total_kb":%s,"memory_available_kb":%s' "$_load" "$_mem_t" "$_mem_a"
     if [ "${1:-0}" = 1 ]; then
@@ -3934,16 +3947,29 @@ runtime_json() {
     printf '}'
 }
 connectivity_json() {
-    _ping_output="$(ping -c 1 -W 2 ya.ru 2>/dev/null)"
-    _ping_rc=$?
-    if [ "$_ping_rc" -eq 0 ]; then
-        _latency="$(printf '%s\n' "$_ping_output" | awk 'match($0, /time[=<][0-9]+([.][0-9]+)?/) {print substr($0, RSTART+5, RLENGTH-5); exit}')"
-        printf '{"ok":true,"reachable":true,"latency":'
-        json_quote "$_latency"
-        printf '}\n'
+    # Probe numeric addresses, not DNS. Use an alternate network only after failure;
+    # IPv6-only routers should not wait for IPv4 timeouts.
+    local _targets _host _output _latency _v4 _v6
+    _v4="$(ip -4 route show default 2>/dev/null || true)"
+    _v6="$(ip -6 route show default 2>/dev/null || true)"
+    if [ -n "$_v6" ] && [ -z "$_v4" ]; then
+        _targets='2a02:6b8::feed:0ff 2606:4700:4700::1111'
+    elif [ -n "$_v6" ]; then
+        _targets='77.88.8.8 1.1.1.1 2606:4700:4700::1111'
     else
-        printf '{"ok":true,"reachable":false,"latency":""}\n'
+        _targets='77.88.8.8 1.1.1.1'
     fi
+    for _host in $_targets; do
+        if _output="$(LC_ALL=C ping -n -c 1 -W 1 -w 2 "$_host" 2>/dev/null)"; then
+            _latency="$(printf '%s\n' "$_output" | awk 'match($0, /time[=<][0-9]+([.][0-9]+)?/) {print substr($0, RSTART+4, RLENGTH-4); exit}')"
+            _latency="${_latency#=}"
+            printf '{"ok":true,"reachable":true,"latency":'
+            json_quote "$_latency"
+            printf '}\n'
+            return
+        fi
+    done
+    printf '{"ok":true,"reachable":false,"latency":""}\n'
 }
 detect_steer_dns_runtime() {
     STEER_DNS_ACTIVE=0
@@ -7180,7 +7206,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.122
+// DNS Manager LuCI common module version: 3.30.123
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7205,7 +7231,6 @@ var callSetDeviceDns = dmRpc({ object:'dns_manager', method:'set_device_dns', pa
 var callSetCache = dmRpc({ object:'dns_manager', method:'set_cache', params:['total','ttl'], expect:{} });
 var callTimeStatus = dmRpc({ object:'dns_manager', method:'time_status', expect:{} });
 var callPageMeta = dmRpc({ object:'dns_manager', method:'page_meta', expect:{} });
-var callBoardInfo = rpc.declare({ object:'system', method:'info', expect:{} });
 var callRuntime = dmRpc({ object:'dns_manager', method:'runtime', params:['flow'], expect:{} });
 var callConnectivity = dmRpc({ object:'dns_manager', method:'connectivity', expect:{} });
 function statusDetail(){return currentRoute()==='network'?1:0;}
@@ -7250,7 +7275,7 @@ var CATEGORY = [
   ['all','Все DNS'], ['bypass','Обход геоблока'], ['security','Защита от угроз'], ['privacy','Конфиденциальность'],
   ['adblock','Блокировка рекламы'], ['family','Семейная фильтрация'], ['clean','Без фильтрации'], ['gaming','Игровые DNS'], ['regional','Региональные DNS'], ['custom','Мои DNS']
 ];
-var state = { slotPickerCheck:null, slotPickerRequest:0, lanDevicesLoading:false, lanDevicesMessage:'', luciUpdateReloadTimer:null, hdpUpdating:false, managerUpdating:false, updatingAll:false, category:'all', catalogCountry:'all', catalogProtocol:'native', offset:0, limit:18, catalogLoaded:false, catalogLoading:false, advanced:true, logLoaded:false, logLoading:false, busy:false, busySetting:'', settingMessage:'', settingMessageType:'', settingMessageKey:'', pageNotice:{}, statusError:'', activeTab:'dashboard', jobRunning:false, lastJob:null, checking:{}, fullTest:null, catalogProgress:null, profileProgress:null, profileOutput:'', versionCheck:null, lastAction:null, runtimeCpuLoad:null, runtimeMemoryTotal:null, runtimeMemoryAvailable:null, boardInfo:null, systemPollBusy:false, profileResumeStarted:false };
+var state = { slotPickerCheck:null, slotPickerRequest:0, lanDevicesLoading:false, lanDevicesMessage:'', luciUpdateReloadTimer:null, hdpUpdating:false, managerUpdating:false, updatingAll:false, category:'all', catalogCountry:'all', catalogProtocol:'native', offset:0, limit:18, catalogLoaded:false, catalogLoading:false, advanced:true, logLoaded:false, logLoading:false, busy:false, busySetting:'', settingMessage:'', settingMessageType:'', settingMessageKey:'', pageNotice:{}, statusError:'', activeTab:'dashboard', jobRunning:false, lastJob:null, checking:{}, fullTest:null, catalogProgress:null, profileProgress:null, profileOutput:'', versionCheck:null, lastAction:null, runtimeCpuLoad:null, runtimeMemoryTotal:null, runtimeMemoryAvailable:null, systemPollBusy:false, profileResumeStarted:false };
 
 function profileName(p){
   if(String(p||'').indexOf('options:')===0)p=String(p).split(':').slice(3).join(':');
@@ -7564,6 +7589,7 @@ function injectStyle(root){
   '.dm-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}.dm-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex-shrink:0}'+
   '.dm-ok{background:rgba(46,160,67,.12);color:#1a7f37}.dm-ok .dm-dot{background:#1a7f37}.dm-bad{background:rgba(207,34,46,.10);color:#cf222e}.dm-bad .dm-dot{background:#cf222e}.dm-warn{background:rgba(191,135,0,.12);color:#9a6700}.dm-warn .dm-dot{background:#9a6700}.dm-off{background:rgba(9,105,218,.10);color:#0969da}.dm-off .dm-dot{background:#0969da}.dm-muted{background:transparent;color:inherit;opacity:.6}.dm-muted .dm-dot{background:currentColor}'+
   '.dm-engine-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin:14px 0}.dm-engine-choice{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:16px;border:1px solid rgba(110,118,129,.24);border-radius:12px;background:rgba(110,118,129,.04)}.dm-engine-choice-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.dm-engine-choice{width:100%;text-align:left;color:inherit;font:inherit;cursor:pointer;transition:border-color .18s,background-color .18s,box-shadow .18s}.dm-engine-choice:hover:not(:disabled){border-color:rgba(35,134,54,.7);background:rgba(35,134,54,.08)}.dm-engine-choice:focus-visible{outline:2px solid #238636;outline-offset:2px}.dm-engine-choice:disabled{cursor:default;opacity:1}.dm-engine-choice-head{width:100%;justify-content:space-between}.dm-engine-choice-action{color:#35a86a;font-size:.85em}.dm-engine-selected{border-color:rgba(35,134,54,.55);background:rgba(35,134,54,.06)}'+
+  '.dm-system-section + .dm-system-section{border-top:1px solid var(--design-line,#77889955);padding-top:10px}.dm-system-caption{font-size:11px;color:var(--design-muted,inherit);font-weight:700;letter-spacing:.045em;margin:0 0 3px}.dm-system-ping{font-variant-numeric:tabular-nums}.dm-system-connection .dm-system-hint{margin:4px 0 6px;opacity:.78}.dm-system-protocols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px}.dm-system-protocols .dm-badge{white-space:normal}.dm-system-section .dm-row{min-width:0;overflow-wrap:anywhere}.dm-system-section>.dm-row:last-child,.dm-system-protocols>.dm-row{border-bottom:0}.dm-system-meter[data-dm-meter=ram] .dm-system-meter-track i{background:var(--design-accent,#8172cc)}@media(max-width:440px){.dm-system-protocols{grid-template-columns:minmax(0,1fr);gap:0}}'+
   '.dm-grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.dm-system-card{margin-bottom:0}.dm-system-layout{display:flex;flex-direction:column;gap:10px}.dm-system-rows{min-width:0}.dm-system-meters{min-width:0;width:100%}.dm-system-meter{padding:7px 0}.dm-system-meter-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px}.dm-system-meter-head strong{font-size:12px;white-space:nowrap}.dm-system-meter-track{height:8px;margin-top:6px;border-radius:999px;background:rgba(110,118,129,.16);overflow:hidden}.dm-system-meter-track i{display:block;height:100%;border-radius:999px;background:#1a7f37;transition:width .65s cubic-bezier(.22,.61,.36,1)}.dm-system-hint{font-size:10.5px;opacity:.58;margin-top:3px}.dm-grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.dm-grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}'+
   '.dm-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:11px}.dm-slot-picker-categories{gap:5px;margin:0 0 9px}.dm-slot-picker-categories .cbi-button{padding:4px 8px;font-size:11.5px}.dm-picker-list{display:flex;flex-direction:column;gap:7px;max-height:60vh;overflow:auto}.dm-picker-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid rgba(110,118,129,.14)}.dm-picker-main{min-width:0;flex:1}.dm-picker-name{font-size:13px;font-weight:600;overflow-wrap:anywhere}.dm-picker-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:3px}.dm-picker-actions{display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap}.dm-component-item{padding:8px 0;border-bottom:1px solid rgba(110,118,129,.14)}.dm-component-group{padding:8px 0;border-bottom:1px solid rgba(110,118,129,.14)}.dm-component-dns-list{margin-top:6px;display:flex;flex-direction:column;gap:5px}.dm-component-dns{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid rgba(110,118,129,.08);flex-wrap:wrap}.dm-component-dns:first-child{border-top:0}.dm-component-dns-main{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 260px}.dm-component-dns-slot{font-size:11.5px;font-weight:700;opacity:.62;min-width:118px}.dm-component-dns-name{font-size:12.5px;font-weight:600;overflow-wrap:anywhere}.dm-component-dns-meta{display:flex;align-items:center;gap:9px;font-size:11.5px;opacity:.78;flex:0 0 auto}.dm-component-dns-ping{font-size:12px;white-space:nowrap;opacity:.8}.dm-component-item:last-of-type{border-bottom:0}.dm-component-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.dm-component-title{font-size:13px;font-weight:600}.dm-component-details{font-size:11.5px;line-height:1.45;opacity:.66;margin-top:3px;overflow-wrap:anywhere}.dm-component-date{font-size:12.5px;opacity:.82}.dm-profile-progress{margin-top:11px}.dm-profile-progress-status{font-size:12.5px;font-weight:600;margin-top:8px}.dm-profile-progress-detail{font-size:11px;opacity:.62;margin-top:4px;overflow-wrap:anywhere}'+'.dm-actions .cbi-button{margin:0;padding:5px 11px;font-size:12.5px}'+
   '.dm-hint{font-size:12.5px;opacity:.68;line-height:1.5;margin:0 0 8px}.dm-mini{font-size:11px;opacity:.62}.dm-meta{font-size:11px;line-height:1.45;opacity:.66}.dm-update{padding:8px 10px;border-radius:8px;background:rgba(26,127,55,.08);border:1px solid rgba(26,127,55,.18);font-size:12.5px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}'+
@@ -7975,28 +8001,27 @@ function watchdogReplacementComponentItem(wd,wdDetails){
   );
 }
 
-function boardMemoryKb(board,key){
-  var m=board&&board.memory||{},v=m[key];
-  if(v===undefined||v===null||v==='')return null;
-  v=Number(v);
-  return isFinite(v)&&v>=0?v/1024:null;
+function systemReading(value){
+  if(value===undefined||value===null||value==='')return null;
+  var n=Number(value);
+  return isFinite(n)&&n>=0?n:null;
 }
-function boardMemoryAvailableKb(board){
-  var m=board&&board.memory||{},v=m.available;
-  if(v===undefined||v===null||v==='')v=(Number(m.free)||0)+(Number(m.buffered)||0)+(Number(m.cached)||0);
-  v=Number(v);
-  return isFinite(v)&&v>=0?v/1024:null;
+function systemReadings(st){
+  var cpu=systemReading(state.runtimeCpuLoad);
+  if(cpu===null&&st.load1!=null)cpu=systemReading(loadPercent(st.load1,st.cpu_count));
+  var total=systemReading(state.runtimeMemoryTotal)||systemReading(st.memory_total_kb);
+  var avail=systemReading(state.runtimeMemoryAvailable);
+  if(avail===null)avail=systemReading(st.memory_available_kb);
+  var mp=total>0&&avail!==null?memoryPercent(total,avail):null;
+  return [
+    {key:'cpu',label:'Нагрузка ЦП',pct:cpu===null?null:Math.min(100,Math.round(cpu)),value:cpu===null?'—':Math.min(100,Math.round(cpu))+'%'},
+    {key:'ram',label:'ОЗУ',pct:mp,value:mp===null?'—':memory(total,avail)}
+  ];
 }
-function systemMeter(key,label,val,pct){
-  var p=Number(pct);
-  if(!isFinite(p))p=0;
-  p=Math.max(0,Math.min(100,Math.round(p)));
-  return E('div',{'class':'dm-system-meter','data-dm-meter':key},[
-    E('div',{'class':'dm-system-meter-head'},[
-      E('span',{},label),
-      E('strong',{},val)
-    ]),
-    E('div',{'class':'dm-system-meter-track'},[E('i',{'style':'width:'+p+'%'})])
+function systemMeter(item){
+  return E('div',{'class':'dm-system-meter','data-dm-meter':item.key},[
+    E('div',{'class':'dm-system-meter-head'},[E('span',{},item.label),E('strong',{},item.value)]),
+    E('div',{'class':'dm-system-meter-track','aria-hidden':'true'},[E('i',{'style':'width:'+(item.pct||0)+'%'})])
   ]);
 }
 function internetStatusBadge(){
@@ -8012,44 +8037,41 @@ function renderInternetStatus(root){
   if(state.internetPollBusy)badgeNode.setAttribute('aria-busy','true');
   else badgeNode.removeAttribute('aria-busy');
   var label=badgeNode.querySelector('.dm-internet-reading');
-  var text=check==null?'нет данных':check.error?'не удалось проверить':live?
-    (check.latency?check.latency+' мс · отвечает':'отвечает'):'нет ответа';
+  var text=check==null?(state.internetPollBusy?'Проверяю…':'Нет данных'):check.error?'Не удалось проверить':live?'Связь подтверждена':'Связь не подтверждена';
   if(label.textContent!==text)label.textContent=text;
+  var ping=root.querySelector('#dm-runtime-ping');
+  var latency=live&&/^<?[0-9]+(?:[.][0-9]+)?$/.test(String(check.latency||''))?check.latency+' мс':'—';
+  if(ping&&ping.textContent!==latency)ping.textContent=latency;
 }
 function buildSystemCard(st){
   st=st||{};
-  var b=state.boardInfo||{};
-  var memTotal=boardMemoryKb(b,'total');
-  var memAvail=boardMemoryAvailableKb(b);
-  if(memTotal===null&&st.memory_total_kb!==undefined)memTotal=Number(st.memory_total_kb);
-  if(memAvail===null&&st.memory_available_kb!==undefined)memAvail=Number(st.memory_available_kb);
-  var up=(b&&b.uptime!==undefined&&b.uptime!==null)?Number(b.uptime):Number(st.uptime);
-  var cpu=isFinite(state.runtimeCpuLoad)?state.runtimeCpuLoad:loadPercent(st.load1,st.cpu_count);
-  var ipv4=st.ipv4==='yes'?badge('dm-ok','есть'):badge('dm-bad','нет');
-  var ipv6=st.ipv6==='yes'?badge('dm-ok','маршрут есть'):badge('dm-off','нет маршрута по умолчанию');
-  var left=[
-    row('Модель',shortVal(st.model)),
-    row('Архитектура',shortVal(st.arch)),
-    row('Платформа',shortVal(st.target)),
-    row('OpenWrt',shortVal(st.openwrt)),
-    row('Время работы',E('span',{'id':'dm-runtime-uptime','class':'dm-uptime'},uptime(up))),
-    row('Пинг до ya.ru',E('span',{'id':'dm-runtime-internet'},internetStatusBadge())),
-    row('IPv4',E('span',{'id':'dm-runtime-ipv4'},ipv4)),
-    row('IPv6',E('span',{'id':'dm-runtime-ipv6'},ipv6)),
-    row('LAN',shortVal(st.lan))
-  ];
-  var meters=[];
-  if(isFinite(cpu))meters.push(systemMeter('cpu','Нагрузка ЦП',Math.round(cpu)+'%',cpu));
-  if(isFinite(memTotal)&&memTotal>0&&isFinite(memAvail)){
-    var mp=memoryPercent(memTotal,memAvail);
-    if(mp!==null)meters.push(systemMeter('ram','ОЗУ',memory(memTotal,memAvail),mp));
+  var ipv4=st.ipv4==='yes'?badge('dm-ok','есть'):badge('dm-off',st.ipv4==='no'?'нет':'нет данных');
+  var ipv6=st.ipv6==='yes'?badge('dm-ok','маршрут есть'):badge('dm-off',st.ipv6==='no'?'нет маршрута по умолчанию':'нет данных');
+  function section(title,cls,children){
+    return E('div',{'class':'dm-system-section '+cls},[E('h4',{'class':'dm-system-caption'},title)].concat(children));
   }
-  if(!meters.length)meters.push(E('div',{'class':'dm-system-hint'},'Системные метрики пока недоступны.'));
+  var up=state.runtimeUptimeAt?state.runtimeUptimeBase+Math.max(0,Math.floor((Date.now()-state.runtimeUptimeAt)/1000)):st.uptime;
   var panel=E('div',{'class':'dm-card dm-system-card','id':'dm-system-card'},[
     E('h3',{},'Система'),
     E('div',{'class':'dm-system-layout'},[
-      E('div',{'class':'dm-system-rows'},left),
-      E('div',{'class':'dm-system-meters'},meters)
+      section('Подключение','dm-system-connection',[
+        row('Интернет',E('span',{'id':'dm-runtime-internet'},internetStatusBadge())),
+        row('Пинг с роутера',E('strong',{'id':'dm-runtime-ping','class':'dm-system-ping'},'—')),
+        E('div',{'class':'dm-system-hint'},'Автопроверка по IP, не проверка сайтов или DNS.'),
+        E('div',{'class':'dm-system-protocols'},[
+          row('IPv4',E('span',{'id':'dm-runtime-ipv4'},ipv4)),
+          row('IPv6',E('span',{'id':'dm-runtime-ipv6'},ipv6))
+        ])
+      ]),
+      section('Роутер','dm-system-rows',[
+        row('Модель',shortVal(st.model)),
+        row('OpenWrt',shortVal(st.openwrt)),
+        row('Архитектура',shortVal(st.arch)),
+        row('Платформа',shortVal(st.target)),
+        row('LAN',shortVal(st.lan)),
+        row('Время работы',E('span',{'id':'dm-runtime-uptime','class':'dm-uptime'},uptime(up)))
+      ]),
+      section('Ресурсы','dm-system-meters',systemReadings(st).map(systemMeter))
     ])
   ]);
   renderInternetStatus(panel);
@@ -8059,16 +8081,13 @@ function renderSystemCard(root){
   if(!rootAlive(root))return;
   var old=root.querySelector('#dm-system-card');
   if(!old)return;
-  var next=buildSystemCard(window.dmState||{});
-  var current=old.querySelector('.dm-system-meters'), incoming=next.querySelector('.dm-system-meters');
-  var meters=Array.from(current.querySelectorAll('[data-dm-meter]'));
-  var values=Array.from(incoming.querySelectorAll('[data-dm-meter]'));
-  if(meters.length!==values.length||meters.some(function(node,i){
-    return node.getAttribute('data-dm-meter')!==values[i].getAttribute('data-dm-meter');
-  }))current.replaceWith(incoming);
-  else meters.forEach(function(node,i){
-    node.querySelector('.dm-system-meter-head strong').textContent=values[i].querySelector('.dm-system-meter-head strong').textContent;
-    node.querySelector('.dm-system-meter-track i').style.width=values[i].querySelector('.dm-system-meter-track i').style.width;
+  systemReadings(window.dmState||{}).forEach(function(item){
+    var node=old.querySelector('[data-dm-meter="'+item.key+'"]');
+    if(!node)return;
+    var label=node.querySelector('.dm-system-meter-head strong'), bar=node.querySelector('.dm-system-meter-track i');
+    var width=(item.pct||0)+'%';
+    if(label.textContent!==item.value)label.textContent=item.value;
+    if(bar.style.width!==width)bar.style.width=width;
   });
   tickLocalUptime(root);
 }
@@ -12670,7 +12689,7 @@ function toggleLogAuto(root){
 var autoStatusTimer=null;
 var uptimeTimer=null;
 var fullStatusTimer=null;
-var dashboardPollTimer=null;
+var dashboardPollTimer=null, dashboardVisibility=null;
 function stopAutoStatus(){
   if(logAutoTimer){clearInterval(logAutoTimer);logAutoTimer=null;}
   state.logAuto=false;
@@ -12678,6 +12697,7 @@ function stopAutoStatus(){
   if(uptimeTimer){clearInterval(uptimeTimer);uptimeTimer=null;}
   if(fullStatusTimer){clearInterval(fullStatusTimer);fullStatusTimer=null;}
   if(dashboardPollTimer){clearInterval(dashboardPollTimer);dashboardPollTimer=null;}
+  if(dashboardVisibility){document.removeEventListener('visibilitychange',dashboardVisibility);dashboardVisibility=null;}
 }
 function syncLocalUptime(root,sec){
   var n=Number(sec);
@@ -12694,32 +12714,22 @@ function tickLocalUptime(root){
   var node=root.querySelector('#dm-runtime-uptime');
   if(node)node.textContent=uptime(value);
 }
-function applyRuntime(rt){
-  if(!rt)return;
-  var cl=Number(rt.cpu_load);
-  if(isFinite(cl))state.runtimeCpuLoad=Math.max(0,Math.min(100,cl));
+function applyRuntime(root,rt){
+  if(!rt||rt.ok===false)return;
+  var cl=systemReading(rt.cpu_load), total=systemReading(rt.memory_total_kb), avail=systemReading(rt.memory_available_kb);
+  var up=systemReading(rt.uptime);
+  if(cl!==null)state.runtimeCpuLoad=Math.min(100,cl);
+  if(total>0&&avail!==null){state.runtimeMemoryTotal=total;state.runtimeMemoryAvailable=avail;}
+  if(up!==null&&up>0)syncLocalUptime(root,up);
 }
-function applyBoardInfo(root,b){
-  if(!b||typeof b!=='object')return;
-  state.boardInfo=b;
-  var up=Number(b.uptime);
-  if(isFinite(up)&&up>=0)syncLocalUptime(root,up);
-  var totalKb=boardMemoryKb(b,'total'),availKb=boardMemoryAvailableKb(b);
-  if(isFinite(totalKb)&&totalKb>0)state.runtimeMemoryTotal=totalKb;
-  if(isFinite(availKb)&&availKb>=0)state.runtimeMemoryAvailable=availKb;
-}
-function pollSystem(root,includeBoard){
+function pollSystem(root){
   if(!rootAlive(root)||document.hidden||currentRoute()!=='dashboard'||state.systemPollBusy)return Promise.resolve();
   state.systemPollBusy=true;
   var panel=root.querySelector('.dm-dns-flow[data-dm-flow-enabled="0"]');
-  return Promise.all([
-    includeBoard===false?Promise.resolve(null):callBoardInfo().catch(function(){return null;}),
-    callRuntime(panel?1:0).catch(function(){return null;})
-  ]).then(function(v){
+  return callRuntime(panel?1:0).then(function(rt){
     if(!rootAlive(root)||document.hidden||currentRoute()!=='dashboard')return;
-    if(v[0])applyBoardInfo(root,v[0]);
-    if(v[1])applyRuntime(v[1]);
-    if(panel)applyDnsFlowOverview(root,panel,v[1]);
+    applyRuntime(root,rt);
+    if(panel)applyDnsFlowOverview(root,panel,rt);
     renderSystemCard(root);
   }).catch(function(){}).then(function(){
     state.systemPollBusy=false;
@@ -12728,6 +12738,7 @@ function pollSystem(root,includeBoard){
 function pollConnectivity(root){
   if(!rootAlive(root)||document.hidden||currentRoute()!=='dashboard'||state.internetPollBusy)return;
   state.internetPollBusy=true;
+  state.internetProbeStarted=Date.now();
   renderInternetStatus(root);
   return callConnectivity().then(function(result){
     state.internetCheck=result&&result.ok?result:{error:true};
@@ -12738,10 +12749,15 @@ function pollConnectivity(root){
 }
 function startAutoStatus(root){
   stopAutoStatus();
-  state.systemPollBusy=false;
   var tick=0;
   var watchdogPollBusy=false;
   if(currentRoute()==='dashboard'){pollSystem(root);pollConnectivity(root);pollDnsFlow(root);}
+  dashboardVisibility=function(){
+    if(!rootAlive(root)||document.hidden||currentRoute()!=='dashboard')return;
+    pollSystem(root);
+    if(!state.internetProbeStarted||Date.now()-state.internetProbeStarted>=15000)pollConnectivity(root);
+  };
+  document.addEventListener('visibilitychange',dashboardVisibility);
   dashboardPollTimer=setInterval(function(){
     if(!rootAlive(root)){
       stopAutoStatus();
@@ -12751,7 +12767,7 @@ function startAutoStatus(root){
     if(document.hidden||(route!=='dashboard'&&route!=='doh'))return;
     tick++;
     if(route==='dashboard')tickLocalUptime(root);
-    if(route==='dashboard'&&tick%5===0){pollSystem(root,tick%15===0);pollDnsFlow(root);}
+    if(route==='dashboard'&&tick%5===0){pollSystem(root);pollDnsFlow(root);}
     if(route==='dashboard'&&tick%15===0)pollConnectivity(root);
     if(tick%30===0&&!watchdogPollBusy){
       watchdogPollBusy=true;
@@ -12953,7 +12969,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.122
+// DNS Manager LuCI version: 3.30.123
 return view.extend({
   load: DM.load,
   render: DM.render,

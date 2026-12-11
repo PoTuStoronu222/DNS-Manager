@@ -15,7 +15,7 @@ const overview=extract('function renderOverview(root,st){','function resolverRow
 if(overview.includes("card('Общий набор'")||!overview.includes('overview.insertBefore(statusCard'))throw Error('dashboard pool card was not removed');
 if(!extract('function buildVersionsCard','function repaintVersionsCard').includes('dm-versions-scan')||!src.includes('@keyframes dm-version-sweep'))throw Error('version check has no activity strip');
 const meters=extract('function renderSystemCard(root){','/* The saved slot configuration');
-if(meters.includes('old.replaceWith(')||!meters.includes('.style.width=values[i]'))throw Error('system meters must update without replacing the card');
+if(meters.includes('old.replaceWith(')||!meters.includes('bar.style.width=width')||meters.includes('buildSystemCard('))throw Error('system meters must update without replacing the card');
 const primer=extract('function renderOverviewMapPlaceholder(root){','function renderOverview(root,st){');
 if(!primer.includes('buildDnsFlow({__dmFlowPreview:true},false)')||!overview.includes('statusCard=existing;'))throw Error('map must render before status and survive an ordinary refresh');
 const connectivity=extract('function pollConnectivity(root){','function startAutoStatus(root){');
@@ -23,29 +23,50 @@ if((connectivity.match(/renderInternetStatus\(root\)/g)||[]).length!==2)throw Er
 if(!src.includes('.dm-system-card .dm-system-meter-track i{transition:none}'))throw Error('system meters ignore reduced motion');
 const internet=extract('function renderInternetStatus(root){','function buildSystemCard(st){');
 let badgeClass='', classWrites=0;
-const label={textContent:''},badgeNode={attrs:{},querySelector:()=>label,
+const label={textContent:''},ping={textContent:''},badgeNode={attrs:{},querySelector:()=>label,
   get className(){return badgeClass;},set className(value){classWrites++;badgeClass=value;},
   setAttribute(n,v){this.attrs[n]=v;},removeAttribute(n){delete this.attrs[n];}};
 const internetCtx={state:{internetPollBusy:true,internetCheck:{reachable:true,latency:'8.1'}}};
-const root={querySelector:s=>{if(s!=='#dm-runtime-internet .dm-badge')throw Error('badge replaced');return badgeNode;}};
+const root={querySelector:s=>{if(s==='#dm-runtime-ping')return ping;if(s!=='#dm-runtime-internet .dm-badge')throw Error('badge replaced');return badgeNode;}};
 vm.createContext(internetCtx);
 vm.runInContext(internet,internetCtx);
 internetCtx.renderInternetStatus(root);
-if(!badgeNode.className.includes('dm-system-live')||label.textContent!=='8.1 мс · отвечает')throw Error('polling hid the last network reading');
+if(!badgeNode.className.includes('dm-system-live')||label.textContent!=='Связь подтверждена'||ping.textContent!=='8.1 мс')throw Error('polling hid the last network reading');
 internetCtx.state.internetPollBusy=false;
 internetCtx.state.internetCheck.latency='9.0';
 internetCtx.renderInternetStatus(root);
-if(!badgeNode.className.includes('dm-system-live')||label.textContent!=='9.0 мс · отвечает'||badgeNode.attrs['aria-busy'])throw Error('updating the reading changed the animation state');
+if(!badgeNode.className.includes('dm-system-live')||label.textContent!=='Связь подтверждена'||ping.textContent!=='9.0 мс'||badgeNode.attrs['aria-busy'])throw Error('updating the reading changed the animation state');
 if(classWrites!==1)throw Error('polling restarted the live indicator');
-for(const [check,notice] of [[{reachable:false},'нет ответа'],[{error:true},'не удалось проверить']]){
+for(const [check,notice] of [[{reachable:false},'Связь не подтверждена'],[{error:true},'Не удалось проверить']]){
   internetCtx.state.internetCheck=check;
   internetCtx.renderInternetStatus(root);
-  if(badgeNode.className.includes('dm-system-live')||label.textContent!==notice)throw Error('failed check still animates as online');
+  if(badgeNode.className.includes('dm-system-live')||label.textContent!==notice||ping.textContent!=='—')throw Error('failed check still animates as online');
 }
 if(!src.includes('.dm-system-live .dm-dot:after{content:none;animation:none}'))throw Error('internet pulse ignores reduced motion');
 internetCtx.state.internetCheck=null;
 internetCtx.renderInternetStatus(root);
-if(label.textContent!=='нет данных'||badgeNode.className.includes('dm-system-live'))throw Error('first poll implies a result');
+if(label.textContent!=='Нет данных'||badgeNode.className.includes('dm-system-live'))throw Error('first poll implies a result');
+{
+  const c={state:{runtimeCpuLoad:null,runtimeMemoryTotal:null,runtimeMemoryAvailable:null},
+    rootAlive:()=>true,document:{hidden:false},currentRoute:()=> 'dashboard',
+    syncLocalUptime:()=>{},renderSystemCard:()=>{},applyDnsFlowOverview:()=>{},loadPercent:()=>null,
+    memory:(t,a)=>t-a+' kB',memoryPercent:(t,a)=>Math.round((t-a)*100/t)};
+  let calls=0;
+  c.callRuntime=()=>{calls++;return Promise.resolve({ok:true,cpu_load:29,memory_total_kb:4096,memory_available_kb:calls===1?2048:1024,uptime:10});};
+  vm.createContext(c);
+  vm.runInContext(extract('function systemReading(', 'function systemMeter('),c);
+  vm.runInContext(extract('function applyRuntime(root,rt)', 'function pollConnectivity(root)'),c);
+  const check=(ok,msg)=>{if(!ok)throw Error(msg);};
+  (async()=>{
+    check(c.systemReadings({})[0].value==='—','unknown CPU must not show false 0');
+    await c.pollSystem({querySelector:()=>null});
+    check(c.systemReadings({memory_total_kb:1000,memory_available_kb:200})[1].value==='2048 kB','resources must use runtime values');
+    const pending=c.pollSystem({querySelector:()=>null});await c.pollSystem({querySelector:()=>null});await pending;
+    check(calls===2&&c.systemReadings({})[1].value==='3072 kB','RAM must update from same RPC without overlap');
+    c.document.hidden=true;await c.pollSystem({querySelector:()=>null});
+    check(calls===2,'hidden tab still polls runtime');
+  })().catch(e=>{console.error(e);process.exitCode=1;});
+}
 const choiceCtx={state:{busy:true,busySetting:'force',busySettingValue:0}};
 vm.createContext(choiceCtx);
 vm.runInContext(extract('function pendingSettingChoice(', 'function setSettingFeedback('),choiceCtx);

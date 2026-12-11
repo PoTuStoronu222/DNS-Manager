@@ -3436,6 +3436,7 @@ sh tests/dnssec-local-retry-dispatch-test.sh || fail "DNSSEC local retry dispatc
 if command -v dig >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then python3 tests/dnssec-real-dig-test.py || fail "DNSSEC real-dig probe test"; fi
 sh tests/domain-diagnostic-test.sh || fail "domain diagnostic test"
 sh tests/hdp-query-log-test.sh || fail "HTTPS DNS query log settings"
+sh tests/system-connectivity-test.sh || fail "system connectivity fallback"
 sh tests/test-uninstall-regression.sh || fail "uninstall regression tests"
 
 printf '%s\n' "All DNS Manager regression checks passed."
