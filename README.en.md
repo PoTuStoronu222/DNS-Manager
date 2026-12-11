@@ -1,6 +1,6 @@
 <div align="center">
 
-[Русский](README.md) · **English**
+[Русский](README.md) · **English** · [Project website](https://potustoronu222.github.io/DNS-Manager/en/)
 
 # DNS Manager for OpenWrt
 
@@ -24,7 +24,7 @@ DNS-over-HTTPS and DNSCrypt in LuCI: choose resolvers, configure DNS for your de
 
 ## Installation
 
-Connect to your OpenWrt router over SSH as `root` and run:
+Connect to your OpenWrt router over SSH as `root`. You can also copy the command from the [installation page](https://potustoronu222.github.io/DNS-Manager/en/install/):
 
 ```sh
 wget -O /tmp/dns-manager-luci.sh https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/main/dns-manager-luci.sh && DNS_MANAGER_SOURCE_REF=main sh /tmp/dns-manager-luci.sh install
@@ -74,7 +74,13 @@ Automatic selection in the **No filtering** profile uses the [signed DNSCrypt pu
 | **DNS catalog** | Resolver search, filters, testing, and manual selection. |
 | **Log** | DNS queries separate from events and errors. |
 
-On the Overview tab, System checks reachability from the router when opened and about every 5 seconds while visible. If a probe gets no reply, it tries another address. Ping does not test DNS or website availability. CPU and memory update in one request about every 5 seconds.
+### System: connectivity and resource usage
+
+![System card showing connectivity, ping, and smooth CPU and memory meter updates](docs/readme/luci-system-en.gif)
+
+On **Overview**, the **System** card checks connectivity from the router when opened and about every **5 seconds** while visible. Ping uses IP addresses and tries an alternate address if the first does not reply. Latency is shown with up to one decimal place. The gently pulsing green indicator means connectivity was confirmed; it does not represent live traffic. If there are no replies, LuCI shows that reachability could not be confirmed, not that the internet is down. This check does not measure website or DNS availability.
+
+CPU and memory use one request about every **5 seconds**. The meters ease to the new readings without flashing the numbers, and follow the system’s reduced-motion preference.
 
 ## DNS catalog
 
@@ -112,7 +118,7 @@ For `.ru`, `.su`, `.рф`, `.by`, `.kz`, and selected domains used by Russian se
 
 ## Logs and diagnostics
 
-![Searching DNS queries by domain in the LuCI log](docs/readme/luci-journal-en.gif)
+![Filtering the LuCI query log by operator, resolver, and cached replies](docs/readme/luci-journal-en.gif)
 
 **DNS queries** and **Events and errors** are separate in **Log**. Query logging must be enabled separately. Domain search and grouping use the last 10,000 available entries and show up to 160 results. The actual history depends on log size; the temporary DNSCrypt log is cleared on reboot. Result and source filters narrow only the loaded rows, without changing the raw log. **Hide clients** hides client identities and the raw lines on the DNS queries tab. Domains, sources, and the separate events tab are unchanged; it does not erase the router log.
 
