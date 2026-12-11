@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.109
+# Version: 3.30.110
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.109"
+VERSION="3.30.110"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2424,7 +2424,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.109"
+SELF_VERSION="3.30.110"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7101,7 +7101,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.109
+// DNS Manager LuCI common module version: 3.30.110
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7744,6 +7744,7 @@ function injectStyle(root){
     '.dm-bootstrap-extra{display:grid;gap:5px}.dm-bootstrap-extra .dm-input{width:min(100%,42rem)}.dm-bootstrap-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}.dm-bootstrap-count{margin-inline-end:auto;font-size:12px;opacity:.75;font-variant-numeric:tabular-nums}.dm-bootstrap-count.is-over{color:var(--dm-catalog-error);opacity:1}'+
     '@media(max-width:600px){.dm-bootstrap-mode{grid-template-columns:minmax(0,1fr)}.dm-bootstrap-actions{justify-content:flex-start}}'+
     '@media(prefers-reduced-motion:no-preference){.dm-bootstrap-custom:not([hidden]){animation:dm-feedback-in .36s var(--dm-motion-ease) both}.dm-bootstrap-option{transition:border-color .28s var(--dm-motion-ease),background-color .28s var(--dm-motion-ease),opacity .24s var(--dm-motion-ease)}}';
+  css += '.dm-catalog-country{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin:9px 0 7px}.dm-catalog-country>label{font-size:12px;font-weight:650}.dm-catalog-country>select{min-width:min(100%,180px);max-width:100%;margin:0;transition:border-color .33s ease,background .33s ease}.dm-catalog-country>select:focus-visible{outline:2px solid var(--dm-catalog-accent);outline-offset:2px}@media(prefers-reduced-motion:reduce){.dm-catalog-country>select{transition:none}}';
   css += '.dm-crypt-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:7px}.dm-crypt-status-tile,.dm-crypt-pool-info{display:grid;justify-items:start;gap:4px;padding:8px 10px;border:1px solid var(--design-line);border-radius:8px;min-width:0;background:color-mix(in srgb,var(--design-line) 18%,transparent);animation:dm-dns53-enter .44s ease both}.dm-crypt-pool-info{margin-top:8px}.dm-crypt-pool-info>.dm-doh-list{width:100%}.dm-crypt-pool-info .dm-mini{margin:0}.dm-wrap .dm-profile-seg .dm-profile-count{display:inline-block;margin-left:5px;padding:1px 5px;border-radius:4px;font-size:10px;font-weight:650;white-space:nowrap;color:var(--dm-catalog-accent);background:rgba(95,154,224,.13)}.dm-wrap .dm-profile-seg>.cbi-button{transition:background .34s ease,border-color .34s ease,box-shadow .34s ease}@media(prefers-reduced-motion:reduce){.dm-crypt-status-tile,.dm-crypt-pool-info{animation:none}.dm-wrap .dm-profile-seg>.cbi-button{transition:none}}';
   css += '.dm-dns53-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:10px}.dm-dns53-section{min-width:0;padding:10px;border:1px solid var(--design-line);border-radius:10px;background:color-mix(in srgb,var(--design-line) 22%,transparent)}.dm-dns53-section h4{margin:0 0 7px;font-size:12px}.dm-dns53-listener,.dm-dns53-route{padding:7px 8px;display:flex;align-items:center;gap:8px;min-width:0;border-radius:7px;transition:background .34s ease;animation:dm-dns53-enter .44s ease both}.dm-dns53-listener:hover,.dm-dns53-route:hover{background:color-mix(in srgb,var(--dm-catalog-accent) 9%,transparent)}.dm-dns53-listener{justify-content:space-between;flex-wrap:wrap;overflow-wrap:anywhere}.dm-dns53-chips{display:flex;gap:4px}.dm-dns53-proto,.dm-dns53-targets code{border-radius:5px;padding:2px 6px;background:rgba(95,154,224,.13);color:var(--dm-catalog-accent);overflow-wrap:anywhere}.dm-dns53-route{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1.35fr)}.dm-dns53-route+.dm-dns53-route{border-top:1px solid var(--design-line)}.dm-dns53-scope,.dm-dns53-targets{display:grid;justify-items:start;gap:3px;min-width:0;overflow-wrap:anywhere}.dm-dns53-wire{color:var(--dm-catalog-accent);opacity:.75}.dm-dns53-note{margin:8px 0 0}@keyframes dm-dns53-enter{from{opacity:.6;transform:translateY(3px)}to{opacity:1;transform:none}}@media(max-width:720px){.dm-dns53-layout{grid-template-columns:minmax(0,1fr)}}@media(prefers-reduced-motion:reduce){.dm-dns53-listener,.dm-dns53-route{animation:none;transition:none}}';
   css += '.dm-policy-choice{margin-top:10px}.dm-wrap .dm-profile-seg{display:flex;flex-wrap:wrap;gap:6px}.dm-wrap .dm-profile-seg>.cbi-button{flex:1 0 auto;min-width:0;max-width:100%;margin:0;min-height:36px;padding:5px 10px;white-space:normal;line-height:1.3;justify-content:center}.dm-profile-seg>.dm-policy-draft{border-color:var(--dm-catalog-accent)!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dm-catalog-accent) 24%,transparent)}.dm-policy-pending{color:var(--dm-catalog-accent);margin:6px 0 0}'+
@@ -12195,10 +12196,24 @@ function catalogCategory(){
 function catalogCountryControls(root,data){
   if(state.category!=='all')return null;
   var labels={all:'Все страны',any:'Страна не указана',global:'По всему миру',asia:'Азия',eu:'Европа',ru:'Россия',us:'США',bg:'Болгария',br:'Бразилия',cl:'Чили',dk:'Дания',ee:'Эстония',ge:'Грузия',ie:'Ирландия',gr:'Греция',hk:'Гонконг',is:'Исландия',kr:'Южная Корея',la:'Лаос',lt:'Литва',lv:'Латвия',mu:'Маврикий',mx:'Мексика',my:'Малайзия',ng:'Нигерия',nz:'Новая Зеландия',pk:'Пакистан',sk:'Словакия',tr:'Турция',tw:'Тайвань',ua:'Украина',vn:'Вьетнам',za:'ЮАР',bd:'Бангладеш',in:'Индия',al:'Албания',gb:'Великобритания',uk:'Великобритания',by:'Беларусь',cn:'Китай',id:'Индонезия',de:'Германия',fr:'Франция',nl:'Нидерланды',ca:'Канада',au:'Австралия',at:'Австрия',be:'Бельгия',ch:'Швейцария',cz:'Чехия',es:'Испания',fi:'Финляндия',hu:'Венгрия',it:'Италия',jp:'Япония',md:'Молдова',no:'Норвегия',pl:'Польша',pt:'Португалия',ro:'Румыния',rs:'Сербия',se:'Швеция',sg:'Сингапур'};
-  var codes=(data.regions||[]).filter(function(code){return code!=='ru';}).sort(function(a,b){return (labels[a]||a).localeCompare(labels[b]||b,'ru');});
-  var buttons=E('div',{'class':'dm-seg'});
-  ['all'].concat(codes).forEach(function(code){buttons.appendChild(btn(labels[code]||code.toUpperCase(),state.catalogCountry===code?'active cbi-button':'cbi-button',function(){if(state.catalogLoading)return;clearCatalogCheckResult();state.catalogCountry=code;state.offset=0;state.catalogOpenGroups={};loadCatalog(root);},{disabled:!!state.catalogLoading||catalogFilterCheckActive(),'aria-pressed':state.catalogCountry===code?'true':'false'}));});
-  return E('div',{},[E('div',{'class':'dm-mini'},'Страна сервера'),buttons]);
+  var codes=(Array.isArray(data.regions)?data.regions:[]).filter(function(code,i,all){return code!=='ru'&&code!=='all'&&/^[a-z]{2,6}$/.test(code)&&all.indexOf(code)===i;});
+  var selected=state.catalogCountry||'all';
+  if(selected!=='all'&&codes.indexOf(selected)<0)codes.push(selected);
+  codes.sort(function(a,b){return (labels[a]||a).localeCompare(labels[b]||b,'ru');});
+  var attrs={'id':'dm-catalog-country','class':'cbi-input-select','change':function(ev){
+    var code=ev.target.value;
+    if(state.catalogLoading||catalogFilterCheckActive()||code===selected||(code!=='all'&&codes.indexOf(code)<0))return;
+    clearCatalogCheckResult();state.catalogCountry=code;state.offset=0;state.catalogOpenGroups={};loadCatalog(root);
+  }};
+  if(state.catalogLoading||catalogFilterCheckActive())attrs.disabled=true;
+  var options=['all'].concat(codes).map(function(code){
+    var item={'value':code};if(code===selected)item.selected='selected';
+    return E('option',item,labels[code]||code.toUpperCase());
+  });
+  return E('div',{'class':'dm-catalog-country'},[
+    E('label',{'for':'dm-catalog-country'},'Страна сервера'),
+    E('select',attrs,options)
+  ]);
 }
 function loadCatalog(root){
   if(state.catalogLoading)return Promise.resolve();
@@ -12488,7 +12503,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.109
+// DNS Manager LuCI version: 3.30.110
 return view.extend({
   load: DM.load,
   render: DM.render,

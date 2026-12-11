@@ -96,3 +96,19 @@ if(!resultRow.includes('preview?null:')||!resultRow.includes('].filter(Boolean)'
   if(!JSON.stringify(a).includes('Локальный порт 5354')||!JSON.stringify(a).includes('не фактический путь запросов'))throw Error('port 53 must explain its evidence');
   if(!JSON.stringify(card.dnsPortCard({dns53_listeners:[]})).includes('Не удалось прочитать правила nftables'))throw Error('missing diagnostics must not be reported as empty rules');
 }
+
+{
+  const vm=require('vm'),state={category:'all',catalogCountry:'all',offset:30,catalogOpenGroups:{old:true}},calls=[];
+  const ctx={state,E:(tag,attrs,children)=>({tag,attrs,children}),catalogFilterCheckActive:()=>false,clearCatalogCheckResult:()=>calls.push('clear'),loadCatalog:()=>calls.push('load')};
+  vm.createContext(ctx);
+  vm.runInContext(extract('function catalogCountryControls','function loadCatalog'),ctx);
+  const c=ctx.catalogCountryControls({}, {regions:['all','us','de','de','ru','any']}).children[1];
+  if(c.tag!=='select'||c.children.length!==4||c.children[0].attrs.value!=='all')throw Error('countries must be compact, deduplicated and retain all countries');
+  c.attrs.change({target:{value:'de'}});
+  if(state.catalogCountry!=='de'||state.offset!==0||Object.keys(state.catalogOpenGroups).length||calls.join(',')!=='clear,load')throw Error('country change failed to reload the first page');
+  state.catalogLoading=true;
+  const next=ctx.catalogCountryControls({}, {regions:['us']}).children[1];
+  if(!next.attrs.disabled||!next.children.some(o=>o.attrs.value==='de'&&o.attrs.selected))throw Error('country filter lost its selected value while refreshing');
+  next.attrs.change({target:{value:'us'}});
+  if(state.catalogCountry!=='de')throw Error('country changed during loading');
+}
