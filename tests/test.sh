@@ -2982,8 +2982,8 @@ grep -Fq 'watchdog_apply_values "$_interval" "$_threshold" "$_repair_cooldown" "
 
 grep -q "method:'set_watchdog_setting'" "$tmp/common.js" || fail "LuCI does not use the single-parameter watchdog RPC"
 grep -Fq "method:'set_watchdog_setting', params:['name','value']" "$tmp/common.js" || fail "single-parameter watchdog RPC contract mismatch"
-if grep -q 'var callWatchdogSetting = ' "$tmp/common.js"; then
-    fail "LuCI still defines the per-setting watchdog RPC"
+if grep -q 'var callWatchdogSettings = ' "$tmp/common.js"; then
+    fail "LuCI uses a batch RPC for its single editable watchdog setting"
 fi
 awk '/^function watchdogCard\(root,st\)\{/,/^function renderTestAgeCommon/' "$tmp/common.js" > "$tmp/watchdog_card.js"
 save_count="$(grep -o 'Сохранить' "$tmp/watchdog_card.js" | wc -l | tr -d ' ')"
