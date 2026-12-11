@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.112
+# Version: 3.30.113
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.112"
+VERSION="3.30.113"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2424,7 +2424,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.112"
+SELF_VERSION="3.30.113"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6238,6 +6238,7 @@ log_json() {
             if (engine=="dnscrypt" && NF>=5) {
               client=$2; domain=$3; kind=$4; result=$5
               if ($8=="cached:1") { result=result ":cache"; sub(/	cached:1$/, "  ·  кэш DNSCrypt",line) }
+              if ($8!="cached:1") result=result SUBSEP $7
               if ($8=="cached:0") sub(/	cached:0$/, "",line)
             }
             else if (engine=="dnsmasq") {
@@ -6285,9 +6286,11 @@ $_proxy_log"
     # Never expose an old query file after logging has been disabled or the engine changed.
     _query_log=""
     _query_status=unsupported
+    _query_engine=dnsmasq
     if [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null || :)" = dnscrypt-proxy2 ] &&
        [ "$(uci -q get dns-manager.global.dc_query_log 2>/dev/null || :)" = 1 ]; then
         _query_status=enabled
+        _query_engine=dnscrypt
         if [ -r /tmp/dns-manager-dnscrypt-query.log ]; then
             _query_log="$(tail -n 10000 /tmp/dns-manager-dnscrypt-query.log 2>/dev/null | dnscrypt_query_normalize | query_log_format dnscrypt || true)"
         fi
@@ -6302,6 +6305,7 @@ $_proxy_log"
     printf '{"ok":true'; page_header_json
     printf ',"log":'; json_quote "$_log_text"
     printf ',"query_log":'; json_quote "$_query_log"
+    printf ',"query_engine":'; json_quote "$_query_engine"
     printf ',"query_status":'; json_quote "$_query_status"; printf '}'
 }
 
@@ -7118,7 +7122,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.112
+// DNS Manager LuCI common module version: 3.30.113
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7763,6 +7767,7 @@ function injectStyle(root){
     '.dm-bootstrap-extra{display:grid;gap:5px}.dm-bootstrap-extra .dm-input{width:min(100%,42rem)}.dm-bootstrap-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}.dm-bootstrap-count{margin-inline-end:auto;font-size:12px;opacity:.75;font-variant-numeric:tabular-nums}.dm-bootstrap-count.is-over{color:var(--dm-catalog-error);opacity:1}'+
     '@media(max-width:600px){.dm-bootstrap-mode{grid-template-columns:minmax(0,1fr)}.dm-bootstrap-actions{justify-content:flex-start}}'+
     '@media(prefers-reduced-motion:no-preference){.dm-bootstrap-custom:not([hidden]){animation:dm-feedback-in .36s var(--dm-motion-ease) both}.dm-bootstrap-option{transition:border-color .28s var(--dm-motion-ease),background-color .28s var(--dm-motion-ease),opacity .24s var(--dm-motion-ease)}}';
+  css += ".dm-journal [hidden]{display:none!important}.dm-journal-tabs,.dm-journal-toolbar,.dm-journal-filter{display:flex;align-items:center;flex-wrap:wrap;gap:7px;min-width:0}.dm-journal-tabs{margin-bottom:10px}.dm-journal-toolbar{margin-bottom:7px}.dm-journal-filter{flex:1 1 420px}.dm-journal-filter input.dm-input{flex:1 1 175px;width:auto;min-width:0;margin:0}.dm-journal-hint{margin:6px 0 10px}.dm-journal-scroll{max-height:min(56vh,490px);overflow:auto;border:1px solid var(--design-line,#77889955);border-radius:11px;scrollbar-gutter:stable;overflow-anchor:none}.dm-journal-table{border-collapse:separate;border-spacing:0;table-layout:fixed;width:100%;margin:0;font:inherit;font-size:12px}.dm-journal-table :is(th,td){padding:8px 10px;overflow-wrap:anywhere;text-align:left;border:0;border-bottom:1px solid var(--design-line,#77889955);vertical-align:middle}.dm-journal-table thead th{position:sticky;z-index:1;top:0;background:var(--design-panel,var(--background-color-medium,#20252b));font-weight:650}.dm-journal-table tbody tr:last-child td{border-bottom:0}.dm-journal-queries th:nth-child(1),.dm-journal-events th:nth-child(1){width:82px}.dm-journal-queries th:nth-child(3){width:75px}.dm-journal-queries th:nth-child(4),.dm-journal-events th:nth-child(2){width:158px}.dm-journal-queries th:nth-child(5){width:23%}.dm-journal-queries th:nth-child(6){width:84px}.dm-journal-time,.dm-journal-ms,.dm-journal-count{font-variant-numeric:tabular-nums;white-space:nowrap}.dm-journal-name strong{font-weight:660}.dm-journal-name small{display:block;color:var(--design-muted,inherit);opacity:.83;font-size:11px}.dm-journal-count{margin-left:6px;padding:2px 6px;border-radius:20px;background:#8194a025;font-size:11px}.dm-journal-source.is-cache{color:var(--dm-catalog-accent,inherit)}.dm-journal-section th{background:#8194a018}.dm-journal-raw{margin-top:10px}.dm-journal .dm-journal-toolbar .cbi-button{transition:background-color .27s var(--dm-motion-ease,ease),border-color .27s ease,transform .24s ease}.dm-journal .cbi-button:active:not([aria-disabled=\"true\"]){transform:translateY(1px)}.dm-journal :is(.dm-journal-scroll,.cbi-button,input):focus-visible{outline:2px solid var(--dm-catalog-accent,#65aaff);outline-offset:2px}@media(prefers-reduced-motion:no-preference){.dm-journal-new td{animation:dm-journal-ripple .85s ease-out both}@keyframes dm-journal-ripple{from{background:color-mix(in srgb,var(--dm-catalog-accent,#65aaff) 19%,transparent)}to{background:transparent}}}@media(prefers-reduced-motion:reduce){.dm-journal .cbi-button{transition:none!important;transform:none!important}}@media(max-width:720px){.dm-journal-scroll{max-height:58vh}.dm-journal-table,.dm-journal-table tbody{display:block}.dm-journal-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.dm-journal-table tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 9px;border-bottom:1px solid var(--design-line,#77889955);padding:8px}.dm-journal-table tbody :is(td,th){border:0;padding:0;min-width:0}.dm-journal-table .dm-journal-name,.dm-journal-table .dm-journal-detail,.dm-journal-section th{grid-column:1/-1}.dm-journal-table .dm-journal-name{grid-row:1}.dm-journal-events .dm-journal-level{grid-column:2/-1}.dm-journal-queries .dm-journal-source{grid-column:span 2}.dm-journal-table td:before{content:attr(data-label);display:block;opacity:.72;font-size:10px}.dm-journal-table :is(.dm-journal-name,.dm-journal-detail) :is(strong,small){overflow-wrap:anywhere}.dm-journal-table .dm-journal-name:before{content:none}.dm-journal-table .dm-badge{max-width:100%;white-space:normal;overflow-wrap:anywhere}}";
   css += '.dm-startup{display:flex;align-items:center;gap:12px;min-height:44px}.dm-startup-note{margin:3px 0 0;font-size:12px;opacity:.82}.dm-startup-spinner{display:block;width:17px;height:17px;flex:none;border:2px solid color-mix(in srgb,var(--dm-catalog-accent) 25%,transparent);border-top-color:var(--dm-catalog-accent);border-radius:50%}.dm-startup-track{height:3px;margin:9px 0 12px;border-radius:20px;overflow:hidden;background:color-mix(in srgb,var(--dm-catalog-accent) 12%,transparent)}.dm-startup-track i{display:block;width:42%;height:100%;border-radius:20px;background:linear-gradient(90deg,transparent,var(--dm-catalog-accent),transparent)}.dm-startup-skeleton i{display:block;width:min(78%,115px);height:8px;margin:4px 0;border-radius:20px;background:color-mix(in srgb,var(--dm-catalog-accent) 16%,transparent)}.dm-startup-skeleton i:nth-child(2){width:min(65%,94px)}.dm-startup-skeleton i:nth-child(3){width:min(52%,80px)}[data-dm-startup-error] .dm-startup-spinner,[data-dm-startup-error] .dm-startup-track,[data-dm-startup-error] .dm-startup-skeleton{display:none}@media(prefers-reduced-motion:no-preference){.dm-startup-spinner{animation:dm-startup-spin 1.15s linear infinite}.dm-startup-track i{animation:dm-startup-slide 1.85s ease-in-out infinite}.dm-startup-ready{animation:dm-startup-reveal .38s var(--dm-motion-ease) both}}@keyframes dm-startup-spin{to{transform:rotate(360deg)}}@keyframes dm-startup-slide{from{transform:translateX(-104%)}to{transform:translateX(242%)}}@keyframes dm-startup-reveal{from{opacity:.68;transform:translateY(3px)}to{opacity:1;transform:none}}';
   css += '@media(prefers-reduced-motion:no-preference){.dm-fold[open]>.dm-fold-content{animation:dm-fold-reveal .38s var(--dm-motion-ease) both}@keyframes dm-fold-reveal{from{opacity:.52;transform:translateY(-3px)}to{opacity:1;transform:none}}}@supports (interpolate-size:allow-keywords) and selector(details::details-content){@media(prefers-reduced-motion:no-preference){.dm-fold{interpolate-size:allow-keywords}.dm-fold::details-content{block-size:0;overflow:clip;opacity:0;transition:block-size .38s var(--dm-motion-ease),opacity .28s ease,content-visibility .38s allow-discrete}.dm-fold[open]::details-content{block-size:auto;opacity:1}.dm-fold[open]>.dm-fold-content{animation:none}}}';
   css += '.dm-catalog-country{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin:9px 0 7px}.dm-catalog-country>label{font-size:12px;font-weight:650}.dm-catalog-country>select{min-width:min(100%,180px);max-width:100%;margin:0;transition:border-color .33s ease,background .33s ease}.dm-catalog-country>select:focus-visible{outline:2px solid var(--dm-catalog-accent);outline-offset:2px}@media(prefers-reduced-motion:reduce){.dm-catalog-country>select{transition:none}}';
@@ -10946,54 +10951,167 @@ function renderCatalogBody(root,data,arrival){
   ]));
 }
 
-function renderLog(root){
+function journalQueryRow(raw){
+  var count=raw.match(/  ·  запросов: ([1-9]\d*)$/);
+  var line=count?raw.slice(0,count.index):raw, repetitions=count?Number(count[1]):1;
+  var f=line.split('\t');
+  var dc=f.length>=5&&/^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\]$/.test(f[0])&&f[2]&&f[3]&&f[4];
+  if(dc){
+    var cache=/  ·  кэш DNSCrypt$/.test(line)||f[7]==='cached:1', code=f[4].toUpperCase();
+    var server=(f[6]||'').replace(/  ·  кэш DNSCrypt$/,'').replace(/^"(.*)"$/,'$1');
+    var local=/^(SYNTH|CLOAK)$/.test(code), cannotAttribute=/^(PARSE_ERROR|DROP|REJECT|NOT_READY)$/.test(code);
+    var words={PASS:'Ответ получен',NXDOMAIN:'Имя не найдено',NODATA:'Нет записи этого типа',FORWARD:'Запрос переслан',
+      SERVFAIL:'Ошибка DNS',SERVER_TIMEOUT:'Тайм-аут',NETWORK_ERROR:'Ошибка сети',DROP:'Запрос отброшен',
+      REFUSED:'Отказ DNS',REJECT:'Запрос отклонён',SYNTH:'Локальный ответ',CLOAK:'Локальная подмена адреса',
+      PARSE_ERROR:'Ошибка разбора запроса',RESPONSE_ERROR:'Ошибка ответа',NOT_READY:'Служба не готова'};
+    var source=cache?'Кэш DNSCrypt':local?'Локально в DNSCrypt':server&&server!=='-'&&!cannotAttribute?server:'Источник не указан';
+    return {time:f[0].slice(12,20),date:f[0].slice(1,-1),name:f[2].replace(/^"(.*)"$/,'$1'),type:f[3],
+      result:Object.prototype.hasOwnProperty.call(words,code)?words[code]:code,
+      tone:code==='PASS'?'ok':/^(SERVFAIL|SERVER_TIMEOUT|NETWORK_ERROR|PARSE_ERROR|RESPONSE_ERROR|NOT_READY)$/.test(code)?'bad':'muted',
+      code:code,source:source,sourceTone:cache?'cache':'',ms:/^\d+ms$/.test(f[5])?f[5].slice(0,-2)+' мс':'—',
+      client:f[1]&&f[1]!=='-'&&!flowLocalAddress(f[1])?f[1]:'',count:repetitions,raw:raw};
+  }
+  var q=flowDnsmasqLine(line);
+  if(q&&q.kind==='query'&&q.verb==='from')return {time:q.time,name:q.name,type:q.type,result:'Запрос принят',tone:'muted',source:'dnsmasq',
+    ms:'—',client:flowLocalAddress(q.value)?'':q.value,count:repetitions,raw:raw};
+  return {time:'',name:'',type:'',result:'Формат строки не распознан',tone:'muted',source:'',ms:'',client:'',count:repetitions,raw:raw};
+}
+
+function journalEventRow(raw){
+  var header=/^(Журнал DNS Manager|Фоновая проверка и события DNS Manager|События HTTPS DNS Proxy):$/.exec(raw);
+  if(header)return {heading:header[1],raw:raw};
+  var full=/^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\]\s*/.exec(raw);
+  var time=full?full[1]:(raw.match(/^.{0,28}\b(\d\d:\d\d:\d\d)\b/)||[])[1];
+  var sys=/^\w{3}\s+\w{3}\s+\d{1,2}\s+\d\d:\d\d:\d\d\s+\d{4}\s+\w+\.(emerg|alert|crit|err|warning|notice|info|debug)\s+/i.exec(raw);
+  var level=sys?sys[1].toLowerCase():'';
+  var tone=/^(emerg|alert|crit|err)$/.test(level)?'bad':level==='warning'?'warn':'muted';
+  return {time:time?time.slice(-8):'',date:time||'',tone:tone,level:tone==='bad'?'Ошибка':tone==='warn'?'Предупреждение':'Событие',
+    text:raw.slice(full?full[0].length:sys?sys[0].length:0),raw:raw};
+}
+
+function journalRecords(body,tab){
+  var seen=Object.create(null), parse=tab==='events'?journalEventRow:journalQueryRow;
+  return String(body||'').split('\n').filter(Boolean).map(function(raw){
+    var row=parse(raw);seen[raw]=(seen[raw]||0)+1;row.key=raw+'\u001f'+seen[raw];return row;
+  });
+}
+
+function journalTable(tab){
+  var labels=tab==='events'?['Время','Уровень','Описание']:['Время','Домен','Тип','Результат','Источник','Задержка'];
+  var body=E('tbody',{'role':'rowgroup'}), table=E('table',{'class':'dm-journal-table dm-journal-'+tab,'role':'table',
+    'aria-label':tab==='events'?'События DNS Manager':'DNS-запросы'},[
+    E('thead',{'role':'rowgroup'},[E('tr',{'role':'row'},labels.map(function(label){return E('th',{'scope':'col','role':'columnheader'},label);}))]),body
+  ]);
+  var viewport=E('div',{'class':'dm-journal-scroll','tabindex':'0','aria-label':'Прокручиваемый журнал','role':'region'},[table]);
+  return {labels:labels,body:body,node:viewport,rows:Object.create(null)};
+}
+
+function journalAppendRow(view,record,tab,fresh){
+  var tr=E('tr',{'role':'row','class':record.heading?'dm-journal-section':fresh?'dm-journal-new':''});
+  if(record.heading){tr.appendChild(E('th',{'colspan':view.labels.length,'scope':'rowgroup'},record.heading));return tr;}
+  function cell(i,value,cls,attrs){tr.appendChild(E('td',Object.assign({'role':'cell','class':cls||'','data-label':view.labels[i]},attrs||{}),value));}
+  cell(0,record.time||'—','dm-journal-time',{'title':record.date||''});
+  if(tab==='events'){
+    cell(1,badge('dm-'+record.tone,record.level),'dm-journal-level');
+    cell(2,record.text,'dm-journal-detail');
+  }else{
+    var name=record.name?[E('strong',{},record.name),E('small',{},record.client||'Устройство не определено')]:[E('small',{},'См. сырые строки')];
+    if(record.count>1)name.splice(1,0,E('span',{'class':'dm-journal-count','title':'Число запросов в просмотренных записях, не за всё время'},'×'+record.count));
+    cell(1,name,'dm-journal-name');
+    cell(2,record.type?E('span',{'title':flowTypeLabel(record.type)},record.type):'—','dm-journal-type');
+    cell(3,badge('dm-'+record.tone,record.result),'dm-journal-result',{'title':record.code||''});
+    cell(4,record.source||'—','dm-journal-source '+(record.sourceTone==='cache'?'is-cache':''));
+    cell(5,record.ms||'—','dm-journal-ms');
+  }
+  if(fresh)tr.addEventListener('animationend',function(){tr.classList.remove('dm-journal-new');},{once:true});
+  return tr;
+}
+
+function journalUpdateRows(view,records,tab,animate){
+  var old=view.rows, next=Object.create(null);
+  records.forEach(function(record){next[record.key]=old[record.key]||journalAppendRow(view,record,tab,animate);});
+  Object.keys(old).forEach(function(key){if(!next[key])old[key].remove();});
+  var at=view.body.firstElementChild;
+  records.forEach(function(record){
+    var row=next[record.key];
+    if(row===at)at=at.nextElementSibling;
+    else view.body.insertBefore(row,at);
+  });
+  view.rows=next;
+}
+
+function renderLog(root,fromAuto){
   var e=root.querySelector('#dm-log');if(!e)return;
-  var previous=e.querySelector('.dm-log'),oldTop=previous?previous.scrollTop:0;
-  var follow=!previous||previous.scrollHeight-previous.clientHeight-oldTop<20;
-  // The keyboard must not escape to the browser on a loading or result redraw.
-  var active=document.activeElement, focusKey=active&&e.contains(active)?active.getAttribute('data-dm-log-focus'):'';
-  var oldSearch=e.querySelector('[data-dm-log-focus="search"]');
-  var draft=oldSearch?oldSearch.value:state.querySearch||'';
-  var sel=focusKey==='search'&&oldSearch?[oldSearch.selectionStart,oldSearch.selectionEnd,oldSearch.selectionDirection]:null;
-  var tab=state.logTab||'queries', busy=!!state.logLoading;
-  e.innerHTML='';
-  var ch=[];if(state.pageNotice.log)ch.push(E('div',{'class':'dm-inline-msg error dm-operation-result','role':'alert'},[state.pageNotice.log]));
-  ch.push(E('div',{'class':'dm-seg'},[['queries','DNS-запросы'],['events','События и ошибки']].map(function(item){
-    return btn(item[1],item[0]===tab?'active':'',function(){if(item[0]!==state.logTab){state.logTab=item[0];renderLog(root);}},{'data-dm-log-focus':item[0],'aria-pressed':item[0]===tab?'true':'false'});
-  })));
-  ch.push(btn(busy?'Загружаю журнал…':'Обновить','cbi-button-neutral',function(){if(!state.logLoading)showLog(root);},
-    {'data-dm-log-focus':'reload','aria-disabled':busy?'true':null,busy:busy}));
-  ch.push(btn(state.logAuto?'Автообновление: включено · 5 сек':'Автообновление: выключено',state.logAuto?'active':'cbi-button-neutral',function(){toggleLogAuto(root);},
-    {'data-dm-log-focus':'auto','aria-pressed':state.logAuto?'true':'false'}));
-  if(tab==='queries'){
-    var search=E('input',{'class':'dm-input','type':'search','maxlength':'253','placeholder':'Поиск по домену','aria-label':'Поиск по домену','data-dm-log-focus':'search'});
-    search.value=draft;
-    function searchLog(){if(state.logLoading)return;state.querySearch=String(search.value||'').trim();showLog(root);}
-    search.addEventListener('keydown',function(ev){if(ev.key==='Enter'){ev.preventDefault();searchLog();}});
-    ch.push(E('div',{'class':'dm-seg'},[search,btn('Найти','cbi-button-neutral',searchLog,{'data-dm-log-focus':'find','aria-disabled':busy?'true':null}),
-      btn(state.queryGroup===false?'Группировка выключена':'Группировка включена',state.queryGroup===false?'':'active',function(){
-        if(state.logLoading)return;state.queryGroup=state.queryGroup===false;showLog(root);
-      },{'data-dm-log-focus':'group','aria-disabled':busy?'true':null,'aria-pressed':state.queryGroup===false?'false':'true'})]));
-    ch.push(E('div',{'class':'dm-mini'},'Поиск по части домена в последних 10 000 доступных записях. Показано до 160 результатов. Группировка объединяет запросы одного домена, типа и источника; в DNSCrypt также учитывается результат.'));
+  var ui=e.__dmJournal, tab=state.logTab||'queries';
+  if(!ui){
+    ui={};e.__dmJournal=ui;
+    function control(label,fn,attrs){return btn(label,'cbi-button-neutral',fn,attrs);}
+    function choose(next){if((state.logTab||'queries')===next)return;state.logTab=next;renderLog(root);}
+    ui.queries=control('DNS-запросы',function(){choose('queries');});
+    ui.events=control('События и ошибки',function(){choose('events');});
+    ui.reload=control('Обновить',function(){if(!state.logLoading)showLog(root);});
+    ui.auto=control('Автообновление',function(){toggleLogAuto(root);});
+    ui.search=E('input',{'class':'dm-input','type':'search','maxlength':'253','placeholder':'Поиск по домену','aria-label':'Поиск по домену'});
+    ui.search.value=state.querySearch||'';
+    function searchLog(){if(state.logLoading)return;state.querySearch=String(ui.search.value||'').trim();showLog(root);}
+    ui.search.addEventListener('keydown',function(ev){if(ev.key==='Enter'){ev.preventDefault();searchLog();}});
+    ui.find=control('Найти',searchLog);
+    ui.group=control('Группировать',function(){if(!state.logLoading){state.queryGroup=state.queryGroup===false;showLog(root);}});
+    ui.filter=E('div',{'class':'dm-journal-filter'},[ui.search,ui.find,ui.group]);
+    ui.notice=E('div',{'class':'dm-inline-msg error dm-operation-result','role':'alert',hidden:true});
+    ui.hint=E('div',{'class':'dm-mini dm-journal-hint'});
+    ui.pending=control('К последним записям',function(){if(ui.view)ui.view.node.scrollTop=ui.view.node.scrollHeight;renderLog(root);if(ui.view)ui.view.node.focus({preventScroll:true});},{hidden:true,'aria-live':'polite'});
+    ui.message=E('div',{'class':'dm-hint','role':'status',hidden:true});
+    ui.area=E('div',{'class':'dm-journal-content'});
+    ui.raw=E('pre',{'class':'dm-log','tabindex':'0','aria-label':'Сырые строки журнала'});
+    ui.details=E('details',{'class':'dm-fold dm-journal-raw',hidden:true},[E('summary',{},'Подробности · сырые строки'),E('div',{'class':'dm-fold-content'},[ui.raw])]);
+    var tabs=E('div',{'class':'dm-journal-tabs','role':'group','aria-label':'Раздел журнала'},[ui.queries,ui.events]);
+    var toolbar=E('div',{'class':'dm-journal-toolbar'},[ui.filter,ui.reload,ui.auto]);
+    e.appendChild(card('Журнал',[ui.notice,tabs,toolbar,ui.hint,ui.pending,ui.message,ui.area,ui.details],'dm-journal'));
   }
-  var body=tab==='events'?state.logText:state.queryLog;
-  var currentFilter=tab==='events'||(state.queryLogSearch==null&&!state.querySearch)||
-    (state.queryLogSearch===(state.querySearch||'')&&state.queryLogGrouped===(state.queryGroup!==false));
-  var empty=tab==='events'?'Событий пока нет.':state.queryStatus==='disabled'?'Показ запросов выключен. Включите журнал в настройках сети.':state.queryStatus==='unsupported'?'Состояние журнала запросов недоступно.':state.querySearch?'Запросов по этому домену нет.':'Запросов пока нет.';
-  if(state.logLoaded&&currentFilter){
-    if(state.pageNotice.log&&body)ch.push(E('div',{'class':'dm-mini'},'Показан предыдущий снимок журнала.'));
-    ch.push(body?E('pre',{'class':'dm-log'},[stripAnsi(body)]):E('div',{'class':'dm-hint'},empty));
-  }else if(!state.pageNotice.log)ch.push(E('div',{'class':'dm-hint','role':'status'},busy?'Загружаю журнал…':'Журнал загружается автоматически при открытии этой вкладки.'));
-  e.appendChild(card('Журнал',ch));
-  if(focusKey){
-    var focusTarget=Array.from(e.querySelectorAll('[data-dm-log-focus]')).find(function(el){return el.getAttribute('data-dm-log-focus')===focusKey;});
-    if(focusTarget){
-      focusTarget.focus({preventScroll:true});
-      if(sel&&sel[0]!=null&&focusTarget.setSelectionRange)focusTarget.setSelectionRange(sel[0],sel[1],sel[2]);
-    }
+  function toggle(el,on){el.classList.toggle('active',on);el.setAttribute('aria-pressed',String(on));}
+  var queries=tab==='queries', busy=!!state.logLoading, grouped=state.queryGroup!==false;
+  // Cached route rendering disables all controls. The journal preserves its DOM,
+  // so unlock those same nodes once a fresh snapshot is available.
+  if(!state.statusFromCache)[ui.queries,ui.events,ui.reload,ui.auto,ui.search,ui.find,ui.group,ui.pending].forEach(function(el){el.disabled=false;});
+  toggle(ui.queries,queries);toggle(ui.events,!queries);toggle(ui.auto,!!state.logAuto);toggle(ui.group,grouped);
+  ui.filter.hidden=!queries;
+  ui.auto.textContent=state.logAuto?'Автообновление · 5 сек':'Автообновление выкл.';
+  [ui.reload,ui.find,ui.group].forEach(function(el){if(busy)el.setAttribute('aria-disabled','true');else el.removeAttribute('aria-disabled');});
+  ui.reload.textContent=busy?'Обновляю…':'Обновить';
+  ui.reload.classList.toggle('dm-pending',busy);
+  ui.notice.hidden=!state.pageNotice.log;ui.notice.textContent=state.pageNotice.log||'';
+  var body=queries?state.queryLog:state.logText;
+  var currentFilter=!queries||(state.queryLogSearch==null&&!state.querySearch)||(state.queryLogSearch===(state.querySearch||'')&&state.queryLogGrouped===grouped);
+  var filterKey=JSON.stringify([tab,queries?state.querySearch||'':'',queries&&grouped]);
+  if(ui.filterKey!==filterKey){
+    ui.filterKey=filterKey;ui.view=null;ui.snapshot=null;ui.area.replaceChildren();ui.raw.textContent='';ui.details.open=false;
   }
-  var log=e.querySelector('.dm-log');
-  if(log)window.setTimeout(function(){if(e.querySelector('.dm-log')===log)log.scrollTop=follow?log.scrollHeight:oldTop;},0);
+  ui.hint.textContent=queries?'Поиск по последним 10 000 доступным записям, до 160 результатов. '+(/dnsmasq/.test(state.queryEngine||'')?'dnsmasq показывает получение запроса, не ответ. ': '')+(grouped?'Повторы сгруппированы.':'Без группировки.'):'События разделены по источникам.';
+  ui.pending.hidden=true;
+  var empty=!queries?'Событий пока нет.':state.queryStatus==='disabled'?'Показ запросов выключен. Включите журнал в настройках сети.':
+    state.queryStatus==='unsupported'?'Состояние журнала запросов недоступно.':state.querySearch?'Запросов по этому домену нет.':'Запросов пока нет.';
+  var present=!!(state.logLoaded&&currentFilter&&body);
+  var view=ui.view, atEnd=!view||view.node.scrollHeight-view.node.clientHeight-view.node.scrollTop<30;
+  // Do not discard the old tail or move the viewport while a person reads it.
+  var keep=!!(fromAuto&&view&&!atEnd&&(!queries||state.queryStatus==='enabled')&&currentFilter);
+  ui.message.hidden=present||keep||!!state.pageNotice.log;
+  ui.message.textContent=state.logLoaded&&currentFilter?empty:busy?'Загружаю журнал…':'Журнал загрузится автоматически.';
+  ui.area.hidden=!present&&!keep;ui.details.hidden=!present&&!keep;
+  if(!present&&!keep){ui.area.replaceChildren();ui.view=null;ui.snapshot=null;ui.raw.textContent='';return;}
+  if(ui.snapshot===body)return;
+  var records=journalRecords(body,tab);
+  if(keep){
+    var changed=records.filter(function(row){return !view.rows[row.key];}).length;
+    ui.pending.hidden=false;
+    ui.pending.textContent=changed?'Новых или изменённых строк: '+changed+' · к последним':'Журнал обновился · к последним';
+    return;
+  }
+  if(!view){view=ui.view=journalTable(tab);ui.area.appendChild(view.node);}
+  var top=view.node.scrollTop;
+  journalUpdateRows(view,records,tab,!!fromAuto&&ui.snapshot!==null);
+  ui.snapshot=body;ui.raw.textContent=body;
+  view.node.scrollTop=atEnd?view.node.scrollHeight:top;
 }
 
 function render(root,st){
@@ -11091,9 +11209,9 @@ function routeStatusCall(){
       return callLog(160,logSearch,logGrouped?'1':'0').then(function(r){
         if(!r||r.ok===false){state.logLoaded=false;state.pageNotice.log=(r&&r.error)||'Не удалось загрузить журнал.';return {ok:true};}
         state.logLoaded=true;
-        state.logText=stripAnsi((r&&r.log)||'');state.queryLog=stripAnsi(r.query_log||'');state.queryStatus=r.query_status||'unsupported';
+        state.logText=stripAnsi((r&&r.log)||'');state.queryLog=stripAnsi(r.query_log||'');state.queryStatus=r.query_status||'unsupported';state.queryEngine=r.query_engine||'';
         state.queryLogSearch=logSearch;state.queryLogGrouped=logGrouped;state.pageNotice.log='';
-        var st=Object.assign({},r);delete st.log;delete st.query_log;delete st.query_status;return st;
+        var st=Object.assign({},r);delete st.log;delete st.query_log;delete st.query_status;delete st.query_engine;return st;
       });
     case 'dashboard':
       return callStatus(0);
@@ -12303,20 +12421,20 @@ function loadCatalog(root,restoreCountryFocus){
     state.catalogLoading=false;state.catalogLoaded=false;state.catalogLoadFailed=true;window.dmCatalog=null;state.pageNotice.catalog=withRpcError('Не удалось загрузить каталог DNS.',err);renderCatalog(root);restoreFocus();
   });
 }
-function showLog(root){
+function showLog(root,fromAuto){
   if(state.logLoading)return Promise.resolve();
   var search=state.querySearch||'', grouped=state.queryGroup!==false;
   state.logLoading=true;state.pageNotice.log='';
-  renderLog(root);
+  if(!fromAuto)renderLog(root);
   return Promise.resolve().then(function(){return callLog(160,search,grouped?'1':'0');}).then(function(r){
     if(!r||r.ok===false)throw new Error((r&&r.error)||'Журнал недоступен.');
     state.logLoading=false;state.logLoaded=true;
-    state.logText=stripAnsi(r.log||'');state.queryLog=stripAnsi(r.query_log||'');state.queryStatus=r.query_status||'unsupported';
+    state.logText=stripAnsi(r.log||'');state.queryLog=stripAnsi(r.query_log||'');state.queryStatus=r.query_status||'unsupported';state.queryEngine=r.query_engine||'';
     state.queryLogSearch=search;state.queryLogGrouped=grouped;
-    if(rootAlive(root)&&currentRoute()==='log')renderLog(root);
+    if(rootAlive(root)&&currentRoute()==='log')renderLog(root,fromAuto);
   }).catch(function(err){
     state.logLoading=false;state.pageNotice.log=withRpcError('Не удалось загрузить журнал.',err);
-    if(rootAlive(root)&&currentRoute()==='log')renderLog(root);
+    if(rootAlive(root)&&currentRoute()==='log')renderLog(root,fromAuto);
   });
 }
 
@@ -12328,7 +12446,7 @@ function toggleLogAuto(root){
     logAutoTimer=setInterval(function(){
       if(!rootAlive(root)||window.dmCurrentRoot!==root||currentRoute()!=='log'){clearInterval(logAutoTimer);logAutoTimer=null;state.logAuto=false;return;}
       if(document.hidden||state.logLoading||(root.contains(document.activeElement)&&/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)))return;
-      showLog(root);
+      showLog(root,true);
     },5000);
   }
   renderLog(root);
@@ -12603,7 +12721,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.112
+// DNS Manager LuCI version: 3.30.113
 return view.extend({
   load: DM.load,
   render: DM.render,

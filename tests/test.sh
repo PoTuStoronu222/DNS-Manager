@@ -378,6 +378,8 @@ printf '%s\n' '2026-11-19 first.example A' '2026-11-19 second.example AAAA' '202
     printf '[t1]\t127.0.0.1\tquiet.example\tA\tPASS\t1ms\t-\n[t2]\t127.0.0.1\tbusy.example\tA\tPASS\t0ms\t-\n[t3]\t127.0.0.1\tbusy.example\tA\tPASS\t0ms\t-\n[t4]\t127.0.0.1\tbusy.example\tAAAA\tPASS\t0ms\t-\n' > "$tmp/dnscrypt-query-fixture"
     log_json 2 'QUIET' 1 > "$tmp/query-log-search.json"
     log_json 5 '' 1 > "$tmp/query-log-grouped.json"
+    printf '[t1]\t127.0.0.1\tsources.example\tA\tPASS\t5ms\tresolver-one\tcached:0\n[t2]\t127.0.0.1\tsources.example\tA\tPASS\t4ms\tresolver-two\tcached:0\n[t3]\t127.0.0.1\tsources.example\tA\tPASS\t6ms\tresolver-one\tcached:0\n[t4]\t127.0.0.1\tsources.example\tA\tPASS\t0ms\t-\tcached:1\n' > "$tmp/dnscrypt-query-fixture"
+    log_json 5 'sources' 1 > "$tmp/query-log-sources.json"
     test_query_logging=0
     log_json 2 > "$tmp/query-log-disabled.json"
     test_query_logging=1; test_engine=https-dns-proxy
@@ -398,6 +400,10 @@ const other=read("query-log-other-engine");
 const hdpOff=read("query-log-hdp-disabled");
 const empty=read("query-log-empty");
 const search=read("query-log-search"), grouped=read("query-log-grouped"), hdpSearch=read("query-log-hdp-search");
+const sources=read("query-log-sources"), sourceRows=sources.query_log.split("\n");
+if(sources.query_engine!=="dnscrypt" || other.query_engine!=="dnsmasq" || sourceRows.length!==3 ||
+  !sourceRows.some(line=>line.includes("resolver-one  ·  запросов: 2")) ||
+  !sourceRows.some(line=>line.endsWith("resolver-two")) || !sourceRows.some(line=>line.endsWith("кэш DNSCrypt"))) process.exit(1);
 if(!search.query_log.includes("quiet.example") || search.query_log.includes("busy.example") || !grouped.query_log.includes("запросов: 2") || grouped.query_log.split("busy.example").length!==3 || !hdpSearch.query_log.includes("запросов: 2") || !hdpSearch.query_log.includes("192.168.1.3")) process.exit(1);
 if(on.query_status!=="enabled" || !on.query_log.includes("second.example") || !on.query_log.includes("third.example") || on.query_log.includes("first.example") || on.log.includes("second.example") || off.query_status!=="disabled" || off.query_log || other.query_status!=="enabled" || !other.query_log.includes("example.test") || !other.log.includes("connection failed") || other.log.includes("example.test") || hdpOff.query_status!=="disabled" || hdpOff.query_log || empty.query_status!=="enabled" || empty.query_log) process.exit(1);
 ' "$tmp" || fail "DNSCrypt query log must be bounded, conditional and visible in journal"

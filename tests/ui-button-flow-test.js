@@ -385,7 +385,7 @@ async function testCatalogError(){
   let resolveFirst,rendered=[];
   const state={catalogLoading:false,category:'all',offset:0,limit:18,pageNotice:{}};
   const ctx={state,window:{dmCatalog:{servers:[{id:'stale'}]}},catalogCategory:()=>state.category,callCatalog:()=>new Promise(resolve=>{resolveFirst=resolve;}),renderCatalog:()=>rendered.push(state.catalogLoading),renderCatalogBody:()=>{},withRpcError:(s,e)=>s+' '+e.message};
-  vm.createContext(ctx);vm.runInContext(extract('function loadCatalog(root,restoreCountryFocus){','function showLog(root){'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function loadCatalog(root,restoreCountryFocus){','function showLog(root,fromAuto){'),ctx);
   const pending=ctx.loadCatalog({});if(!state.catalogLoading||rendered[0]!==true)throw Error('catalog controls were not locked while loading');
   resolveFirst({ok:false,error:'failed'});await pending;
   if(ctx.window.dmCatalog!==null||!state.pageNotice.catalog.includes('failed')||state.catalogLoading)throw Error('catalog failure or stale entries hidden');
@@ -483,23 +483,62 @@ async function testBootstrapForm(){
   if(sent.join('|')!=='default|||')throw Error('default mode incorrectly submitted an inactive draft');
 }
 async function testLogScroll(){
-  let current=null;
   let buttons=[], refreshes=0, searchInput;
-  const panel={querySelector:s=>s==='.dm-log'?current:null,set innerHTML(v){current=null;},appendChild(card){current=card.log;}};
-  const ctx={document:{activeElement:null},state:{pageNotice:{},logLoaded:true,logText:'event error',queryLog:'old\nnew',queryStatus:'enabled'},window:{setTimeout:fn=>fn()},stripAnsi:s=>s,
-    E:(tag,attrs,text)=>{const node={scrollTop:0,scrollHeight:1000,clientHeight:100,text,addEventListener:()=>{}};if(tag==='input')searchInput=node;return node;},
-    btn:(label,cls,fn)=>{let b={label,click:fn};buttons.push(b);return b;},showLog:()=>{refreshes++;},toggleLogAuto:()=>{},
-    card:(name,children)=>({log:children[children.length-1]})};
-  vm.createContext(ctx);vm.runInContext(extract('function renderLog(root){','function render(root,st){'),ctx);
-  ctx.renderLog({querySelector:()=>panel});if(current.scrollTop!==1000)throw Error('log did not open at newest entries');
-  current.scrollTop=100;ctx.renderLog({querySelector:()=>panel});if(current.scrollTop!==100)throw Error('log refresh disturbed manual scrolling');
-  buttons.find(x=>x.label==='События и ошибки').click();if(String(current.text)!=='event error')throw Error('event tab did not show events');
-  buttons.find(x=>x.label==='DNS-запросы').click();if(String(current.text)!=='old\nnew')throw Error('query tab did not show requests');
-  searchInput.value=' Example.COM ';buttons.filter(x=>x.label==='Найти').slice(-1)[0].click();if(ctx.state.querySearch!=='Example.COM')throw Error('domain search was not submitted');
-  buttons.filter(x=>x.label==='Группировка включена').slice(-1)[0].click();if(ctx.state.queryGroup!==false)throw Error('grouping was not switched off');
-  buttons.find(x=>x.label==='Обновить').click();if(refreshes!==3)throw Error('refresh did not request the latest logs');
-  ctx.state.queryLog='';ctx.state.queryStatus='disabled';ctx.state.queryLogSearch='Example.COM';ctx.state.queryLogGrouped=false;ctx.renderLog({querySelector:()=>panel});if(!current.text.includes('выключен'))throw Error('disabled query log is not explained');
-  ctx.state.queryStatus='unsupported';ctx.renderLog({querySelector:()=>panel});if(!current.text.includes('недоступно'))throw Error('unknown query status is not explained');
+  function node(tag,attrs={},children=[]){
+    const classes=new Set(String(attrs.class||'').split(' '));
+    let n={tag,attrs,children:[],textContent:'',scrollTop:0,scrollHeight:1000,clientHeight:100,on:{},
+      classList:{toggle:(key,on)=>on?classes.add(key):classes.delete(key),remove:key=>classes.delete(key)},
+      setAttribute:(key,value)=>{attrs[key]=value;},removeAttribute:key=>{delete attrs[key];},
+      addEventListener:(key,fn)=>{n.on[key]=fn;},focus:()=>{},
+      appendChild(c){this.children.push(c);c.parent=this;return c;},
+      replaceChildren(){this.children=[];},
+      insertBefore(c,at){if(c.parent)c.remove();const i=this.children.indexOf(at);this.children.splice(i<0?this.children.length:i,0,c);c.parent=this;},
+      remove(){const i=this.parent.children.indexOf(this);if(i>=0)this.parent.children.splice(i,1);}
+    };
+    Object.defineProperties(n,{firstElementChild:{get:()=>n.children[0]||null},nextElementSibling:{get:()=>n.parent.children[n.parent.children.indexOf(n)+1]||null}});
+    for(const c of Array.isArray(children)?children:[children])if(typeof c==='string')n.textContent+=c;else if(c)n.appendChild(c);
+    if(tag==='input')searchInput=n;
+    return n;
+  }
+  const panel=node('panel'), root={querySelector:()=>panel};
+  const dc=(sec,name,code='PASS',server='resolver.1',duration='0ms')=>'[2026-12-11 13:06:'+sec+']\t127.0.0.1\t'+name+'\tA\t'+code+'\t'+duration+'\t'+server;
+  const old=dc('01','old.example'), newer=dc('02','new.example','NXDOMAIN'), extra=dc('03','extra.example');
+  const ctx={state:{pageNotice:{},logLoaded:true,logText:'[2026-12-11 13:06:01] Service started',queryLog:old+'\n'+newer,queryStatus:'enabled'},
+    flowLocalAddress:ip=>ip==='127.0.0.1'||ip==='::1',flowTypeLabel:()=> 'IPv4',
+    E:node,badge:(kind,text)=>node('span',{class:kind},text),
+    btn:(label,cls,fn,attrs)=>{let b=node('button',attrs,label);b.click=fn;buttons.push(b);return b;},showLog:()=>{refreshes++;},toggleLogAuto:()=>{},
+    card:(name,children)=>node('card',{},children)};
+  vm.createContext(ctx);
+  vm.runInContext(extract('function flowDnsmasqLine(line){','function flowLogEvent(engine,line){'),ctx);
+  vm.runInContext(extract('function journalQueryRow(raw){','function render(root,st){'),ctx);
+  let row=ctx.journalQueryRow(dc('01','cached.example','PASS','-  ·  кэш DNSCrypt  ·  запросов: 14'));
+  assert.equal(row.source,'Кэш DNSCrypt');assert.equal(row.count,14);assert.equal(row.client,'');
+  assert.equal(ctx.journalQueryRow(dc('02','plain.example','PASS','-')).source,'Источник не указан');
+  assert.equal(ctx.journalQueryRow(newer).tone,'muted');
+  row=ctx.journalQueryRow('Fri Dec 11 13:06:00 2026 daemon.info dnsmasq[5]: 22 192.168.1.3/10 query[AAAA] known.example from 192.168.1.3');
+  assert.equal(row.client,'192.168.1.3');assert.equal(row.result,'Запрос принят');assert.equal(row.ms,'—');
+  assert.equal(ctx.journalEventRow('Fri Dec 11 13:06:00 2026 daemon.err dns-manager: Broken').level,'Ошибка');
+  ctx.renderLog(root);const ui=panel.__dmJournal;const view=ui.view, original=view.body.children[0];
+  assert.equal(view.node.scrollTop,1000);
+  ui.auto.disabled=true;ui.search.disabled=true;ctx.state.statusFromCache=true;ctx.renderLog(root);
+  assert.equal(ui.auto.disabled,true);
+  ctx.state.statusFromCache=false;ctx.renderLog(root);
+  assert.equal(ui.auto.disabled,false);assert.equal(ui.search.disabled,false);
+  view.node.scrollTop=100;ctx.state.queryLog=old+'\n'+newer+'\n'+extra;ctx.renderLog(root,true);
+  assert.equal(view.node.scrollTop,100);assert.equal(view.body.children.length,2);assert.equal(ui.pending.hidden,false);
+  assert.match(ui.pending.textContent,/строк: 1/);
+  ui.pending.click();assert.equal(ui.view,view);assert.equal(view.body.children[0],original);assert.equal(view.body.children.length,3);
+  assert.equal(ui.raw.textContent,old+'\n'+newer+'\n'+extra);
+  const added=dc('04','latest.example');ctx.state.queryLog=newer+'\n'+extra+'\n'+added;ctx.renderLog(root,true);
+  assert.equal(ui.view,view);assert.equal(view.body.children.length,3);assert.notEqual(view.body.children[0],original);
+  ui.events.click();assert.match(ui.raw.textContent,/Service started/);
+  ui.queries.click();assert.match(ui.raw.textContent,/latest.example/);
+  searchInput.value=' Example.COM ';searchInput.on.keydown({key:'Enter',preventDefault:()=>{}});assert.equal(ctx.state.querySearch,'Example.COM');
+  ui.group.click();assert.equal(ctx.state.queryGroup,false);
+  ui.reload.click();assert.equal(refreshes,3);
+  ctx.state.queryLog='';ctx.state.queryStatus='disabled';ctx.state.queryLogSearch='Example.COM';ctx.state.queryLogGrouped=false;ctx.renderLog(root);
+  assert.match(ui.message.textContent,/выключен/);assert.equal(ui.raw.textContent,'');
+  ctx.state.queryStatus='unsupported';ctx.renderLog(root);assert.match(ui.message.textContent,/недоступно/);
 }
 async function testLogAutoRefresh(){
   let tick,cleared=0,refreshes=0,renders=0,interval=0;
