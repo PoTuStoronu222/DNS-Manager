@@ -51,6 +51,19 @@ copy={
    'featuresTitle':'Automatic selection and health checks','features':'Choose up to six resolvers manually. The <b>No filtering</b> profile can pick from the signed public catalog. After repeated failures, health checks can restart the service if connectivity is available, without changing your profile.',
    'note':'DNSCrypt-only mode lets you view DoH entries without adding them to the set. Use HTTPS DNS Proxy when you need separate DNS slots for devices.',
   }}}
+showcase={
+ 'ru':{
+  'title':'Что видно в LuCI','system':'Состояние системы','systemText':'Пинг с роутера, загрузка ЦП и ОЗУ обновляются примерно раз в 5 секунд на открытом «Обзоре». Пинг не проверяет DNS и доступность сайтов. Шкалы меняются плавно, цифры не мигают.',
+  'systemAlt':'Карточка Система: индикатор связи, пинг, шкалы ЦП и ОЗУ','journal':'Журнал DNS','journalText':'В журнале DNSCrypt можно выбрать оператора, конкретный резолвер или кэш. В режиме HTTPS DNS Proxy запись dnsmasq показывает приём запроса, а не ответ внешнего резолвера.',
+  'journalAlt':'Журнал DNSCrypt с фильтрами операторов и кэша','legend':'Ролики записаны на демонстрационных данных.',
+  'dohLog':'Журнал запросов dnsmasq показывает приём запроса, но не имя ответившего внешнего резолвера и не задержку.',
+  'cryptLog':'В журнале известных резолверов можно отфильтровать по оператору, а ответы из кэша посмотреть отдельно. «Скрыть клиентов» меняет только вид журнала, не удаляя записи с роутера.'},
+ 'en':{
+  'title':'See LuCI in action','system':'System status','systemText':'Router ping, CPU load and memory refresh about every 5 seconds while Overview is visible. Ping does not test DNS or websites. The meters update smoothly without flashing the numbers.',
+  'systemAlt':'System card with connectivity, ping, CPU and memory meters','journal':'DNS query log','journalText':'The DNSCrypt log can be filtered by operator, specific resolver, or cache. In HTTPS DNS Proxy mode, a dnsmasq entry records an incoming query, not an upstream reply.',
+  'journalAlt':'DNSCrypt query log with operator and cache filters','legend':'Demos use sample data. Interface labels are translated for the demo.',
+  'dohLog':'The dnsmasq query log records incoming queries, not which upstream resolver replied or how long it took.',
+  'cryptLog':'Filter known resolvers by operator and cache responses separately. Hide clients changes the log view, not the records on the router.'}}
 setup={
  'ru':{'nav':'Установка','button':'Установить','title':'Установка DNS Manager на OpenWrt','desc':'Установка DNS Manager на роутер OpenWrt через SSH: команда для стабильной ветки main, вход в LuCI и обновление.',
  'lead':'Скопируйте команду и выполните её в SSH на роутере OpenWrt от имени root. Кнопка только копирует текст: браузер ничего на роутере не запускает.',
@@ -76,11 +89,17 @@ def render(lang,key):
  cta=f'<div class="cta"><a class="button primary" href="{local("setup")}">{e(u["button"])}</a><a class="button" href="{origin}">{e(t["git"])}</a></div>'
  copy_js=f'<script src="{base}assets/install.js" defer></script>' if key=='setup' else ''
  langlinks=''.join(f'<link rel="alternate" hreflang="{l}" href="{urljoin(base,paths[l][key])}">' for l in ['ru','en'])+f'<link rel="alternate" hreflang="x-default" href="{urljoin(base,paths["ru"][key])}">'
+ q=showcase[lang]
+ guide_note='' if key in ['home','setup'] else q['dohLog' if key=='doh' else 'cryptLog']
+ def clip(name,alt):
+  asset=f"{base}assets/luci-{name}"+('-en' if lang=='en' else '')
+  return f'<figure><a href="{asset}.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="{asset}.webp"><img src="{asset}.gif" loading="lazy" decoding="async" alt="{e(alt)}"></picture></a></figure>'
  if key=='home':
   content=f"""<section class="hero"><p class="kicker">DNS Manager · OpenWrt / LuCI</p><h1>{e(t['heading'])}</h1><p>{e(t['lead'])}</p>{cta}</section>
   <details class="demo" open><summary>{e(t["motion"])}</summary><figure><a href="{gifbase}.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="{gifbase}.webp"><img src="{gifbase}.gif" alt="{e(t['demoAlt'])}" width="1060" height="829" decoding="async"></picture></a><figcaption>{e(t['demoCap'])}</figcaption></figure></details>
   <section class="section"><h2>{e(t['pick'])}</h2><div class="grid"><article class="card"><p class="tag">DNS OVER HTTPS</p><h3>HTTPS DNS Proxy</h3><p>{e(t['dohCard'])}</p><a href="{local('doh')}">{e(t['dohNav'])} →</a></article><article class="card"><p class="tag">DNSCRYPT / DOH</p><h3>DNSCrypt Proxy 2</h3><p>{e(t['cryptCard'])}</p><a href="{local('crypt')}">{e(t['cryptNav'])} →</a></article></div></section>
-  <section class="section prose"><h2>{e(t['tools'])}</h2><p>{e(t['toolsText'])}</p></section>"""
+  <section class="section prose"><h2>{e(t['tools'])}</h2><p>{e(t['toolsText'])}</p></section>
+  <section class="section"><h2>{e(q['title'])}</h2><div class="grid dm-showcase"><article class="card"><h3>{e(q['system'])}</h3><p>{e(q['systemText'])}</p>{clip('system',q['systemAlt'])}</article><article class="card"><h3>{e(q['journal'])}</h3><p>{e(q['journalText'])}</p>{clip('journal',q['journalAlt'])}</article></div><p class="note">{e(q['legend'])}</p></section>"""
  elif key=='setup':
   content=f'''<section class="hero"><p class="kicker">DNS Manager · OpenWrt / LuCI</p><h1>{e(u['title'])}</h1><p>{e(u['lead'])}</p></section>
   <section class="section prose"><div class="card dm-command"><h2>{e(u['manual'])}</h2><pre><code id="ssh-command">{e(install_command)}</code></pre>
@@ -93,7 +112,7 @@ def render(lang,key):
   items=''.join(f'<li>{part}</li>' for part in c['steps'])
   content=f"""<section class="hero"><p class="kicker">DNS Manager · {engine}</p><h1>{e(c['title'])}</h1><p>{e(c['lead'])}</p>{cta}</section>
   {diagram}<section class="section prose"><h2>{e(c['stepsTitle'])}</h2><ol>{items}</ol></section>
-  <section class="section prose"><h2>{e(c['featuresTitle'])}</h2><p>{c['features']}</p><p class="note">{e(c['note'])}</p></section>"""
+  <section class="section prose"><h2>{e(c['featuresTitle'])}</h2><p>{c['features']}</p><p class="note">{e(c['note'])}</p><p>{e(guide_note)}</p></section>"""
  markup=f"""<!doctype html>
 <html lang="{lang}">
 <head><meta charset="utf-8">
