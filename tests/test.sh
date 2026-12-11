@@ -565,7 +565,7 @@ grep -q 'for _page in dashboard doh slots devices network time catalog log; do' 
 grep -q "'require baseclass';" "$tmp/common.js" || fail "LuCI common module does not use baseclass"
 grep -q "var managerView=baseclass.extend({" "$tmp/common.js" && grep -q "return managerView;" "$tmp/common.js" || fail "LuCI common module does not return a baseclass constructor"
 for _rpc in doh_status network_status lan_devices time_status page_meta; do
-    grep -q "\"${_rpc}\":{}" dns-manager-luci.sh || fail "fast LuCI RPC is missing from rpcd list: $_rpc"
+    grep -Eq "\"${_rpc}\":\{[^}]*\}" dns-manager-luci.sh || fail "fast LuCI RPC is missing from rpcd list: $_rpc"
 done
 for _rpc in doh_status network_status lan_devices time_status page_meta; do
     grep -q "${_rpc})" "$tmp/backend.sh" || fail "fast LuCI RPC dispatch is missing: $_rpc"
@@ -605,7 +605,7 @@ grep -Fq 'После применения настроек запросы к з�
 grep -Fq 'Слот RU не назначен: отдельного маршрута для .ru, .su и .рф нет.' "$tmp/common.js" || fail "LuCI does not explain the disabled regional route"
 grep -Fq 'RU — отдельный региональный слот: в него выбирается DNS из категории «Региональные DNS».' "$tmp/common.js" || fail "LuCI does not explain the separate regional slot"
 ok "LuCI explains regional TLD routing and the separate RU slot"
-grep -q "case 'network': return callNetworkStatus();" "$tmp/common.js" || fail "LuCI network page does not use targeted RPC"
+grep -q "case 'network': return callNetworkStatus(1);" "$tmp/common.js" || fail "LuCI network page does not use targeted RPC"
 grep -q "case 'time': return callTimeStatus();" "$tmp/common.js" || fail "LuCI time page does not use targeted RPC"
 grep -q "case 'log':" "$tmp/common.js" || fail "LuCI log page route handling missing"
 ok "LuCI uses page-specific RPC loading"

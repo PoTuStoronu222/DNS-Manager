@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.99
+# Version: 3.30.100
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.99"
+VERSION="3.30.100"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2407,7 +2407,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.99"
+SELF_VERSION="3.30.100"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -4179,7 +4179,8 @@ EOF_PORT53_LISTEN
                 destination=""
                 if(match($0,/(redirect|dnat)([[:space:]]+(ip|ip6))?[[:space:]]+to[[:space:]]+/))destination=substr($0,RSTART+RLENGTH)
                 split(destination,part,/[[:space:]]+/); destination=part[1]
-                if(destination ~ /^[a-fA-F0-9.:\[\]-]+$/ && destination ~ /[0-9]/) {
+                endpoint=destination; sub(/^\[/,"",endpoint); sub(/\]/,"",endpoint)
+                if(endpoint ~ /^[0-9a-fA-F.:-]+$/ && endpoint ~ /[0-9]/) {
                     label=path
                     if(table=="steer" && chain=="prerouting_dns" && destination ~ /:5300$/) label="Steer"
                     else if(table=="dawnline") label="Dawnline"
@@ -7058,7 +7059,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.99
+// DNS Manager LuCI common module version: 3.30.100
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -12156,7 +12157,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.99
+// DNS Manager LuCI version: 3.30.100
 return view.extend({
   load: DM.load,
   render: DM.render,
