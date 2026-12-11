@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.117
+# Version: 3.30.118
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.117"
+VERSION="3.30.118"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2437,7 +2437,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.117"
+SELF_VERSION="3.30.118"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7139,7 +7139,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.117
+// DNS Manager LuCI common module version: 3.30.118
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -11557,19 +11557,11 @@ function showUpdateResult(root,job,msg){
     if(state.updateNotice===notice){state.updateNotice=null;if(rootAlive(root))renderOverview(root,window.dmState||{});}
   },8000);
 }
-function scheduleUpdatedPageReload(root){
-  if(!root.__dmUpdateStartedHere||window.dmCurrentRoot!==root||document.hidden||currentRoute()!=='dashboard')return false;
-  root.__dmUpdateStartedHere=false;
-  window.setTimeout(function(){
-    if(rootAlive(root)&&window.dmCurrentRoot===root&&currentRoute()==='dashboard'&&!document.hidden&&!state.busy&&!state.updatingAll){
-      window.location.reload();
-    }
-  },1100);
-  return true;
-}
-function watchBackground(root,id){
-  if(!rootAlive(root)||root.__dmBackgroundWatch===id)return;
-  root.__dmBackgroundWatch=id;
+function watchBackground(root,id,reloadAfter){
+  if(!rootAlive(root))return;
+  var watch=root.__dmBackgroundWatch;
+  if(watch&&watch.id===id){if(reloadAfter)watch.reloadAfter=true;return;}
+  watch=root.__dmBackgroundWatch={id:id,reloadAfter:!!reloadAfter};
   var errors=0;
   function poll(){
     if(!rootAlive(root)){root.__dmBackgroundWatch=null;return;}
@@ -11585,7 +11577,13 @@ function watchBackground(root,id){
           try {
             var result=JSON.parse(j.output||'{}');
             msg=result.message||result.error||(j.result==='ok'?'Обновление завершено.':'Не удалось завершить обновление.');
-            if(result.reload===true)msg+=j.result==='ok'&&scheduleUpdatedPageReload(root)?' Загружаю новый интерфейс…':' Обновите страницу для загрузки нового интерфейса.';
+            if(result.reload===true){
+              if(j.result==='ok'&&watch.reloadAfter&&window.dmCurrentRoot===root&&!document.hidden){
+                window.location.reload();
+                return;
+              }
+              if(watch.reloadAfter||j.result!=='ok')msg+=' Обновите страницу для загрузки нового интерфейса.';
+            }
           } catch(e) {msg=j.result==='ok'?'Обновление завершено.':'Не удалось завершить обновление.';}
         }
         if(running)globalUpdateNotice(msg,'info');
@@ -11627,7 +11625,7 @@ function updateAll(root){
   if(state.updatingAll||state.updatingEngine||state.busy||(state.versionCheck&&state.versionCheck.running))return;
   state.updatingAll=true;state.versionCheck=null;globalUpdateNotice('Запускаю обновление на роутере…','info');renderOverview(root,window.dmState||{});
   return backgroundRequest(callBackgroundUpdate).then(function(r){
-    if(r&&r.ok){root.__dmUpdateStartedHere=r.resumed!==true;watchBackground(root,'update');return;}
+    if(r&&r.ok){watchBackground(root,'update',r.resumed!==true);return;}
     state.updatingAll=false;globalUpdateNotice((r&&r.error)||'Не удалось запустить обновление.','error');renderOverview(root,window.dmState||{});
   }).catch(function(){state.updatingAll=false;globalUpdateNotice('Ответ о запуске не получен. Проверяю состояние задачи.','info');watchBackground(root,'update');});
 }
@@ -12768,7 +12766,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.117
+// DNS Manager LuCI version: 3.30.118
 return view.extend({
   load: DM.load,
   render: DM.render,
