@@ -30,3 +30,29 @@ for (const name of ['slots','catalog','log']) {
 }
 if(history.length!==4||!history.at(-1).endsWith('/log'))throw Error('rapid navigation lost a link');
 console.log('Rapid navigation without page snapshots: OK');
+
+const mBegin=source.indexOf('var dmModalGeneration=0;');
+const mEnd=source.indexOf('function confirmAction(',mBegin);
+if(mBegin<0||mEnd<0)throw Error('DNS Manager modal motion missing');
+const cls=new Set();let visible=false,hideCount=0,reduced=false,callbacks=[];
+const modal={inert:false,getClientRects:()=>visible?[{}]:[],classList:{
+  contains:c=>cls.has(c),add:(...cs)=>cs.forEach(c=>cls.add(c)),remove:(...cs)=>cs.forEach(c=>cls.delete(c))
+}};
+const modCtx={document:{querySelector:s=>s.endsWith('.dm-animated-dialog')&&!cls.has('dm-animated-dialog')?null:modal},
+  window:{matchMedia:()=>({matches:reduced}),setTimeout:fn=>callbacks.push(fn)},
+  ui:{showModal:()=>{visible=true;},hideModal:()=>{visible=false;hideCount++;}}
+};
+vm.createContext(modCtx);vm.runInContext(source.slice(mBegin,mEnd),modCtx);
+modCtx.showDnsModal('test',[]);if(!cls.has('dm-dialog-enter')||modal.inert)throw Error('dialog entrance did not start');
+modCtx.hideDnsModal();modCtx.hideDnsModal();if(!modal.inert||!cls.has('dm-dialog-leave')||hideCount)throw Error('dialog dismissal did not prevent repeat clicks');
+modCtx.showDnsModal('fresh',[]);for(const cb of callbacks.splice(0))cb();
+if(!visible||modal.inert||hideCount)throw Error('old dismissal closed a new dialog');
+modCtx.hideDnsModal();for(const cb of callbacks.splice(0))cb();
+if(visible||modal.inert||hideCount!==1)throw Error('dialog did not close at animation end');
+reduced=true;modCtx.showDnsModal('reduced',[]);
+if(cls.has('dm-dialog-enter'))throw Error('dialog ignores reduced motion');
+modCtx.hideDnsModal();if(visible||hideCount!==2||callbacks.length)throw Error('reduced-motion close must not wait');
+for(const part of ['--dm-motion-panel:.54s','--dm-motion-control:.43s',':not(#dm-page-title)','dm-load-bars','content-visibility .50s allow-discrete']){
+  if(!source.includes(part))throw Error('missing motion contract: '+part);
+}
+console.log('Motion: stable route title, reduced-motion bypass and modal lifecycle OK');

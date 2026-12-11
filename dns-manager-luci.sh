@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.87
+# Version: 3.30.88
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.87"
+VERSION="3.30.88"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.87"
+SELF_VERSION="3.30.88"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6871,7 +6871,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.87
+// DNS Manager LuCI common module version: 3.30.88
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7009,12 +7009,46 @@ function forceMode(st){
 function yes(v){ return v===1 || v==='1' || v===true; }
 function dateText(v){ if(!v || !/^\d+$/.test(String(v))) return '—'; try { return new Date(Number(v)*1000).toLocaleString(); } catch(e){ return '—'; } }
 function shortVal(v){ return (v===undefined || v===null || v==='') ? '—' : String(v); }
+var dmModalGeneration=0;
+function dnsMotionReduced(){
+  return !!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+function showDnsModal(title,children){
+  var previous=document.querySelector('#modal_overlay>.modal.dm-animated-dialog');
+  var alreadyOpen=!!(previous&&previous.getClientRects().length&&!previous.classList.contains('dm-dialog-leave'));
+  var generation=++dmModalGeneration;
+  ui.showModal(title,children);
+  var modal=document.querySelector('#modal_overlay>.modal');
+  if(!modal)return;
+  modal.inert=false;
+  modal.classList.remove('dm-dialog-leave','dm-dialog-enter');
+  modal.classList.add('dm-animated-dialog');
+  if(!alreadyOpen&&!dnsMotionReduced()){
+    modal.classList.add('dm-dialog-enter');
+    window.setTimeout(function(){if(generation===dmModalGeneration)modal.classList.remove('dm-dialog-enter');},550);
+  }
+}
+function hideDnsModal(){
+  var modal=document.querySelector('#modal_overlay>.modal.dm-animated-dialog');
+  if(!modal||dnsMotionReduced()){dmModalGeneration++;ui.hideModal();return;}
+  if(modal.classList.contains('dm-dialog-leave'))return;
+  var generation=++dmModalGeneration;
+  modal.inert=true;
+  modal.classList.remove('dm-dialog-enter');
+  modal.classList.add('dm-dialog-leave');
+  window.setTimeout(function(){
+    if(generation!==dmModalGeneration)return;
+    modal.inert=false;
+    ui.hideModal();
+    modal.classList.remove('dm-dialog-leave','dm-animated-dialog');
+  },310);
+}
 function confirmAction(title, rows, onConfirm){
   var body=[];
   (rows||[]).forEach(function(x){ body.push(row(x[0],E('span',{},String(x[1])))); });
-  ui.showModal(title,[E('div',{'class':'dm-confirm-body'},body),E('div',{'class':'right'},[
-    btn('Отмена','cbi-button-negative',ui.hideModal),
-    btn('Применить','cbi-button-apply',function(){ui.hideModal();onConfirm();})
+  showDnsModal(title,[E('div',{'class':'dm-confirm-body'},body),E('div',{'class':'right'},[
+    btn('Отмена','cbi-button-negative',hideDnsModal),
+    btn('Применить','cbi-button-apply',function(){hideDnsModal();onConfirm();})
   ])]);
 }
 function pendingSettingChoice(name,value){
@@ -7396,46 +7430,35 @@ function injectStyle(root){
     '.dm-dashboard .dm-operation-result{animation:dm-operation-enter .34s cubic-bezier(.24,.62,.27,1) both}'+
     '@keyframes dm-operation-enter{from{opacity:.42;transform:translateY(3px)}to{opacity:1;transform:none}}'+
     '@media(prefers-reduced-motion:reduce){.dm-dashboard :is(button.cbi-button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow,.dm-flow-follow){transition:none!important;transform:none!important}.dm-dashboard button.dm-pending,.dm-dashboard .dm-operation-result{animation:none!important}.dm-dashboard button.dm-pending{background-image:none}}';
-  // Nonessential motion lives behind one media query. Keep live labels and
-  // measurements stable when periodic status redraws return unchanged data.
+  // Do not stack a full section fade and a separate entrance on its children.
   css +=
-    '.dm-dashboard :is(details.dm-fold,details.dm-flow-details)>summary:focus-visible,.dm-dashboard :is(.dm-design-link,.dm-mobile-link,.dm-mobile-more>summary):focus-visible{outline:2px solid #568ae0;outline-offset:2px}'+
-    '@media(prefers-reduced-motion:no-preference){'+
-      '.dm-dashboard{--dm-motion-ease:cubic-bezier(.22,.68,.26,1)}'+
-      '.dm-dashboard.dm-enter>section:not(#dm-header){animation:none}'+
-      '.dm-dashboard.dm-route-fade>section:not(#dm-header){animation:dm-route-settle .36s cubic-bezier(.36,.14,.24,1) both}'+
-      '@keyframes dm-route-settle{from{opacity:.56}to{opacity:1}}'+
-      '.dm-dashboard :is(.dm-design-link,.dm-mobile-link){transition:background-color .30s var(--dm-motion-ease),color .28s ease,box-shadow .30s var(--dm-motion-ease)}'+
-      '.dm-dashboard :is(.dm-design-link,.dm-mobile-link)[aria-current="page"]{box-shadow:inset 3px 0 color-mix(in srgb,currentColor 44%,transparent)}'+
-      '.dm-dashboard.dm-motion-enter #dm-page-title,.dm-dashboard.dm-motion-enter #dm-overview>.dm-overview-heading{animation:dm-panel-rise .42s var(--dm-motion-ease) backwards}'+
-      '.dm-dashboard.dm-motion-enter>section>.dm-card,.dm-dashboard.dm-motion-enter .dm-overview-system>.dm-card{animation:dm-panel-rise .46s var(--dm-motion-ease) .04s backwards}'+
-      '.dm-dashboard.dm-motion-enter>section>.dm-card:nth-child(2),.dm-dashboard.dm-motion-enter .dm-overview-system>.dm-card:nth-child(2){animation-delay:.11s}'+
-      '.dm-dashboard.dm-motion-enter>section>.dm-card:nth-child(n+3){animation-delay:.17s}'+
-      '@keyframes dm-panel-rise{from{opacity:.40;transform:translateY(13px)}to{opacity:1;transform:none}}'+
-      '.dm-dashboard :is(.dm-design-icon,.dm-mobile-icon){transition:transform .23s var(--dm-motion-ease),background-color .2s ease,color .2s ease}'+
-      '.dm-dashboard [aria-current="page"]>:is(.dm-design-icon,.dm-mobile-icon){animation:dm-nav-select .43s var(--dm-motion-ease)}'+
-      '@keyframes dm-nav-select{0%{transform:scale(.91);opacity:.72}100%{transform:none;opacity:1}}'+
-      '.dm-dashboard .dm-mobile-more[open]>.dm-mobile-menu,.dm-dashboard .dm-catalog-family-panel{animation:dm-panel-rise .24s var(--dm-motion-ease)}'+
-      '.dm-dashboard :is(.dm-fold,.dm-flow-details)>summary,.dm-dashboard :is(.dm-input,.dm-slot-domains-input,.dm-device-dns-option){transition:border-color .28s ease,background-color .28s ease,box-shadow .28s ease,color .28s ease,transform .28s ease}'+
-      '.dm-dashboard :is(.dm-input,.dm-slot-domains-input):focus,.dm-dashboard .dm-device-dns-option:has(input:focus-visible){box-shadow:0 0 0 3px #568ae039}'+
-      '@media(hover:hover) and (pointer:fine){.dm-dashboard :is(.dm-design-link,.dm-mobile-link):hover>:is(.dm-design-icon,.dm-mobile-icon){transform:translateY(-2px)}.dm-dashboard :is(.dm-fold,.dm-flow-details)>summary:hover{color:#497dc8}}'+
-      '.dm-dashboard .dm-device-dns-option:has(input:enabled):active{transform:scale(.99)}'+
-      '.dm-dashboard .dm-device-dns-option:has(input:checked) .dm-device-dns-option-slot{animation:dm-nav-select .26s var(--dm-motion-ease)}'+
-      '.dm-dashboard :is(.dm-badge,.dm-dot){transition:background-color .28s ease,color .28s ease,border-color .28s ease}'+
-      '.dm-dashboard .dm-setting-saving{background-image:linear-gradient(112deg,transparent 36%,#5197e233 53%,transparent 70%);background-size:230% 100%;animation:dm-action-sweep 1.55s linear infinite}'+
-      '.dm-dashboard :is(.dm-setting-feedback.ok,.dm-setting-feedback.error,.dm-applied.ok,.dm-applied.error){animation:dm-operation-enter .24s var(--dm-motion-ease)}'+
-      '.dm-dashboard .dm-flow-grid[data-pulse]~.dm-flow-result .dm-flow-sample{animation:dm-reading-in .34s ease-out}'+
-      '@keyframes dm-reading-in{from{opacity:.48}to{opacity:1}}'+
-      '@supports (interpolate-size:allow-keywords) and selector(details::details-content){'+
-        '.dm-dashboard :is(.dm-fold,.dm-flow-details){interpolate-size:allow-keywords}'+
-        '.dm-dashboard :is(.dm-fold,.dm-flow-details)::details-content{block-size:0;overflow:clip;opacity:0;transition:block-size .28s var(--dm-motion-ease),opacity .22s ease,content-visibility .28s allow-discrete}'+
-        '.dm-dashboard :is(.dm-fold,.dm-flow-details)[open]::details-content{block-size:auto;opacity:1}'+
-      '}'+
-      '@supports not ((interpolate-size:allow-keywords) and selector(details::details-content)){'+
-        '.dm-dashboard :is(.dm-fold,.dm-flow-details)[open]>:not(summary){animation:dm-operation-enter .22s var(--dm-motion-ease)}'+
-      '}'+
-    '}'+
-    '@media(prefers-reduced-motion:reduce){.dm-dashboard .dm-fold>summary:before,.dm-dashboard .dm-mem-fill,.dm-dashboard :is(.dm-design-link,.dm-mobile-link){transition:none!important}}';
+    ".dm-dashboard,#modal_overlay>.modal.dm-animated-dialog{--dm-motion-ease:cubic-bezier(.22,.62,.27,1);--dm-motion-control:.43s;--dm-motion-panel:.54s;--dm-motion-fade:.36s}"+
+    ".dm-dashboard :is(details)>summary:focus-visible,.dm-dashboard :is(.dm-design-link,.dm-mobile-link):focus-visible,#modal_overlay>.modal.dm-animated-dialog button:focus-visible{outline:2px solid #568ae0;outline-offset:3px}"+
+    ".dm-dashboard #dm-initial-loading{display:grid;align-content:center;min-block-size:clamp(128px,24vh,240px);padding:24px;margin:0;border:1px solid var(--design-line);border-radius:15px;background:var(--design-panel,transparent)}.dm-dashboard #dm-initial-loading[hidden]{display:none}"+
+    ".dm-load-bars{display:grid;gap:11px;width:min(100%,520px);margin-top:17px}.dm-load-bars i{display:block;height:8px;width:78%;overflow:hidden;position:relative;border-radius:20px;background:color-mix(in srgb,currentColor 10%,transparent)}.dm-load-bars i:nth-child(2){width:56%}.dm-load-bars i:nth-child(3){width:66%}"+
+    "@media(prefers-reduced-motion:no-preference){"+
+    ".dm-dashboard.dm-enter>section:not(#dm-header){animation:none}"+
+    ".dm-dashboard:is(.dm-route-fade,.dm-motion-enter)>section:not(#dm-header):not(#dm-page-title){animation:dm-route-settle var(--dm-motion-panel) var(--dm-motion-ease) both}"+
+    "@keyframes dm-route-settle{from{opacity:.82;transform:translateY(7px)}to{opacity:1;transform:none}}"+
+    ".dm-load-bars i:after{content:"";position:absolute;inset:0 auto 0 0;width:44%;background:linear-gradient(90deg,transparent,#668dda35,transparent);animation:dm-load-sweep 2.1s var(--dm-motion-ease) infinite}.dm-load-bars i:nth-child(2):after{animation-delay:.18s}.dm-load-bars i:nth-child(3):after{animation-delay:.34s}"+
+    "@keyframes dm-load-sweep{from{transform:translateX(-110%);opacity:0}25%,64%{opacity:1}to{transform:translateX(240%);opacity:0}}"+
+    ".dm-dashboard :is(button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow,.dm-flow-follow,.dm-design-link,.dm-mobile-link,details>summary,.dm-device-dns-option,input,select,textarea),#modal_overlay>.modal.dm-animated-dialog button{transition-property:transform,box-shadow,border-color,background-color,color,opacity;transition-duration:var(--dm-motion-control);transition-timing-function:var(--dm-motion-ease)}"+
+    "@media(hover:hover) and (pointer:fine){.dm-dashboard :is(button,.dm-design-link,.dm-mobile-link,details>summary,.dm-device-dns-option):hover:not(:disabled):not([aria-disabled="true"]),#modal_overlay>.modal.dm-animated-dialog button:hover:not(:disabled){transform:translateY(-1px)}}"+
+    ".dm-dashboard :is(button,.dm-design-link,.dm-mobile-link,details>summary,.dm-device-dns-option):active:not(:disabled):not([aria-disabled="true"]),#modal_overlay>.modal.dm-animated-dialog button:active:not(:disabled){transform:translateY(1px) scale(.989)}"+
+    ".dm-dashboard :is(.dm-design-link,.dm-mobile-link)[aria-current="page"]{box-shadow:inset 3px 0 color-mix(in srgb,currentColor 44%,transparent)}"+
+    ".dm-dashboard :is(.dm-design-icon,.dm-mobile-icon,.dm-fold>summary:before){transition:transform var(--dm-motion-control) var(--dm-motion-ease),color var(--dm-motion-fade) ease}"+
+    ".dm-dashboard button.dm-pending,.dm-dashboard .dm-setting-saving{background-image:linear-gradient(112deg,transparent 36%,#5197e21c 53%,transparent 70%);background-size:230% 100%;animation:dm-action-sweep 2.15s linear infinite}"+
+    ".dm-dashboard :is(.dm-operation-result,.dm-setting-feedback.ok,.dm-setting-feedback.error,.dm-applied,.dm-catalog-family-panel){animation:dm-feedback-in .48s var(--dm-motion-ease) both}"+
+    "@keyframes dm-feedback-in{from{opacity:.65;transform:translateY(5px)}to{opacity:1;transform:none}}"+
+    ".dm-dashboard :is(.dm-badge,.dm-dot){transition:background-color var(--dm-motion-fade) ease,color var(--dm-motion-fade) ease,border-color var(--dm-motion-fade) ease}"+
+    ".dm-dashboard :is(.dm-input,.dm-slot-domains-input):focus,.dm-dashboard .dm-device-dns-option:has(input:focus-visible){box-shadow:0 0 0 3px #568ae039}"+
+    "#modal_overlay>.modal.dm-animated-dialog.dm-dialog-enter{animation:dm-dialog-in .50s var(--dm-motion-ease) both}#modal_overlay>.modal.dm-animated-dialog.dm-dialog-leave{animation:dm-dialog-out .30s cubic-bezier(.34,0,.62,1) both}"+
+    "@keyframes dm-dialog-in{from{opacity:0;transform:translateY(9px) scale(.992)}to{opacity:1;transform:none}}@keyframes dm-dialog-out{from{opacity:1;transform:none}to{opacity:0;transform:translateY(6px) scale(.993)}}"+
+    ".dm-dashboard .dm-flow-grid[data-pulse]~.dm-flow-result .dm-flow-sample{animation:dm-reading-in .46s var(--dm-motion-ease)}@keyframes dm-reading-in{from{opacity:.68}to{opacity:1}}"+
+    "@supports (interpolate-size:allow-keywords) and selector(details::details-content){.dm-dashboard :is(.dm-fold,.dm-flow-details,.dm-mobile-more){interpolate-size:allow-keywords}.dm-dashboard :is(.dm-fold,.dm-flow-details,.dm-mobile-more)::details-content{block-size:0;overflow:clip;opacity:0;transition:block-size .50s var(--dm-motion-ease),opacity .38s ease,content-visibility .50s allow-discrete}.dm-dashboard :is(.dm-fold,.dm-flow-details,.dm-mobile-more)[open]::details-content{block-size:auto;opacity:1}.dm-dashboard .dm-mobile-more::details-content{overflow:visible}}"+
+    "@supports not ((interpolate-size:allow-keywords) and selector(details::details-content)){.dm-dashboard :is(.dm-fold,.dm-flow-details,.dm-mobile-more)[open]>:not(summary){animation:dm-feedback-in .48s var(--dm-motion-ease)}}"+
+    "}"+
+    "@media(prefers-reduced-motion:reduce){.dm-dashboard :is(button,details>summary,.dm-fold>summary:before,.dm-design-link,.dm-mobile-link,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow,.dm-flow-follow,.dm-device-dns-option,input,select,textarea),#modal_overlay>.modal.dm-animated-dialog,#modal_overlay>.modal.dm-animated-dialog button{transition:none!important;animation:none!important;transform:none!important}.dm-dashboard .dm-fold>summary:before,.dm-dashboard .dm-mem-fill{transition:none!important}}";
   root.appendChild(E('style',{},css));
 }
 
@@ -8990,13 +9013,13 @@ function openCatalogSlotPicker(d,root){
       E('div',{'class':'dm-catalog-slot-main'},main),
       btn(buttonText,'cbi-button-'+(occupied?'negative':'action'),function(){
         if(disabled||state.busy||state.jobRunning)return;
-        ui.hideModal();
+        hideDnsModal();
         assignDirect(d.id,slot,root,name,d.url);
       },{disabled:disabled,title:elsewhere?'Этот DNS уже назначен в '+slotLabel(elsewhere.slot)+'. Дублирование не разрешено.':(current?'Этот DNS уже назначен в выбранный слот.':'')})
     ]));
   });
-  children.push(E('div',{'class':'right'},[btn('Отмена','cbi-button-negative',ui.hideModal)]));
-  ui.showModal('Назначить «'+name+'»',children);
+  children.push(E('div',{'class':'right'},[btn('Отмена','cbi-button-negative',hideDnsModal)]));
+  showDnsModal('Назначить «'+name+'»',children);
 }
 
 function openSlotPicker(slot,root,requestedCategory,requestedOffset,preserveScroll){
@@ -9063,8 +9086,8 @@ function openSlotPicker(slot,root,requestedCategory,requestedOffset,preserveScro
         var actionLabel=elsewhere?('Уже в '+slotLabel(assignedSlot)):((x.name===cur)?'Выбран':(checking?'Проверяется…':(unavailable?'Недоступен':'Выбрать')));
         var action=btn(actionLabel,'cbi-button-neutral',function(){
           if(elsewhere||unavailable||checking)return;
-          if(x.name===cur){ui.hideModal();return;}
-          ui.hideModal();
+          if(x.name===cur){hideDnsModal();return;}
+          hideDnsModal();
           assign(x.id,slot,root,x.name);
         },{disabled:!!state.busy||!!state.jobRunning||!!elsewhere||checking||(unavailable&&x.name!==cur),title:unavailable?(stale?'Результат устарел. Нажмите «Проверить» перед назначением.':'DNS не прошёл проверку или нет результатов. Нажмите «Проверить» перед назначением.'):''});
         var check=btn(checking?'Проверяется…':'Проверить','cbi-button-neutral',function(){
@@ -9122,8 +9145,8 @@ function openSlotPicker(slot,root,requestedCategory,requestedOffset,preserveScro
         btn('→','cbi-button-neutral',function(){openSlotPicker(slot,root,category,offset+48);},{disabled:offset+48>=total||!!state.busy||!!state.jobRunning})
       ]));
     }
-    modalChildren.push(E('div',{'class':'right'},[btn('Закрыть','cbi-button-negative',ui.hideModal)]));
-    ui.showModal('Выбор DNS · '+slotLabel(slot),modalChildren);
+    modalChildren.push(E('div',{'class':'right'},[btn('Закрыть','cbi-button-negative',hideDnsModal)]));
+    showDnsModal('Выбор DNS · '+slotLabel(slot),modalChildren);
     if(preserveScroll){
       var updatedPickerList=document.querySelector('.dm-picker-list');
       if(updatedPickerList)updatedPickerList.scrollTop=pickerScrollTop;
@@ -10342,7 +10365,7 @@ function render(root,st){
     var coldClass=root.__dmSoftRoute?'dm-route-fade':'dm-motion-enter';
     // The cold Overview already shows the map; don't fade it a second time.
     if(!root.__dmMapPreview)root.classList.add(coldClass);
-    if(typeof window!=='undefined'&&window.setTimeout)window.setTimeout(function(){root.classList.remove(coldClass);},root.__dmSoftRoute?420:800);
+    if(typeof window!=='undefined'&&window.setTimeout)window.setTimeout(function(){root.classList.remove(coldClass);},600);
   }
   if(state.statusFromCache){
     var header=root.querySelector('#dm-header');
@@ -11717,7 +11740,8 @@ var managerView=baseclass.extend({
       renderHeader(root,cachedHeaderStatus(),'Загружаю данные…');
       if(route==='dashboard'){root.__dmMapPreview=true;renderOverviewMapPlaceholder(root);}
       var loading=E('div',{'id':'dm-initial-loading','hidden':route==='dashboard'?'':null},[E('div',{'class':'dm-loading-card'},[E('div',{'role':'status'},'Загружаем раздел…')])]);
-      root.appendChild(loading);
+      if(route!=='dashboard')loading.appendChild(E('div',{'class':'dm-load-bars','aria-hidden':'true'},[E('i'),E('i'),E('i')]));
+      (root.querySelector('#'+ids[1])||root).appendChild(loading);
       scheduleBackgroundStatus(root,true);
     }else render(root,st||{});
     removeLegacyCbiActions();if(window.setTimeout)window.setTimeout(removeLegacyCbiActions,0);
@@ -11749,7 +11773,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.87
+// DNS Manager LuCI version: 3.30.88
 return view.extend({
   load: DM.load,
   render: DM.render,
