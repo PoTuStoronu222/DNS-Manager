@@ -29,6 +29,11 @@ const roundTrip=log('01','cache.test','-')+'\tcached:1';
 assert.equal(scope.flowLogEvent('dnscrypt',roundTrip).edges,'2k');
 assert.equal(scope.flowRoute(scope.flowLogEvent('dnscrypt',roundTrip),{}).proxyNote,'Ответ из своего кэша');
 assert.match(scope.flowRoute(scope.flowLogEvent('dnscrypt',roundTrip),{}).note,/из кэша DNSCrypt/);
+assert.equal(scope.flowResultTone(scope.flowLogEvent('dnscrypt',roundTrip)),'dnscrypt-cache');
+assert.equal(scope.flowResultTone(scope.flowLogEvent('dnscrypt',line1)),'external');
+assert.equal(scope.flowResultTone(scope.flowLogEvent('dnscrypt',log('01','unknown.test','-'))),null);
+assert.equal(scope.flowResultTone({cached:true}),'router-cache');
+
 assert.equal(scope.flowLogEvent('dnscrypt',log('01','fast.test','quad9')+'\tcached:0').edges,'23');
 assert.equal(scope.flowLogEvent('dnscrypt',log('01','cache.test','-')).server,'');
 assert.equal(scope.flowLogEvent('dnscrypt',log('01','cache.test','-')).edges,'2');
@@ -303,6 +308,10 @@ async function run(){
   const batch=[line1,line2,roundTrip].join('\n');
   scope.paintDnsFlow(panel,fixture(batch));
   assert.match(sample.textContent,/Запрос в потоке: two.test/);
+  const activeHistoryRow=()=>nodes['.dm-flow-history'].children.find(row=>row.attrs['aria-pressed']==='true');
+  assert.equal(activeHistoryRow().__dmFlowEvent.name,'two.test');
+  assert.equal(activeHistoryRow().attrs['data-flow-result'],'external');
+
   assert.equal(grid.attrs['data-pulse'],'23');
   assert.equal(queued.size,1);
   scope.paintDnsFlow(panel,fixture(batch));
@@ -310,6 +319,10 @@ async function run(){
   step();
   assert.match(sample.textContent,/Последний запрос: cache.test/);
   assert.equal(grid.attrs['data-pulse'],'2k');
+  assert.equal(activeHistoryRow().__dmFlowEvent.name,'cache.test');
+  assert.equal(activeHistoryRow().attrs['data-flow-result'],'dnscrypt-cache');
+  assert.equal(sample.attrs['data-flow-result'],'dnscrypt-cache');
+
   assert.equal(queued.size,0);
   scope.paintDnsFlow(panel,fixture([batch,log('42','next-a.test','resolver'),log('43','next-b.test','resolver')].join('\n')));
   assert.equal(queued.size,1);
