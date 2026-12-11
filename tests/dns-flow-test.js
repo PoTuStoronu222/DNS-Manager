@@ -23,6 +23,24 @@ const scope = {
 };
 vm.createContext(scope);
 vm.runInContext(src.slice(src.indexOf('function flowLocalAddress('),src.indexOf('function renderOverview(')),scope);
+{
+  scope.URL=URL;scope.state={};
+  const phone={mac:'aa:bb:cc:dd:ee:01',name:'Phone',observed_ips:['192.0.2.41','2001:db8:0:0::1','fe80::100']};
+  const pc={mac:'aa:bb:cc:dd:ee:02',name:'Laptop',observed_ips:['192.0.2.42']};
+  const stale={mac:'aa:bb:cc:dd:ee:03',name:'Offline',ip:'192.0.2.43',observed_ips:[]};
+  const prior=Object.create(null),changed=Object.create(null);
+  const x=scope.clientHintsIndex({ok:true,devices:[phone,pc,stale]},prior,changed);
+  assert.equal(x['192.0.2.41'],'Phone');assert.equal(x['192.0.2.42'],'Laptop');assert.equal(x['2001:db8::1'],'Phone');
+  assert.equal(x['192.0.2.43'],undefined);assert.equal(x['fe80::100'],undefined);
+  scope.state.localClientHints={at:Date.now(),names:x};
+  assert.equal(scope.currentClientName('2001:0db8:0:0:0:0:0:1'),'Phone');
+  const reassigned={...pc,observed_ips:['192.0.2.41','192.0.2.42']};
+  const next=scope.clientHintsIndex({ok:true,devices:[reassigned]},prior,changed);
+  assert.equal(next['192.0.2.41'],undefined);assert.equal(next['192.0.2.42'],'Laptop');
+  assert.equal(scope.clientHintsIndex({ok:true,devices:[phone,reassigned]},Object.create(null),Object.create(null))['192.0.2.41'],undefined);
+  scope.state.localClientHints.at-=50000;
+  assert.equal(scope.currentClientName('192.0.2.41'),'');
+}
 const log = (stamp, name, server, status='PASS', source='127.0.0.1') =>
   `[2026-12-10 12:28:${stamp}]\t${source}\t"${name}"\tAAAA\t${status}\t8ms\t"${server}"`;
 const line1 = log('01','one.test','quad9');

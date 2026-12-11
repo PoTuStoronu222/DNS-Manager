@@ -338,6 +338,7 @@ node tests/json-quote-test.js "$tmp/backend.sh" || fail "backend JSON quoting"
 # newest automatic check. Test the actual RPC JSON with and without its files.
 awk '/^json_quote\(\) \{/,/^}/' "$tmp/backend.sh" > "$tmp/log_header.sh"
 awk '/^page_header_json\(\) \{/,/^}/' "$tmp/backend.sh" >> "$tmp/log_header.sh"
+awk '/^dns_flow_engine\(\) \{/,/^}/; /^dns_flow_query_enabled\(\) \{/,/^}/' "$tmp/backend.sh" >> "$tmp/log_header.sh"
 awk '/^dnscrypt_query_normalize\(\) \{/,/^}/; /^log_json\(\) \{/,/^}/' "$tmp/backend.sh" >> "$tmp/log_header.sh"
 sed -e "s|/var/log/dns-manager.log|$tmp/log-fixture|g" -e "s|/tmp/dns-manager-dnscrypt-query.log|$tmp/dnscrypt-query-fixture|g" "$tmp/log_header.sh" > "$tmp/log_header_test.sh"
 printf '%s\n' '[2026-11-02 08:53:15] Удаляется DNS-секция: https://example.test/' '[2026-11-02 08:53:21] Перезапуск dnsmasq: udhcpc: no lease, failing' > "$tmp/log-fixture"
@@ -381,8 +382,10 @@ printf '%s\n' '2026-11-19 first.example A' '2026-11-19 second.example AAAA' '202
     log_json 5 '' 1 > "$tmp/query-log-grouped.json"
     printf '[t1]\t127.0.0.1\tsources.example\tA\tPASS\t5ms\tresolver-one\tcached:0\n[t2]\t127.0.0.1\tsources.example\tA\tPASS\t4ms\tresolver-two\tcached:0\n[t3]\t127.0.0.1\tsources.example\tA\tPASS\t6ms\tresolver-one\tcached:0\n[t4]\t127.0.0.1\tsources.example\tA\tPASS\t0ms\t-\tcached:1\n' > "$tmp/dnscrypt-query-fixture"
     log_json 5 'sources' 1 > "$tmp/query-log-sources.json"
+    log_json 5 'EXAMPLE' 1 devices > "$tmp/query-log-devices.json"
     test_query_logging=0
     log_json 2 > "$tmp/query-log-disabled.json"
+    log_json 2 '' 1 devices > "$tmp/query-log-devices-disabled.json"
     test_query_logging=1; test_engine=https-dns-proxy
     log_json 2 > "$tmp/query-log-other-engine.json"
     log_json 2 'EXAMPLE' 1 > "$tmp/query-log-hdp-search.json"
@@ -401,6 +404,11 @@ const other=read("query-log-other-engine");
 const hdpOff=read("query-log-hdp-disabled");
 const empty=read("query-log-empty");
 const search=read("query-log-search"), grouped=read("query-log-grouped"), hdpSearch=read("query-log-hdp-search");
+const devices=read("query-log-devices"), devOff=read("query-log-devices-disabled");
+if(devices.log_engine!=="dnscrypt" || devices.query_engine!=="dnsmasq" || devices.query_view!=="devices" ||
+   devices.query_status!=="enabled" || devices.query_log.split("\n").length!==2 || !devices.query_log.includes("192.168.1.2  ·  запросов: 2") ||
+   !devices.query_log.includes("192.168.1.3") || devices.query_log.includes("sources.example") ||
+   devOff.query_status!=="disabled" || devOff.query_log)process.exit(1);
 const sources=read("query-log-sources"), sourceRows=sources.query_log.split("\n");
 if(sources.query_engine!=="dnscrypt" || other.query_engine!=="dnsmasq" || sourceRows.length!==3 ||
   !sourceRows.some(line=>line.includes("resolver-one  ·  запросов: 2")) ||
@@ -3437,6 +3445,7 @@ if command -v dig >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then py
 sh tests/domain-diagnostic-test.sh || fail "domain diagnostic test"
 sh tests/hdp-query-log-test.sh || fail "HTTPS DNS query log settings"
 sh tests/system-connectivity-test.sh || fail "system connectivity fallback"
+sh tests/client-inventory-test.sh || fail "client IP attribution inventory"
 sh tests/test-uninstall-regression.sh || fail "uninstall regression tests"
 
 printf '%s\n' "All DNS Manager regression checks passed."

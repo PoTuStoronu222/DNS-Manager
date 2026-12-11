@@ -141,7 +141,7 @@ async function testRouteCache(){
   const store={};
   const session={setLocalData:(k,v)=>{store[k]=JSON.stringify(v);},getLocalData:k=>store[k]?JSON.parse(store[k]):null};
   const ctx={session,window:{dmCurrentRoot:root},state:{statusError:'',statusFromCache:false},currentRoute:()=>route,rootAlive:()=>true,render:(r,s)=>draws.push(s),callStatus:()=>new Promise(r=>{resolveDashboard=r;}),callDohStatus:()=>new Promise(r=>{resolveDoh=r;}),callTimeStatus:()=>Promise.resolve({}),Date,JSON,Promise,Object,Error};
-  vm.createContext(ctx);vm.runInContext(extract('function routeStatusCall(){','function checkUpdate(root,force){'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function journalLogView(){','function journalAppendRow('),ctx);vm.runInContext(extract('function routeStatusCall(){','function checkUpdate(root,force){'),ctx);
   const a=ctx.ensureStatusPromise('dashboard'),b=ctx.ensureStatusPromise('doh');
   if(a===b||!resolveDashboard||!resolveDoh)throw Error('different routes shared one RPC');
   if(ctx.ensureStatusPromise('slots')!==b)throw Error('compatible pages issued duplicate RPCs');
@@ -219,7 +219,7 @@ async function testAdditionalRouteCache(){
     callCatalog:()=>Promise.resolve(failCatalog?{ok:false}:{ok:true,servers:[{id:'dns'}]}),
     callPageMeta:()=>Promise.resolve({ok:true}),callLog:()=>Promise.resolve(failLog?{ok:false}:{ok:true,log:'log text',query_log:'query text',query_status:'enabled',luci_version:'2.26',last_full_test:'100',watchdog_last_check:200,watchdog_last_category:'clean'}),
     stripAnsi:s=>s,Date,JSON,Promise,Object,Array,Error};
-  vm.createContext(ctx);vm.runInContext(extract('function routeStatusCall(){','function checkUpdate(root,force){'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function journalLogView(){','function journalAppendRow('),ctx);vm.runInContext(extract('function routeStatusCall(){','function checkUpdate(root,force){'),ctx);
   for(const route of ['devices','catalog','log'])await ctx.ensureStatusPromise(route);
   if(ctx.window.dmRouteCache.log.data.luci_version!=='2.26'||ctx.window.dmRouteCache.log.data.watchdog_last_check!==200||ctx.window.dmRouteCache.log.data.log!==undefined)throw Error('log header metadata missing or log duplicated in status');
   ctx.window.dmRouteCache=undefined;ctx.window.dmLanDevices=undefined;ctx.window.dmCatalog=undefined;ctx.state.logText='';ctx.state.logLoaded=false;ctx.state.catalogLoaded=false;
@@ -509,7 +509,7 @@ async function testLogScroll(){
     btn:(label,cls,fn,attrs)=>{let b=node('button',attrs,label);b.click=fn;buttons.push(b);return b;},showLog:()=>{refreshes++;},toggleLogAuto:()=>{},
     card:(name,children)=>node('card',{},children)};
   vm.createContext(ctx);
-  vm.runInContext(extract('function flowDnsmasqLine(line){','function flowLogEvent(engine,line){'),ctx);
+  vm.runInContext(extract('function clientAddressKey(addr){','function flowLogEvent(engine,line){'),ctx);
   vm.runInContext(extract('function journalQueryRow(raw){','function render(root,st){'),ctx);
   let row=ctx.journalQueryRow(dc('01','cached.example','PASS','-  ·  кэш DNSCrypt  ·  запросов: 14'));
   assert.equal(row.source,'Кэш DNSCrypt');assert.equal(row.count,14);assert.equal(row.client,'');
@@ -595,6 +595,27 @@ async function testLogScroll(){
   assert.equal(dnsmasqCell.children[0].textContent,'dnsmasq');
   assert.equal(dnsmasqCell.children[1].textContent,'Резолвер не указан');
   ctx.state.journalOperator='';
+  const same='Fri Dec 11 13:06:00 2026 daemon.info dnsmasq[5]: query[A] example.org from ';
+  const mixed=same+'192.168.1.3\n'+same+'192.168.1.4';
+  ctx.state.logEngine='dnscrypt';ctx.state.queryLogView='default';ctx.renderLog(root);
+  assert.equal(ui.devices.hidden,false);assert.equal(ui.queries.textContent,'Резолверы');
+  ui.devices.click();assert.equal(ui.area.hidden,true);assert.equal(ui.raw.textContent,'');
+  ctx.stripAnsi=String;
+  ctx.journalAcceptLog({log:'[2026-12-11 13:06:01] Service started',log_engine:'dnscrypt',query_engine:'dnsmasq',query_view:'devices',query_status:'enabled',query_log:mixed},'',true,'devices');
+  ctx.state.localClientHints={at:Date.now(),names:{'192.168.1.3':'Телефон','192.168.1.4':'Ноутбук'}};
+  ctx.renderLog(root);
+  assert.equal(ui.view.body.children.length,2);
+  assert.equal(ui.view.body.children[0].children[1].children.at(-1).textContent,'Телефон · 192.168.1.3');
+  assert.equal(ui.view.body.children[1].children[1].children.at(-1).textContent,'Ноутбук · 192.168.1.4');
+  assert.equal(ui.view.labels.length,5);assert.equal(ui.resultFilter.hidden,true);
+  ui.mask.click();assert.equal(ui.raw.textContent,'');
+  assert.equal(ui.view.body.children[0].children[1].children.at(-1).textContent,'Клиент скрыт');
+  ui.mask.click();
+  ctx.journalAcceptLog({log:'[2026-12-11 13:06:01] Service started',log_engine:'dnsmasq',query_engine:'dnsmasq',query_view:'devices',query_status:'enabled',query_log:mixed},'',true,'devices');
+  ctx.renderLog(root);assert.equal(ui.devices.hidden,true);assert.equal(ui.queries.textContent,'Устройства');
+  assert.equal(ui.view.body.children.length,2);
+  ctx.state.logEngine='dnscrypt';ctx.state.queryLogView='default';
+  refreshes=0;
   ctx.state.queryEngine='dnscrypt';ctx.state.queryLog=newer+'\n'+extra+'\n'+added;ctx.renderLog(root);
   assert.equal(ui.view.labels.at(-1),'Задержка');
   ui.events.click();assert.match(ui.raw.textContent,/Service started/);assert.equal(ui.rowFilters.hidden,true);
