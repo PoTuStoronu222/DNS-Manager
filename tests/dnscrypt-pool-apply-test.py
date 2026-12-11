@@ -71,4 +71,47 @@ esac
     assert tomllib.loads(config.read_text())['server_names'] == ['manager-1']
     assert not list(path.glob('.dnscrypt-pool-*'))
 
+    def log_command(*args):
+        return subprocess.run(['sh', str(apply), *args], env=env, capture_output=True, text=True)
+
+    def upgrade():
+        return log_command('--upgrade-log', '5053', '1.1.1.1')
+
+    legacy = """# Keep this config and provider list exactly as-is.
+server_names = ['manager-1', 'manager-2']
+[query_log] # Manager
+file = "/tmp/dns-manager-dnscrypt-query.log"
+  format  =  "tsv"  # legacy
+[nx_log]
+file = '/tmp/other.log'
+format = 'tsv'
+"""
+    config.write_text(legacy)
+    previous_restarts = (path / 'restarts').read_bytes()
+    assert log_command('--log-format').stdout.strip() == 'tsv'
+    (path / 'invalid').touch()
+    assert upgrade().returncode != 0 and config.read_text() == legacy
+    assert (path / 'restarts').read_bytes() == previous_restarts
+    (path / 'invalid').unlink()
+    (path / 'no-answer').touch()
+    assert upgrade().returncode != 0 and config.read_text() == legacy
+    assert (path / 'restarts').read_bytes() == previous_restarts + b'restart\nrestart\n'
+    assert not list(path.glob('.dnscrypt-pool-*'))
+    (path / 'no-answer').unlink()
+    result = upgrade()
+    assert result.returncode == 0, result.stderr
+    assert config.read_text() == legacy.replace('"tsv"', '"ltsv"')
+    assert log_command('--log-format').stdout.strip() == 'ltsv'
+    done_restarts = (path / 'restarts').read_bytes()
+    assert upgrade().returncode == 0
+    assert (path / 'restarts').read_bytes() == done_restarts
+    for unmanaged in (legacy.replace('dns-manager-dnscrypt-query', 'custom-query'),
+                      legacy.replace('[query_log]', '[nx_log]'),
+                      legacy.replace('[nx_log]', '[query_log]')):
+        config.write_text(unmanaged)
+        assert upgrade().returncode != 0 and config.read_text() == unmanaged
+        assert log_command('--log-format').returncode != 0
+    assert (path / 'restarts').read_bytes() == done_restarts
+    assert not list(path.glob('.dnscrypt-pool-*'))
+
 print('DNSCrypt pool apply validates first and restores previous config on failed DNS')

@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.90
+# Version: 3.30.91
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.90"
+VERSION="3.30.91"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -516,13 +516,60 @@ EOF_DNSCRYPT_ASSET_3
 # previous working upstream until this function has succeeded.
 set -eu
 
-[ "$#" -eq 2 ] || { echo 'Expected local port and bootstrap IP list' >&2; exit 1; }
-port=$1
-bootstrap=$2
+mode=pool
+case ${1:-} in
+    --log-format|--upgrade-log) mode=$1; shift ;;
+esac
+if [ "$mode" != --log-format ]; then
+    [ "$#" -eq 2 ] || { echo 'Expected local port and bootstrap IP list' >&2; exit 1; }
+    port=$1
+    bootstrap=$2
+fi
 binary=${DNS_MANAGER_DNSCRYPT_BIN:-/usr/sbin/dnscrypt-proxy}
 init=${DNS_MANAGER_DNSCRYPT_INIT:-/etc/init.d/dnscrypt-proxy}
 config=${DNS_MANAGER_DNSCRYPT_CONFIG:-/etc/dnscrypt-proxy2/dnscrypt-proxy.toml}
 generator="$(dirname "$0")/dns-manager-dnscrypt-pool.sh"
+# Only touch the Manager journal section, not other logging sections or custom paths.
+managed_log_format() {
+    awk -v upgrade="$1" '
+        /^[[:space:]]*\[/ {
+            inlog=($0 ~ /^[[:space:]]*\[query_log\][[:space:]]*(#.*)?$/)
+            if (inlog) sections++
+        }
+        inlog && /^[[:space:]]*file[[:space:]]*=/ {
+            files++
+            file=$0
+            sub(/^[[:space:]]*file[[:space:]]*=[[:space:]]*/, "", file)
+            sub(/[[:space:]]*(#.*)?$/, "", file)
+            if (file=="\047/tmp/dns-manager-dnscrypt-query.log\047" ||
+                file=="\"/tmp/dns-manager-dnscrypt-query.log\"") owned=1
+        }
+        inlog && /^[[:space:]]*format[[:space:]]*=/ {
+            formats++
+            if ($0 ~ /=[[:space:]]*(\047tsv\047|"tsv")[[:space:]]*(#.*)?$/) {
+                format="tsv"
+                if (upgrade) sub(/tsv/, "ltsv")
+            } else if ($0 ~ /=[[:space:]]*(\047ltsv\047|"ltsv")[[:space:]]*(#.*)?$/) format="ltsv"
+        }
+        upgrade { print }
+        END {
+            if (sections!=1 || files!=1 || !owned || formats!=1 || !format) exit 1
+            if (!upgrade) print format
+            else if (format!="tsv") exit 1
+        }
+    ' "$config"
+}
+if [ "$mode" = --log-format ]; then
+    [ -f "$config" ] && [ ! -L "$config" ] && managed_log_format 0
+    exit $?
+fi
+if [ "$mode" = --upgrade-log ]; then
+    [ -f "$config" ] && [ ! -L "$config" ] || exit 1
+    old_format=$(managed_log_format 0) || exit 1
+    [ "$old_format" != ltsv ] || exit 0
+    "$init" running >/dev/null 2>&1 || { echo 'DNSCrypt is not running' >&2; exit 1; }
+fi
+
 [ -x "$binary" ] && [ -x "$init" ] && [ ! -L "$config" ] || { echo 'DNSCrypt service or config unavailable' >&2; exit 1; }
 had_config=0
 if [ -e "$config" ]; then
@@ -551,9 +598,13 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-DNS_MANAGER_QUERY_LOG=$(uci -q get dns-manager.global.dc_query_log 2>/dev/null || :)
-export DNS_MANAGER_QUERY_LOG
-sh "$generator" "$port" "$bootstrap" > "$candidate" || exit 1
+if [ "$mode" = --upgrade-log ]; then
+    managed_log_format 1 > "$candidate" || exit 1
+else
+    DNS_MANAGER_QUERY_LOG=$(uci -q get dns-manager.global.dc_query_log 2>/dev/null || :)
+    export DNS_MANAGER_QUERY_LOG
+    sh "$generator" "$port" "$bootstrap" > "$candidate" || exit 1
+fi
 "$binary" -config "$candidate" -check >/dev/null 2>&1 || { echo 'Invalid DNSCrypt pool configuration' >&2; exit 1; }
 [ "$had_config" -eq 0 ] || cp -p "$config" "$backup" || exit 1
 chmod 0600 "$candidate" || exit 1
@@ -949,7 +1000,7 @@ printf 'Service did not become ready: %s\n' "$target" >&2
 exit 1
 EOF_DNSCRYPT_ASSET_8
     fetch_installer_source "$_dc_stage/backend-dnscrypt.sh" "$SOURCE_BASE/libexec/backend-dnscrypt.sh"
-    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "c07016709f0e51b956ed7d16c5c7c02905862cf408660b3818782943fd65bf20" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
+    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "3198e18d47290723e61ff1cdeafbec177995a9c3d9b7164e30b02acb2534978e" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
     cat > "$_dc_stage/dns-manager-device-detach.sh" <<'EOF_DNSCRYPT_ASSET_10'
 #!/bin/sh
 # Detach the Manager-owned per-device redirect before stopping its listeners.
@@ -2297,7 +2348,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.90"
+SELF_VERSION="3.30.91"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6871,7 +6922,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.90
+// DNS Manager LuCI common module version: 3.30.91
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7126,7 +7177,7 @@ function stateBadge(status,pingValue){
   }
   return badge('dm-bad','недоступен');
 }
-function settingName(n){ var m={watchdog:'Проверка DNS',watchdog_autoreplace:'Автозамена DNS',force:'Принудительный DNS',browser_dns:'Подсказка браузерам',encrypted_dns:'Не давать устройствам обходить блокировку',dnsmasq_perf:'Увеличенный кэш DNS',hdp_query_log:'Журнал запросов',dc_cache:'Кэш DNSCrypt',dc_cache_size:'Размер кэша DNSCrypt',dc_cache_ttl:'Время хранения DNSCrypt',dc_force_tcp:'Только TCP',dc_block_ipv6:'Блокировать IPv6-ответы',dc_block_unqualified:'Блокировать короткие имена',dc_block_undelegated:'Блокировать локальные домены',dc_query_log:'Журнал запросов'}; return m[n]||n; }
+function settingName(n){ var m={watchdog:'Проверка DNS',watchdog_autoreplace:'Автозамена DNS',force:'Принудительный DNS',browser_dns:'Подсказка браузерам',encrypted_dns:'Не давать устройствам обходить блокировку',dnsmasq_perf:'Увеличенный кэш DNS',hdp_query_log:'Журнал запросов',dc_cache:'Кэш DNSCrypt',dc_cache_size:'Размер кэша DNSCrypt',dc_cache_ttl:'Время хранения DNSCrypt',dc_force_tcp:'Только TCP',dc_block_ipv6:'Блокировать IPv6-ответы',dc_block_unqualified:'Блокировать короткие имена',dc_block_undelegated:'Блокировать локальные домены',dc_query_log:'Журнал запросов',dc_log_upgrade:'Формат журнала DNSCrypt'}; return m[n]||n; }
 function versionState(v,available,latest,checked,okWord,pending,error){
   if(pending)return badge('dm-warn',(v?shortVal(v)+' · ':'')+'проверяется…',true);
   if(!v)return badge('dm-bad','не установлена');
@@ -7895,6 +7946,10 @@ function buildDnsFlow(st,crypt){
       E('div',{'class':'dm-flow-observation'},[E('strong',{},'Устройства и кэш роутера'),E('span',{'class':'dm-flow-observation-lan'})]),
       E('div',{'class':'dm-flow-observation'},[E('strong',{},'Внешний DNS и кэш DNSCrypt'),E('span',{'class':'dm-flow-observation-crypt'})]),
       E('div',{'class':'dm-flow-observation-note'},'Две независимые записи. Это могут быть разные запросы. Ниже показан маршрут из выбранного источника.')
+    ]):null,
+    crypt&&yes(st.dc_query_log)&&st.dc_query_log_format==='tsv'?E('div',{'class':'dm-inline-msg'},[
+      'Старый формат журнала не отмечает ответы из кэша DNSCrypt. ',
+      E('a',{'href':L.url('admin/services/dns-manager/network')},'Обновить формат в настройках →')
     ]):null,
     E('div',{'class':'dm-flow-grid','aria-label':on?'Маршрут выбранного DNS-запроса':'Схема DNS и активность роутера'},[
       node('client','01 · КЛИЕНТ','Устройства','Локальная сеть'), wire(1),
@@ -9807,7 +9862,12 @@ function domainDiagnosticCard(){
       settingToggle(root,'Блокировать короткие имена','Отвечать на запросы A и AAAA для имён без домена, не передавая их DNS-серверам.',yes(st.dc_block_unqualified),'dc_block_unqualified',noPool,why),
       settingToggle(root,'Блокировать локальные домены','Отвечать на запросы локальных зон, не передавая их DNS-серверам.',yes(st.dc_block_undelegated),'dc_block_undelegated',noPool,why),
       settingToggle(root,'Журнал устройств и кэша','Показывает на карте запросы устройств и локальные ответы dnsmasq. Записи идут в системный журнал роутера и хранятся по его настройкам.',yes(st.hdp_query_log),'hdp_query_log',false),
-      settingToggle(root,'Журнал запросов DNSCrypt','Записывает запрошенные домены во временную память роутера. Последние запросы смотрите во вкладке «Журнал». Записи удаляются после перезагрузки. Если журнал был включён до обновления, выключите и включите его снова, чтобы видеть ответы из кэша.',yes(st.dc_query_log),'dc_query_log',noPool,why)
+      settingToggle(root,'Журнал запросов DNSCrypt','Записывает запрошенные домены во временную память роутера. Последние запросы смотрите во вкладке «Журнал». Записи удаляются после перезагрузки.',yes(st.dc_query_log),'dc_query_log',noPool,why),
+      yes(st.dc_query_log)&&st.dc_query_log_format==='tsv'?E('div',{'class':'dm-inline-msg'},[
+        E('p',{'class':'dm-mini'},'Чтобы карта показывала попадания в кэш, обновите формат журнала. DNSCrypt перезапустится, кэш заполнится заново. Серверы и настройки останутся прежними.'),
+        btn('Обновить формат журнала','cbi-button',function(){setSetting('dc_log_upgrade',1,root);},{disabled:!yes(st.dnscrypt_running)||!!state.busy||!!state.jobRunning,busy:state.busySetting==='dc_log_upgrade'})
+      ]):null,
+      settingFeedback('','dc_log_upgrade')
     ].filter(Boolean)));
   }
   var browserEnabled=yes(st.browser_dns), browserLoaded=yes(st.browser_dns_loaded);
@@ -11044,8 +11104,12 @@ function setSetting(name,en,root){
   callSetting(name,en).then(awaitSettingResult).then(function(r){
     state.busy=false;state.busySetting='';state.busySettingValue=null;
     if(r&&r.ok){
-      if(window.dmState)window.dmState[name]=String(en);
-      setSettingFeedback(name,'Настройка «'+settingName(name)+'»: '+(name==='dc_cache_size'||name==='dc_cache_ttl'?'сохранена.':(en?'включена.':'выключена.')),'ok');
+      if(window.dmState){
+        if(name==='dc_log_upgrade')window.dmState.dc_query_log_format='ltsv';
+        else window.dmState[name]=String(en);
+      }
+      setSettingFeedback(name,name==='dc_log_upgrade'?'Формат журнала обновлён. Карта отметит новые ответы из кэша.':
+        'Настройка «'+settingName(name)+'»: '+(name==='dc_cache_size'||name==='dc_cache_ttl'?'сохранена.':(en?'включена.':'выключена.')),'ok');
     }else{
       setSettingFeedback(name,'Настройка «'+settingName(name)+'»: '+((r&&r.error)||'не удалось изменить.'),'error');
     }
@@ -11776,7 +11840,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.90
+// DNS Manager LuCI version: 3.30.91
 return view.extend({
   load: DM.load,
   render: DM.render,

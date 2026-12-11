@@ -5,13 +5,60 @@
 # previous working upstream until this function has succeeded.
 set -eu
 
-[ "$#" -eq 2 ] || { echo 'Expected local port and bootstrap IP list' >&2; exit 1; }
-port=$1
-bootstrap=$2
+mode=pool
+case ${1:-} in
+    --log-format|--upgrade-log) mode=$1; shift ;;
+esac
+if [ "$mode" != --log-format ]; then
+    [ "$#" -eq 2 ] || { echo 'Expected local port and bootstrap IP list' >&2; exit 1; }
+    port=$1
+    bootstrap=$2
+fi
 binary=${DNS_MANAGER_DNSCRYPT_BIN:-/usr/sbin/dnscrypt-proxy}
 init=${DNS_MANAGER_DNSCRYPT_INIT:-/etc/init.d/dnscrypt-proxy}
 config=${DNS_MANAGER_DNSCRYPT_CONFIG:-/etc/dnscrypt-proxy2/dnscrypt-proxy.toml}
 generator="$(dirname "$0")/dns-manager-dnscrypt-pool.sh"
+# Only touch the Manager journal section, not other logging sections or custom paths.
+managed_log_format() {
+    awk -v upgrade="$1" '
+        /^[[:space:]]*\[/ {
+            inlog=($0 ~ /^[[:space:]]*\[query_log\][[:space:]]*(#.*)?$/)
+            if (inlog) sections++
+        }
+        inlog && /^[[:space:]]*file[[:space:]]*=/ {
+            files++
+            file=$0
+            sub(/^[[:space:]]*file[[:space:]]*=[[:space:]]*/, "", file)
+            sub(/[[:space:]]*(#.*)?$/, "", file)
+            if (file=="\047/tmp/dns-manager-dnscrypt-query.log\047" ||
+                file=="\"/tmp/dns-manager-dnscrypt-query.log\"") owned=1
+        }
+        inlog && /^[[:space:]]*format[[:space:]]*=/ {
+            formats++
+            if ($0 ~ /=[[:space:]]*(\047tsv\047|"tsv")[[:space:]]*(#.*)?$/) {
+                format="tsv"
+                if (upgrade) sub(/tsv/, "ltsv")
+            } else if ($0 ~ /=[[:space:]]*(\047ltsv\047|"ltsv")[[:space:]]*(#.*)?$/) format="ltsv"
+        }
+        upgrade { print }
+        END {
+            if (sections!=1 || files!=1 || !owned || formats!=1 || !format) exit 1
+            if (!upgrade) print format
+            else if (format!="tsv") exit 1
+        }
+    ' "$config"
+}
+if [ "$mode" = --log-format ]; then
+    [ -f "$config" ] && [ ! -L "$config" ] && managed_log_format 0
+    exit $?
+fi
+if [ "$mode" = --upgrade-log ]; then
+    [ -f "$config" ] && [ ! -L "$config" ] || exit 1
+    old_format=$(managed_log_format 0) || exit 1
+    [ "$old_format" != ltsv ] || exit 0
+    "$init" running >/dev/null 2>&1 || { echo 'DNSCrypt is not running' >&2; exit 1; }
+fi
+
 [ -x "$binary" ] && [ -x "$init" ] && [ ! -L "$config" ] || { echo 'DNSCrypt service or config unavailable' >&2; exit 1; }
 had_config=0
 if [ -e "$config" ]; then
@@ -40,9 +87,13 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-DNS_MANAGER_QUERY_LOG=$(uci -q get dns-manager.global.dc_query_log 2>/dev/null || :)
-export DNS_MANAGER_QUERY_LOG
-sh "$generator" "$port" "$bootstrap" > "$candidate" || exit 1
+if [ "$mode" = --upgrade-log ]; then
+    managed_log_format 1 > "$candidate" || exit 1
+else
+    DNS_MANAGER_QUERY_LOG=$(uci -q get dns-manager.global.dc_query_log 2>/dev/null || :)
+    export DNS_MANAGER_QUERY_LOG
+    sh "$generator" "$port" "$bootstrap" > "$candidate" || exit 1
+fi
 "$binary" -config "$candidate" -check >/dev/null 2>&1 || { echo 'Invalid DNSCrypt pool configuration' >&2; exit 1; }
 [ "$had_config" -eq 0 ] || cp -p "$config" "$backup" || exit 1
 chmod 0600 "$candidate" || exit 1

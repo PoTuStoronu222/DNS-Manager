@@ -16,3 +16,5 @@ jobs:
           node-version: 22
       - name: Run regression checks
         run: sh tests/test.sh
+      - name: Verify DNSCrypt log-format migration and rollback
+        run: python3 tests/dnscrypt-pool-apply-test.py

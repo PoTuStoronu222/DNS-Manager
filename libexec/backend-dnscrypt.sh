@@ -99,7 +99,7 @@ dnscrypt_tuning_apply() (
 
 dnscrypt_setting_valid() {
     case "$1:$2" in
-        watchdog:0|watchdog:1|force:0|force:1|browser_dns:0|browser_dns:1|hdp_query_log:0|hdp_query_log:1|dc_cache:0|dc_cache:1|dc_force_tcp:0|dc_force_tcp:1|dc_block_ipv6:0|dc_block_ipv6:1|dc_block_unqualified:0|dc_block_unqualified:1|dc_block_undelegated:0|dc_block_undelegated:1|dc_query_log:0|dc_query_log:1|dc_cache_size:1000|dc_cache_size:4096|dc_cache_size:10000|dc_cache_ttl:0|dc_cache_ttl:300|dc_cache_ttl:900|dc_cache_ttl:1800) return 0;;
+        watchdog:0|watchdog:1|force:0|force:1|browser_dns:0|browser_dns:1|hdp_query_log:0|hdp_query_log:1|dc_cache:0|dc_cache:1|dc_force_tcp:0|dc_force_tcp:1|dc_block_ipv6:0|dc_block_ipv6:1|dc_block_unqualified:0|dc_block_unqualified:1|dc_block_undelegated:0|dc_block_undelegated:1|dc_query_log:0|dc_query_log:1|dc_log_upgrade:1|dc_cache_size:1000|dc_cache_size:4096|dc_cache_size:10000|dc_cache_ttl:0|dc_cache_ttl:300|dc_cache_ttl:900|dc_cache_ttl:1800) return 0;;
         *) return 1;;
     esac
 }
@@ -116,7 +116,13 @@ dnscrypt_set_setting() {
     fi
     load_manager_functions && load_config && acquire_mutation_lock || { error 'Не удалось применить настройку DNS'; return; }
     rc=0
-    if [ "${name#dc_}" != "$name" ]; then
+    if [ "$name" = dc_log_upgrade ]; then
+        if ! engine_selected || [ "$(uci -q get dns-manager.global.dc_query_log 2>/dev/null || :)" != 1 ] ||
+           ! sh "$HELPERS/dns-manager-dnscrypt-pool-apply.sh" --upgrade-log 5053 "$BOOTSTRAP_DNS" >/dev/null 2>&1; then
+            DNSCRYPT_FORCE_ERROR='Не удалось обновить формат журнала. Проверьте, включён ли журнал и работает ли DNSCrypt.'
+            rc=1
+        fi
+    elif [ "${name#dc_}" != "$name" ]; then
         dnscrypt_tuning_apply "$name" "$enabled" >/dev/null 2>&1 || rc=$?
     elif [ "$name" = browser_dns ]; then
         set_browser_dns_hint "$enabled" >/dev/null 2>&1 || rc=$?
@@ -998,6 +1004,10 @@ status_extra() {
     value=$(uci -q get dns-manager.global.dc_cache_ttl 2>/dev/null || :)
     case "$value" in 0|300|900|1800) ;; *) value=0;; esac
     json_add_int dc_cache_ttl "$value"
+    if [ "$(uci -q get dns-manager.global.dc_query_log 2>/dev/null || :)" = 1 ]; then
+        value=$(sh "$HELPERS/dns-manager-dnscrypt-pool-apply.sh" --log-format 2>/dev/null || :)
+        case "$value" in tsv|ltsv) json_add_string dc_query_log_format "$value";; esac
+    fi
     json_add_object dnscrypt_server_latency
     latency_records=$(dnscrypt_pool_latency "$running")
     while read -r latency_server latency_ms latency_time; do
