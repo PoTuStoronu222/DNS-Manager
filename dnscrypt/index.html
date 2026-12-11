@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Как настроить DNSCrypt Proxy 2 в OpenWrt через LuCI</title>
+<meta name="description" content="Настройка DNSCrypt Proxy 2 в OpenWrt: режимы DNSCrypt и DoH, выбор сервера, подписанный каталог и журнал запросов в LuCI.">
+<link rel="canonical" href="https://potustoronu222.github.io/DNS-Manager/dnscrypt/">
+<link rel="alternate" hreflang="ru" href="https://potustoronu222.github.io/DNS-Manager/dnscrypt/"><link rel="alternate" hreflang="en" href="https://potustoronu222.github.io/DNS-Manager/en/dnscrypt/"><link rel="alternate" hreflang="x-default" href="https://potustoronu222.github.io/DNS-Manager/dnscrypt/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DNS Manager">
+<meta property="og:title" content="Как настроить DNSCrypt Proxy 2 в OpenWrt через LuCI">
+<meta property="og:description" content="Настройка DNSCrypt Proxy 2 в OpenWrt: режимы DNSCrypt и DoH, выбор сервера, подписанный каталог и журнал запросов в LuCI.">
+<meta property="og:url" content="https://potustoronu222.github.io/DNS-Manager/dnscrypt/">
+<meta property="og:image" content="https://potustoronu222.github.io/DNS-Manager/assets/luci-overview.webp">
+<link rel="stylesheet" href="https://potustoronu222.github.io/DNS-Manager/assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">К содержанию</a>
+<header class="top"><div class="wrap"><a class="brand" href="https://potustoronu222.github.io/DNS-Manager/"><span class="mark" aria-hidden="true">✦<b></b></span>DNS Manager</a><nav aria-label="Разделы"><a href="https://potustoronu222.github.io/DNS-Manager/">Обзор</a><a href="https://potustoronu222.github.io/DNS-Manager/doh/">Настройка DoH</a><a href="https://potustoronu222.github.io/DNS-Manager/dnscrypt/" aria-current="page">Настройка DNSCrypt</a><a class="language" lang="en" hreflang="en" href="https://potustoronu222.github.io/DNS-Manager/en/dnscrypt/">English</a></nav></div></header>
+<main id="content" class="wrap">
+<section class="hero"><p class="kicker">DNS Manager · DNSCrypt Proxy 2</p><h1>Как настроить DNSCrypt Proxy 2 в OpenWrt через LuCI</h1><p>DNSCrypt Proxy 2 использует общий набор серверов. Вы можете разрешить DNSCrypt и DoH вместе или оставить только DNSCrypt.</p><div class="cta"><a class="button primary" href="https://github.com/PoTuStoronu222/DNS-Manager/blob/main/README.md#установка">Открыть инструкцию установки</a><a class="button" href="https://github.com/PoTuStoronu222/DNS-Manager">Исходники на GitHub</a></div></section>
+  <div class="flow"><span>Устройство</span><b aria-hidden="true">→</b><span>dnsmasq</span><b aria-hidden="true">→</b><span>DNSCrypt Proxy 2</span><b aria-hidden="true">→</b><span>Резолвер</span></div><section class="section prose"><h2>Настройка DNSCrypt Proxy 2</h2><ol><li>Установите DNS Manager по инструкции в README. Откройте <b>LuCI → Службы → DNS Manager</b>.</li><li>В разделе <b>Защищённый DNS</b> выберите <b>DNSCrypt Proxy 2</b>. Укажите протокол, стратегию и профиль или собственный набор, затем примените настройки.</li><li>Нажмите <b>Проверить DNS</b>. Включите журналирование запросов, если хотите видеть задержку, источник ответа или отметку о кэше.</li></ol></section>
+  <section class="section prose"><h2>Автоподбор и контроль ответа</h2><p>Вручную можно выбрать до шести серверов. В профиле <b>Без фильтрации</b> можно включить автоподбор из подписанного публичного каталога. Проверка DNS может перезапустить службу после повторного сбоя при рабочем интернете, но не подменяет профиль.</p><p class="note">В режиме «Только DNSCrypt» DoH-записи в каталоге доступны для просмотра, но не для добавления в набор. Для привязок устройств к отдельным слотам используйте HTTPS DNS Proxy.</p></section>
+</main>
+<footer class="wrap foot"><p>DNS Manager · <a href="https://github.com/PoTuStoronu222">PoTuStoronu222</a> · <a href="https://github.com/PoTuStoronu222/DNS-Manager/blob/main/LICENSE">Apache License 2.0</a></p><p><a href="https://github.com/PoTuStoronu222/DNS-Manager/blob/main/README.md">Полная документация</a> · <a href="https://github.com/PoTuStoronu222/DNS-Manager/issues">Сообщить об ошибке</a></p></footer>
+</body></html>

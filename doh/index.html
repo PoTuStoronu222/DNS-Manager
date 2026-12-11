@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Как настроить DoH в OpenWrt через LuCI</title>
+<meta name="description" content="Настройка DNS-over-HTTPS в OpenWrt с HTTPS DNS Proxy: установка, выбор профиля, DoH-слоты, разовая проверка и автоопрос.">
+<link rel="canonical" href="https://potustoronu222.github.io/DNS-Manager/doh/">
+<link rel="alternate" hreflang="ru" href="https://potustoronu222.github.io/DNS-Manager/doh/"><link rel="alternate" hreflang="en" href="https://potustoronu222.github.io/DNS-Manager/en/doh/"><link rel="alternate" hreflang="x-default" href="https://potustoronu222.github.io/DNS-Manager/doh/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DNS Manager">
+<meta property="og:title" content="Как настроить DoH в OpenWrt через LuCI">
+<meta property="og:description" content="Настройка DNS-over-HTTPS в OpenWrt с HTTPS DNS Proxy: установка, выбор профиля, DoH-слоты, разовая проверка и автоопрос.">
+<meta property="og:url" content="https://potustoronu222.github.io/DNS-Manager/doh/">
+<meta property="og:image" content="https://potustoronu222.github.io/DNS-Manager/assets/luci-overview.webp">
+<link rel="stylesheet" href="https://potustoronu222.github.io/DNS-Manager/assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">К содержанию</a>
+<header class="top"><div class="wrap"><a class="brand" href="https://potustoronu222.github.io/DNS-Manager/"><span class="mark" aria-hidden="true">✦<b></b></span>DNS Manager</a><nav aria-label="Разделы"><a href="https://potustoronu222.github.io/DNS-Manager/">Обзор</a><a href="https://potustoronu222.github.io/DNS-Manager/doh/" aria-current="page">Настройка DoH</a><a href="https://potustoronu222.github.io/DNS-Manager/dnscrypt/">Настройка DNSCrypt</a><a class="language" lang="en" hreflang="en" href="https://potustoronu222.github.io/DNS-Manager/en/doh/">English</a></nav></div></header>
+<main id="content" class="wrap">
+<section class="hero"><p class="kicker">DNS Manager · HTTPS DNS Proxy</p><h1>Как настроить DoH в OpenWrt через LuCI</h1><p>HTTPS DNS Proxy шифрует запросы от роутера до резолвера. DNS Manager добавляет в LuCI каталог, профили, отдельные DoH-слоты и диагностику.</p><div class="cta"><a class="button primary" href="https://github.com/PoTuStoronu222/DNS-Manager/blob/main/README.md#установка">Открыть инструкцию установки</a><a class="button" href="https://github.com/PoTuStoronu222/DNS-Manager">Исходники на GitHub</a></div></section>
+  <div class="flow"><span>Устройство</span><b aria-hidden="true">→</b><span>dnsmasq</span><b aria-hidden="true">→</b><span>HTTPS DNS Proxy</span><b aria-hidden="true">→</b><span>Резолвер</span></div><section class="section prose"><h2>Настройка DNS-over-HTTPS</h2><ol><li>Установите DNS Manager по инструкции в README. Затем откройте <b>LuCI → Службы → DNS Manager</b>.</li><li>Откройте <b>Защищённый DNS</b>, выберите <b>HTTPS DNS Proxy</b>, затем профиль или свой набор и примените его. Профиль выбирается отдельно от движка.</li><li>Нажмите <b>Проверить текущие DNS</b>. Чтобы сначала проверить конкретный сервер, используйте <b>Каталог DNS</b>: тест не меняет выбранный набор.</li></ol></section>
+  <section class="section prose"><h2>Проверка, автозамена и разные DNS для устройств</h2><p>В общем наборе до шести DoH-слотов. На вкладке <b>Устройства</b> можно привязать устройство к слоту. В <b>Сеть → Сетевой тюнинг</b> проверка и автозамена настраиваются отдельно. Собственные и системные DoH-серверы автоматически не заменяются.</p><p class="note">Если dnsmasq настроен на параллельный опрос, запрос без ответа в кэше отправляется всем подходящим серверам. Это не проверка доступности и не стратегия DNSCrypt.</p></section>
+</main>
+<footer class="wrap foot"><p>DNS Manager · <a href="https://github.com/PoTuStoronu222">PoTuStoronu222</a> · <a href="https://github.com/PoTuStoronu222/DNS-Manager/blob/main/LICENSE">Apache License 2.0</a></p><p><a href="https://github.com/PoTuStoronu222/DNS-Manager/blob/main/README.md">Полная документация</a> · <a href="https://github.com/PoTuStoronu222/DNS-Manager/issues">Сообщить об ошибке</a></p></footer>
+</body></html>

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DNS Manager for OpenWrt: DoH and DNSCrypt in LuCI</title>
+<meta name="description" content="Configure encrypted DNS on OpenWrt with LuCI: DNS over HTTPS, DNSCrypt Proxy 2, resolver tests, device assignments, and query logs.">
+<link rel="canonical" href="https://potustoronu222.github.io/DNS-Manager/en/">
+<link rel="alternate" hreflang="ru" href="https://potustoronu222.github.io/DNS-Manager/"><link rel="alternate" hreflang="en" href="https://potustoronu222.github.io/DNS-Manager/en/"><link rel="alternate" hreflang="x-default" href="https://potustoronu222.github.io/DNS-Manager/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DNS Manager">
+<meta property="og:title" content="DNS Manager for OpenWrt: DoH and DNSCrypt in LuCI">
+<meta property="og:description" content="Configure encrypted DNS on OpenWrt with LuCI: DNS over HTTPS, DNSCrypt Proxy 2, resolver tests, device assignments, and query logs.">
+<meta property="og:url" content="https://potustoronu222.github.io/DNS-Manager/en/">
+<meta property="og:image" content="https://potustoronu222.github.io/DNS-Manager/assets/luci-overview-en.webp">
+<link rel="stylesheet" href="https://potustoronu222.github.io/DNS-Manager/assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top"><div class="wrap"><a class="brand" href="https://potustoronu222.github.io/DNS-Manager/en/"><span class="mark" aria-hidden="true">✦<b></b></span>DNS Manager</a><nav aria-label="Sections"><a href="https://potustoronu222.github.io/DNS-Manager/en/" aria-current="page">Overview</a><a href="https://potustoronu222.github.io/DNS-Manager/en/doh/">Set up DoH</a><a href="https://potustoronu222.github.io/DNS-Manager/en/dnscrypt/">Set up DNSCrypt</a><a class="language" lang="ru" hreflang="ru" href="https://potustoronu222.github.io/DNS-Manager/">Русский</a></nav></div></header>
+<main id="content" class="wrap">
+<section class="hero"><p class="kicker">DNS Manager · OpenWrt / LuCI</p><h1>Encrypted DNS on OpenWrt, configured in LuCI</h1><p>Set up HTTPS DNS Proxy or DNSCrypt Proxy 2, test resolvers before switching, and see how your router handles DNS queries.</p><div class="cta"><a class="button primary" href="https://github.com/PoTuStoronu222/DNS-Manager/blob/main/README.en.md#installation">Open the installation guide</a><a class="button" href="https://github.com/PoTuStoronu222/DNS-Manager">Source on GitHub</a></div></section>
+  <details class="demo" open><summary>Show or hide the demo</summary><figure><a href="https://potustoronu222.github.io/DNS-Manager/assets/luci-overview-en.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://potustoronu222.github.io/DNS-Manager/assets/luci-overview-en.webp"><img src="https://potustoronu222.github.io/DNS-Manager/assets/luci-overview-en.gif" alt="DNS Manager overview showing a query to an upstream resolver and an answer from the DNSCrypt cache" width="1060" height="829" decoding="async"></picture></a><figcaption>Sample data. Select the image to open the full-size GIF. Interface labels are translated for the demo.</figcaption></figure></details>
+  <section class="section"><h2>Choose an engine</h2><div class="grid"><article class="card"><p class="tag">DNS OVER HTTPS</p><h3>HTTPS DNS Proxy</h3><p>Use separate DoH slots, assign devices to different DNS servers, and enable automatic replacement for eligible resolvers.</p><a href="https://potustoronu222.github.io/DNS-Manager/en/doh/">Set up DoH →</a></article><article class="card"><p class="tag">DNSCRYPT / DOH</p><h3>DNSCrypt Proxy 2</h3><p>Use a shared set of DNSCrypt and DoH resolvers or a DNSCrypt-only set. The engine selects an available server.</p><a href="https://potustoronu222.github.io/DNS-Manager/en/dnscrypt/">Set up DNSCrypt →</a></article></div></section>
+  <section class="section prose"><h2>See what your DNS is doing</h2><p>Test one resolver or a group in the catalog without changing your DNS settings. With query logging enabled, the DNSCrypt log can show which resolver replied or whether a response came from cache. The dnsmasq log records incoming queries, not latency.</p></section>
+</main>
+<footer class="wrap foot"><p>DNS Manager · <a href="https://github.com/PoTuStoronu222">PoTuStoronu222</a> · <a href="https://github.com/PoTuStoronu222/DNS-Manager/blob/main/LICENSE">Apache License 2.0</a></p><p><a href="https://github.com/PoTuStoronu222/DNS-Manager/blob/main/README.en.md">Full documentation</a> · <a href="https://github.com/PoTuStoronu222/DNS-Manager/issues">Report an issue</a></p></footer>
+</body></html>
