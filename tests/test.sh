@@ -2980,8 +2980,8 @@ grep -q 'watchdog_cron_remove_owned_block' "$tmp/backend.sh" || fail "watchdog s
 grep -q 'watchdog_restore_service_state' "$tmp/backend.sh" || fail "watchdog rollback helper missing"
 grep -Fq 'watchdog_apply_values "$_interval" "$_threshold" "$_repair_cooldown" "$_max_restarts" "$_guard_interval"' "$tmp/backend.sh" || fail "batch watchdog values are not forwarded together"
 
-grep -q "method:'set_watchdog_settings'" "$tmp/common.js" || fail "LuCI does not use the atomic watchdog RPC"
-grep -Fq "params:['interval','threshold','repair_cooldown','max_restarts','guard_interval']" "$tmp/common.js" || fail "atomic watchdog RPC parameter order mismatch"
+grep -q "method:'set_watchdog_setting'" "$tmp/common.js" || fail "LuCI does not use the single-parameter watchdog RPC"
+grep -Fq "method:'set_watchdog_setting', params:['name','value']" "$tmp/common.js" || fail "single-parameter watchdog RPC contract mismatch"
 if grep -q 'var callWatchdogSetting = ' "$tmp/common.js"; then
     fail "LuCI still defines the per-setting watchdog RPC"
 fi
