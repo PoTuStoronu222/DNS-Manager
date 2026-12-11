@@ -8,7 +8,7 @@ DNS-over-HTTPS and DNSCrypt in LuCI: choose resolvers, configure DNS for your de
 
 </div>
 
-[Quick start](#quick-start) · [Installation](#installation) · [Updates](#updates) · [Engines](#engines-and-profiles) · [Log](#logs-and-diagnostics)
+[Quick start](#quick-start) · [Installation](#installation) · [Updates](#updates) · [Engines](#engines-and-profiles) · [Catalog](#dns-catalog) · [Log](#logs-and-diagnostics)
 
 ![DNS Manager in LuCI: DNS status, the path to a resolver, and a cached response](docs/readme/luci-overview.gif)
 
@@ -53,15 +53,11 @@ Profiles select servers for a purpose: no filtering, threat protection, privacy,
 
 ![DNSCrypt Proxy 2 selecting a resolver from the shared set](docs/readme/dnscrypt-flow-en.gif)
 
-The catalog lets you filter servers, test one server or a group, and stop group tests. **All DNS** has a country filter and groups variants from the same provider. When DNSCrypt Proxy 2 is active, the catalog lets you select a protocol. In **DNSCrypt only** mode, you can view DoH entries but cannot add them to your server set.
-
 Automatic selection in the **No filtering** profile uses the [signed DNSCrypt public resolver catalog](https://github.com/DNSCrypt/dnscrypt-resolvers/blob/master/v3/public-resolvers.md). It excludes four specific entries: `dnscry.pt-moscow-ipv4`, `dnscry.pt-moscow-ipv6`, `dnscry.pt-doh-moscow-ipv4`, and `dnscry.pt-doh-moscow-ipv6`. This is not a city or country filter.
 
 > Changing engines resets the profile, slots, and device assignments. LuCI warns you before applying the change.
 
 ## LuCI tabs
-
-![DNS catalog and query log in Russian LuCI: country filter and domain search](docs/readme/luci-manager.gif)
 
 | Tab | What you'll find |
 |---|---|
@@ -73,6 +69,12 @@ Automatic selection in the **No filtering** profile uses the [signed DNSCrypt pu
 | **Time** | System time servers. |
 | **DNS catalog** | Resolver search, filters, testing, and manual selection. |
 | **Log** | DNS queries separate from events and errors. |
+
+## DNS catalog
+
+![Filtering DNS resolvers by country in LuCI](docs/readme/luci-catalog.gif)
+
+The catalog lets you filter servers, test one server or a group, and stop group tests. **All DNS** has a country filter and groups variants from the same provider. When DNSCrypt Proxy 2 is active, the catalog lets you select a protocol. In **DNSCrypt only** mode, you can view DoH entries but cannot add them to your server set.
 
 ## Checks and recovery
 
@@ -100,6 +102,8 @@ For `.ru`, `.su`, `.рф`, `.by`, `.kz`, and selected domains used by Russian se
 - If Steer or another service intercepts a query first, its rules also affect the route. Device assignments to DoH slots may then not apply. DNS encryption does not route queries through a VPN by itself.
 
 ## Logs and diagnostics
+
+![Searching DNS queries by domain in the LuCI log](docs/readme/luci-journal.gif)
 
 **DNS queries** and **Events and errors** are separate in **Log**. Query logging must be enabled separately. Domain search and grouping use the last 10,000 available entries and show up to 160 results. The actual history depends on log size; the temporary DNSCrypt log is cleared on reboot.
 
