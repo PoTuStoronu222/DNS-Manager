@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.121
+# Version: 3.30.122
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.121"
+VERSION="3.30.122"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2437,7 +2437,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.121"
+SELF_VERSION="3.30.122"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7180,7 +7180,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.121
+// DNS Manager LuCI common module version: 3.30.122
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7830,6 +7830,7 @@ function injectStyle(root){
     '@media(prefers-reduced-motion:no-preference){.dm-journal-privacy:not([hidden]){animation:dm-feedback-in .3s var(--dm-motion-ease) both}}';
   css += '.dm-journal-row-filters{display:flex;align-items:center;gap:7px;min-width:0;flex-wrap:wrap;margin:8px 0}.dm-journal-row-filters select{width:auto;min-width:0;max-width:min(100%,255px);flex:0 1 auto;border-radius:8px}.dm-journal-row-filters select.is-filtered{border-color:var(--dm-catalog-accent,#5cbab0)}.dm-journal-filter-count{font-variant-numeric:tabular-nums}'+
     '@media(max-width:480px){.dm-journal-row-filters select{flex:1 1 125px;max-width:100%}}';
+  css += '.dm-journal-source strong{font-weight:650}.dm-journal-source small{display:block;color:var(--design-muted,inherit);font-size:11px;opacity:.85}.dm-journal-resolver summary{cursor:pointer;list-style:none;padding-inline-end:15px;position:relative}.dm-journal-resolver summary::-webkit-details-marker{display:none}.dm-journal-resolver summary::after{content:"";position:absolute;inset-inline-end:2px;inset-block-start:5px;width:5px;height:5px;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(45deg);opacity:.75}.dm-journal-resolver[open] summary::after{transform:rotate(225deg)}.dm-journal-resolver summary:focus-visible,.dm-journal-row-filters select:focus-visible{outline:2px solid var(--dm-catalog-accent,#65aaff);outline-offset:2px}.dm-journal-source .dm-journal-resolver-id{padding:3px 0 0;font-family:monospace;overflow-wrap:anywhere}@media(prefers-reduced-motion:no-preference){.dm-journal-resolver summary::after,.dm-journal-row-filters select{transition:transform .24s var(--dm-motion-ease,ease),border-color .24s ease}.dm-journal-resolver[open] .dm-journal-resolver-id{animation:dm-feedback-in .24s var(--dm-motion-ease,ease) both}}';
   css += ".dm-journal [hidden]{display:none!important}.dm-journal-tabs,.dm-journal-toolbar,.dm-journal-filter{display:flex;align-items:center;flex-wrap:wrap;gap:7px;min-width:0}.dm-journal-tabs{margin-bottom:10px}.dm-journal-toolbar{margin-bottom:7px}.dm-journal-filter{flex:1 1 420px}.dm-journal-filter input.dm-input{flex:1 1 175px;width:auto;min-width:0;margin:0}.dm-journal-hint{margin:6px 0 10px}.dm-journal-scroll{max-height:min(56vh,490px);overflow:auto;border:1px solid var(--design-line,#77889955);border-radius:11px;scrollbar-gutter:stable;overflow-anchor:none}.dm-journal-table{border-collapse:separate;border-spacing:0;table-layout:fixed;width:100%;margin:0;font:inherit;font-size:12px}.dm-journal-table :is(th,td){padding:8px 10px;overflow-wrap:anywhere;text-align:left;border:0;border-bottom:1px solid var(--design-line,#77889955);vertical-align:middle}.dm-journal-table thead th{position:sticky;z-index:1;top:0;background:var(--design-panel,var(--background-color-medium,#20252b));font-weight:650}.dm-journal-table tbody tr:last-child td{border-bottom:0}.dm-journal-queries th:nth-child(1),.dm-journal-events th:nth-child(1){width:82px}.dm-journal-queries th:nth-child(3){width:75px}.dm-journal-queries th:nth-child(4),.dm-journal-events th:nth-child(2){width:158px}.dm-journal-queries th:nth-child(5){width:23%}.dm-journal-queries th:nth-child(6){width:84px}.dm-journal-time,.dm-journal-ms,.dm-journal-count{font-variant-numeric:tabular-nums;white-space:nowrap}.dm-journal-name strong{font-weight:660}.dm-journal-name small{display:block;color:var(--design-muted,inherit);opacity:.83;font-size:11px}.dm-journal-count{margin-left:6px;padding:2px 6px;border-radius:20px;background:#8194a025;font-size:11px}.dm-journal-source.is-cache{color:var(--dm-catalog-accent,inherit)}.dm-journal-section th{background:#8194a018}.dm-journal-raw{margin-top:10px}.dm-journal .dm-journal-toolbar .cbi-button{transition:background-color .27s var(--dm-motion-ease,ease),border-color .27s ease,transform .24s ease}.dm-journal .cbi-button:active:not([aria-disabled=\"true\"]){transform:translateY(1px)}.dm-journal :is(.dm-journal-scroll,.cbi-button,input):focus-visible{outline:2px solid var(--dm-catalog-accent,#65aaff);outline-offset:2px}@media(prefers-reduced-motion:no-preference){.dm-journal-new td{animation:dm-journal-ripple .85s ease-out both}@keyframes dm-journal-ripple{from{background:color-mix(in srgb,var(--dm-catalog-accent,#65aaff) 19%,transparent)}to{background:transparent}}}@media(prefers-reduced-motion:reduce){.dm-journal .cbi-button{transition:none!important;transform:none!important}}@media(max-width:720px){.dm-journal-scroll{max-height:58vh}.dm-journal-table,.dm-journal-table tbody{display:block}.dm-journal-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.dm-journal-table tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 9px;border-bottom:1px solid var(--design-line,#77889955);padding:8px}.dm-journal-table tbody :is(td,th){border:0;padding:0;min-width:0}.dm-journal-table .dm-journal-name,.dm-journal-table .dm-journal-detail,.dm-journal-section th{grid-column:1/-1}.dm-journal-table .dm-journal-name{grid-row:1}.dm-journal-events .dm-journal-level{grid-column:2/-1}.dm-journal-queries .dm-journal-source{grid-column:span 2}.dm-journal-no-delay .dm-journal-source{grid-column:1/-1}.dm-journal-table td:before{content:attr(data-label);display:block;opacity:.72;font-size:10px}.dm-journal-table :is(.dm-journal-name,.dm-journal-detail) :is(strong,small){overflow-wrap:anywhere}.dm-journal-table .dm-journal-name:before{content:none}.dm-journal-table .dm-badge{max-width:100%;white-space:normal;overflow-wrap:anywhere}}";
   css += ".dm-dashboard .dm-design-brand{gap:11px}.dm-dashboard .dm-design-brand-label{min-width:0}.dm-dashboard .dm-design-brand-mark{--dm-signal-ink:#107c61;--dm-signal-edge:#2caa96;--dm-signal-field:#e3faf0;--dm-signal-light:#156f8a;--dm-signal-violet:#7765dc;position:relative;display:grid;place-items:center;width:40px;height:40px;isolation:isolate;border-radius:13px;border:1px solid var(--dm-signal-edge);color:var(--dm-signal-ink);background:radial-gradient(ellipse at 27% 14%,#7ef4c95c,transparent 58%),radial-gradient(ellipse at 100% 100%,#a78eff55,transparent 60%),var(--dm-signal-field);box-shadow:inset 0 0 12px #58d7b326,0 3px 12px #40c0ae22}.dm-design-brand-mark .dm-brand-orbit,.dm-design-brand-mark .dm-brand-hub,.dm-design-brand-mark .dm-brand-ray{position:absolute;display:block;pointer-events:none}.dm-brand-orbit{inset:5px;border:1px solid currentColor;border-radius:50%;opacity:.62;transform:rotate(-30deg)}.dm-brand-orbit:after{content:\"\";position:absolute;inset:-1px;border-radius:50%;background:conic-gradient(from 25deg,transparent 0 54%,var(--dm-signal-violet) 72%,var(--dm-signal-light) 88%,#97ffea 96%,transparent 100%);mask:radial-gradient(farthest-side,transparent calc(100% - 1.6px),#000 calc(100% - 1.1px))}.dm-brand-orbit:before{content:\"\";position:absolute;z-index:1;top:3px;right:3px;width:4px;height:4px;border-radius:50%;background:#a6fff0;box-shadow:0 0 4px 1px var(--dm-signal-light)}.dm-brand-hub{z-index:2;width:6px;height:6px;border-radius:2px;transform:rotate(45deg);background:currentColor;box-shadow:0 0 6px var(--dm-signal-light)}.dm-brand-ray{width:9px;height:1px;left:50%;top:calc(50% - .5px);transform-origin:left center;background:linear-gradient(90deg,currentColor,transparent);transform:rotate(var(--dm-ray-angle))}.dm-brand-ray:after{content:\"\";position:absolute;right:-2px;top:-1px;width:3px;height:3px;border-radius:50%;background:currentColor}.dm-brand-ray-a{--dm-ray-angle:-93deg}.dm-brand-ray-b{--dm-ray-angle:27deg}.dm-brand-ray-c{--dm-ray-angle:147deg}.dm-dashboard .dm-design-brand-author{display:inline-block;margin-top:3px;color:#117358;font-size:10px;font-weight:650;letter-spacing:.015em;text-decoration:none}.dm-dashboard .dm-design-brand-author:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:2px}html[data-darkmode=\"true\"] .dm-dashboard .dm-design-brand-mark{--dm-signal-ink:#9affd1;--dm-signal-edge:#69d7bb;--dm-signal-field:#10252c;--dm-signal-light:#58d4ff;--dm-signal-violet:#b9a2ff;color:var(--dm-signal-ink);box-shadow:inset 0 0 12px #66f8d018,0 3px 14px #59ebcf28}html[data-darkmode=\"true\"] .dm-dashboard .dm-design-brand-author{color:#87dfc2}@media(prefers-reduced-motion:no-preference){.dm-brand-orbit{animation:dm-brand-orbit-in var(--dm-brand-period,9s) linear var(--dm-brand-delay,0ms) infinite}.dm-brand-hub{animation:dm-brand-heart var(--dm-brand-period,9s) ease-in-out var(--dm-brand-delay,0ms) infinite}.dm-design-brand-mark{transition:box-shadow .45s ease,transform .45s var(--dm-motion-ease,ease)}.dm-design-brand:hover .dm-design-brand-mark{transform:translateY(-1px);box-shadow:inset 0 0 12px #58d7b338,0 4px 16px #40c0ae45}}@keyframes dm-brand-orbit-in{0%{transform:rotate(-30deg);opacity:.62}50%{opacity:.94}100%{transform:rotate(330deg);opacity:.62}}@keyframes dm-brand-heart{0%,100%{transform:rotate(45deg) scale(1)}50%{transform:rotate(45deg) scale(1.1)}}";
   css += '.dm-startup{display:flex;align-items:center;gap:12px;min-height:44px}.dm-startup-note{margin:3px 0 0;font-size:12px;opacity:.82}.dm-startup-spinner{display:block;width:17px;height:17px;flex:none;border:2px solid color-mix(in srgb,var(--dm-catalog-accent) 25%,transparent);border-top-color:var(--dm-catalog-accent);border-radius:50%}.dm-startup-track{height:3px;margin:9px 0 12px;border-radius:20px;overflow:hidden;background:color-mix(in srgb,var(--dm-catalog-accent) 12%,transparent)}.dm-startup-track i{display:block;width:42%;height:100%;border-radius:20px;background:linear-gradient(90deg,transparent,var(--dm-catalog-accent),transparent)}.dm-startup-skeleton i{display:block;width:min(78%,115px);height:8px;margin:4px 0;border-radius:20px;background:color-mix(in srgb,var(--dm-catalog-accent) 16%,transparent)}.dm-startup-skeleton i:nth-child(2){width:min(65%,94px)}.dm-startup-skeleton i:nth-child(3){width:min(52%,80px)}[data-dm-startup-error] .dm-startup-spinner,[data-dm-startup-error] .dm-startup-track,[data-dm-startup-error] .dm-startup-skeleton{display:none}@media(prefers-reduced-motion:no-preference){.dm-startup-spinner{animation:dm-startup-spin 1.15s linear infinite}.dm-startup-track i{animation:dm-startup-slide 1.85s ease-in-out infinite}.dm-startup-ready{animation:dm-startup-reveal .38s var(--dm-motion-ease) both}}@keyframes dm-startup-spin{to{transform:rotate(360deg)}}@keyframes dm-startup-slide{from{transform:translateX(-104%)}to{transform:translateX(242%)}}@keyframes dm-startup-reveal{from{opacity:.68;transform:translateY(3px)}to{opacity:1;transform:none}}';
@@ -11065,28 +11066,61 @@ function journalRecords(body,tab){
   });
 }
 
-function journalRecordSource(row){
-  return row.source||'Источник не указан';
+// Exact resolver IDs from the DNSCrypt public-resolvers v3 catalog.
+var journalKnownResolvers=Object.create(null);
+('cs-austria cs-austria6 cs-barcelona cs-barcelona6 cs-belgium cs-belgium6 cs-berlin cs-berlin6 cs-ch cs-ch6 cs-czech cs-czech6 cs-dc cs-dc6 cs-de cs-de6 cs-dus cs-dus6 cs-finland cs-finland6 cs-fl cs-fl6 cs-fr cs-fr6 cs-ga cs-ga6 cs-hungary cs-hungary6 cs-il cs-il6 cs-la cs-la6 cs-london cs-manchester cs-manchester6 cs-md cs-md6 cs-milan cs-milan6 cs-montreal cs-montreal6 cs-nl cs-nl6 cs-norway cs-norway6 cs-nv cs-nv6 cs-nyc cs-nyc6 cs-ore cs-ore6 cs-poland cs-poland6 cs-pt cs-pt6 cs-ro cs-sea cs-sea6 cs-serbia cs-serbia6 cs-singapore cs-singapore6 cs-swe cs-swe6 cs-sydney cs-sydney6 cs-tokyo cs-tokyo6 cs-tx cs-tx6 cs-vancouver cs-vancouver6').split(' ').forEach(function(id){journalKnownResolvers[id]='storm';});
+('quad9-dnscrypt-ip4-filter-ecs-pri quad9-dnscrypt-ip4-filter-pri quad9-dnscrypt-ip4-nofilter-ecs-pri quad9-dnscrypt-ip4-nofilter-pri quad9-dnscrypt-ip6-filter-ecs-pri quad9-dnscrypt-ip6-filter-pri quad9-dnscrypt-ip6-nofilter-ecs-pri quad9-dnscrypt-ip6-nofilter-pri quad9-doh-ip4-port443-filter-ecs-pri quad9-doh-ip4-port443-filter-pri quad9-doh-ip4-port443-nofilter-ecs-pri quad9-doh-ip4-port443-nofilter-pri quad9-doh-ip6-port443-filter-ecs-pri quad9-doh-ip6-port443-filter-pri quad9-doh-ip6-port443-nofilter-ecs-pri quad9-doh-ip6-port443-nofilter-pri').split(' ').forEach(function(id){journalKnownResolvers[id]='quad';});
+('allendale allentown amsterdam amsterdam02 amsterdam03 ashburn atlanta auckland bengaluru bratislava bremen bucharest calgary capetown capetown02 chicago chisinau copenhagen coventry dallas denver detroit dhaka dublin dusseldorf dusseldorf02 dusseldorf03 ebenecity02 eygelshoven frankfurt frankfurt02 fremont02 grandrapids hafnarfjordur halifax hanoi helsinki hongkong hongkong02 hongkong03 houston hudiksvall ikeja indianapolis istanbul jacksonville jakarta johannesburg johannesburg02 johor kansascity kyiv02 lasvegas libertylake lisbon lisbon02 london losangeles losangeles02 madrid manchester marseille melbourne miami molln montreal moscow mumbai02 munich newcastle newyork nuremberg ogden oradea ottoville paris phoenix portland prague redditch saltlakecity sandefjord saopaulo seattle seoul02 singapore singapore02 sofia stockholm stockholm02 sydney02 tallinn tampa timisoara tirana tokyo tokyo02 toronto toronto02 tuusula valdivia vancouver vienna vientiane vilnius warsaw zurich').split(' ').forEach(function(loc){journalKnownResolvers['dnscry.pt-'+loc+'-ipv4']='pt';});
+('allendale allentown amsterdam amsterdam02 amsterdam03 ashburn atlanta auckland bengaluru bratislava bremen bucharest calgary capetown capetown02 chicago chisinau copenhagen coventry dallas denver detroit dhaka dublin dusseldorf dusseldorf02 dusseldorf03 ebenecity02 eygelshoven frankfurt frankfurt02 fremont02 grandrapids hafnarfjordur halifax hanoi helsinki hochiminhcity hongkong hongkong02 hongkong03 houston hudiksvall ikeja indianapolis istanbul jacksonville jakarta johannesburg johannesburg02 johor kansascity lasvegas libertylake lisbon lisbon02 london losangeles losangeles02 madrid manchester marseille melbourne miami molln montreal moscow mumbai02 munich newcastle newyork nuremberg ogden oradea ottoville paris phoenix portland prague redditch saltlakecity sandefjord saopaulo seattle seoul02 singapore singapore02 sofia stockholm stockholm02 sydney02 tallinn tampa timisoara tirana tokyo tokyo02 toronto toronto02 tuusula valdivia vancouver vienna vientiane vilnius warsaw zurich').split(' ').forEach(function(loc){journalKnownResolvers['dnscry.pt-'+loc+'-ipv6']='pt';});
+('allendale allentown amsterdam amsterdam02 amsterdam03 ashburn atlanta auckland bengaluru bratislava bremen bucharest calgary capetown capetown02 chicago chisinau copenhagen coventry dallas denver detroit dhaka dublin dusseldorf dusseldorf02 dusseldorf03 ebenecity02 eygelshoven frankfurt frankfurt02 fremont02 grandrapids hafnarfjordur halifax hanoi helsinki hochiminhcity hongkong hongkong02 hongkong03 houston hudiksvall ikeja indianapolis islamabad istanbul jacksonville jakarta johannesburg johannesburg02 johor kansascity kyiv02 lasvegas libertylake lisbon lisbon02 london losangeles losangeles02 madrid manchester marseille melbourne miami molln montreal moscow mumbai02 munich newcastle newyork nuremberg ogden oradea ottoville paris phoenix portland prague redditch saltlakecity sandefjord saopaulo seattle seoul02 singapore singapore02 sofia stockholm stockholm02 sydney02 tallinn tampa timisoara tirana tokyo tokyo02 toronto toronto02 tuusula valdivia vancouver vienna vilnius warsaw zurich').split(' ').forEach(function(loc){journalKnownResolvers['dnscry.pt-doh-'+loc+'-ipv4']='pt';});
+('allendale allentown amsterdam amsterdam02 amsterdam03 ashburn atlanta auckland bengaluru bratislava bremen bucharest calgary capetown capetown02 chicago chisinau copenhagen coventry dallas denver detroit dhaka dublin dusseldorf dusseldorf02 dusseldorf03 ebenecity02 eygelshoven frankfurt frankfurt02 fremont02 grandrapids hafnarfjordur halifax hanoi helsinki hochiminhcity hongkong hongkong02 hongkong03 houston hudiksvall ikeja indianapolis islamabad istanbul jacksonville jakarta johannesburg johannesburg02 johor kansascity kyiv02 lasvegas libertylake lisbon lisbon02 london losangeles losangeles02 madrid manchester marseille melbourne miami molln montreal moscow mumbai02 munich newcastle newyork nuremberg ogden oradea ottoville paris phoenix portland prague redditch saltlakecity sandefjord saopaulo seattle seoul02 singapore singapore02 sofia stockholm stockholm02 sydney02 tallinn tampa timisoara tirana tokyo tokyo02 toronto toronto02 tuusula valdivia vancouver vienna vilnius warsaw zurich').split(' ').forEach(function(loc){journalKnownResolvers['dnscry.pt-doh-'+loc+'-ipv6']='pt';});
+journalKnownResolvers['nwps.fi']='nwps';
+var journalOperators={storm:'CryptoStorm',pt:'DNSCry.pt',quad:'Quad9',nwps:'NWPS.fi',cache:'Кэш DNSCrypt',local:'Локально в DNSCrypt',unknown:'Не указан',other:'Другие резолверы'};
+var journalPlaces={
+  'cs-austria':'Вена, Австрия','cs-belgium':'Брюссель, Бельгия','cs-de':'Франкфурт, Германия','cs-fr':'Франция',
+  'cs-ga':'Атланта, США','cs-london':'Лондон, Великобритания','cs-milan':'Милан, Италия',
+  helsinki:'Хельсинки, Финляндия',munich:'Мюнхен, Германия',newcastle:'Ньюкасл, Великобритания',
+  sofia:'София, Болгария',stockholm:'Стокгольм, Швеция',tampa:'Тампа, США',tirana:'Тирана, Албания'
+};
+function journalSourceInfo(row){
+  var id=row.source||'';
+  if(row.sourceTone==='cache')return {key:'cache',title:journalOperators.cache};
+  if(id==='Локально в DNSCrypt')return {key:'local',title:id};
+  if(id==='dnsmasq')return {key:'arrival',title:id,note:'Резолвер не указан'};
+  if(!id||id==='Источник не указан')return {key:'unknown',title:'Резолвер не указан'};
+  var key=journalKnownResolvers[id], note='';
+  if(key==='storm'){var place=journalPlaces[id.replace(/6$/,'')];if(place)note=place+' · '+(/6$/.test(id)?'IPv6':'IPv4');}
+  if(key==='pt'){var m=/^dnscry[.]pt-(doh-)?([a-z0-9-]+)-ipv([46])$/.exec(id);
+    if(m&&Object.prototype.hasOwnProperty.call(journalPlaces,m[2]))note=journalPlaces[m[2]]+' · '+(m[1]?'DoH · ':'')+'IPv'+m[3];}
+  if(key==='nwps')note='Хельсинки, Финляндия';
+  if(key==='quad')note=(id.indexOf('-nofilter-')>=0?'Без блокировки угроз':'С блокировкой угроз')+' · '+(id.indexOf('-ecs-')>=0?'ECS · ':'')+
+    (id.indexOf('-doh-')>=0?'DoH':'DNSCrypt')+' · '+(id.indexOf('-ip6-')>=0?'IPv6':'IPv4');
+  return {key:key||'other',id:id,title:key?journalOperators[key]:id,note:note};
 }
 
-function journalFilterRecords(rows,result,source){
-  return !result&&!source?rows:rows.filter(function(row){
-    return (!result||row.result===result)&&(!source||journalRecordSource(row)===source);
+function journalFilterRecords(rows,result,operator,resolver){
+  return !result&&!operator&&!resolver?rows:rows.filter(function(row){
+    var src=journalSourceInfo(row);
+    return (!result||row.result===result)&&(!operator||src.key===operator)&&(!resolver||src.id===resolver);
   });
 }
 
 function journalFilterOptions(select,labels,selected,all){
   // Keep the user's choice if new data no longer contains it; never silently broaden the rows.
   var items=Array.from(new Set(selected?labels.concat([selected]):labels)).sort(function(a,b){return a.localeCompare(b,'ru');});
+  journalNamedOptions(select,items.map(function(label){return [label,label];}),selected,all);
+}
+
+function journalNamedOptions(select,items,selected,all){
   var key=JSON.stringify(items);
   if(select.__dmKeys!==key){
     if(select.__dmKeys!==undefined&&typeof document!=='undefined'&&document.activeElement===select){
-      select.__dmPendingOptions=function(){journalFilterOptions(select,labels,selected,all);};
+      select.__dmPendingOptions=function(){journalNamedOptions(select,items,selected,all);};
     }else{
       select.__dmPendingOptions=null;
       select.__dmKeys=key;
       select.replaceChildren(E('option',{'value':''},all));
-      items.forEach(function(label){select.appendChild(E('option',{'value':label},label));});
+      items.forEach(function(item){select.appendChild(E('option',{'value':item[0]},item[1]));});
     }
   }else select.__dmPendingOptions=null;
   if(select.value!==selected)select.value=selected;
@@ -11108,7 +11142,7 @@ function journalMaskClients(value){
 }
 
 function journalTable(tab,showLatency,hideClients){
-  var labels=tab==='events'?['Время','Уровень','Описание']:['Время','Домен','Тип','Результат','Источник'];
+  var labels=tab==='events'?['Время','Уровень','Описание']:['Время','Домен','Тип','Результат','Запись DNS'];
   if(tab==='queries'&&showLatency)labels.push('Задержка');
   var body=E('tbody',{'role':'rowgroup'}), table=E('table',{'class':'dm-journal-table dm-journal-'+tab+(tab==='queries'&&!showLatency?' dm-journal-no-delay':''),'role':'table',
     'aria-label':tab==='events'?'События DNS Manager':'DNS-запросы'},[
@@ -11132,7 +11166,13 @@ function journalAppendRow(view,record,tab,fresh){
     cell(1,name,'dm-journal-name');
     cell(2,record.type?E('span',{'title':flowTypeLabel(record.type)},record.type):'—','dm-journal-type');
     cell(3,badge('dm-'+record.tone,record.result),'dm-journal-result',{'title':record.code||''});
-    cell(4,record.source||'—','dm-journal-source '+(record.sourceTone==='cache'?'is-cache':''));
+    var src=journalSourceInfo(record);
+    var primary=E('strong',{},src.title), detail=src.note?E('small',{},src.note):null;
+    var content=src.id&&src.key!=='other'?E('details',{'class':'dm-journal-resolver'},[
+      E('summary',{'aria-label':'Резолвер: '+src.title+(src.note?' · '+src.note:'')+'; показать ID'},[primary,detail]),
+      E('small',{'class':'dm-journal-resolver-id'},src.id)
+    ]):[primary,detail];
+    cell(4,content,'dm-journal-source '+(src.key==='cache'?'is-cache':''));
     if(view.labels.length===6)cell(5,record.ms||'—','dm-journal-ms');
   }
   if(fresh)tr.addEventListener('animationend',function(){tr.classList.remove('dm-journal-new');},{once:true});
@@ -11171,10 +11211,12 @@ function renderLog(root,fromAuto){
     ui.group=control('Группировать',function(){if(!state.logLoading){state.queryGroup=state.queryGroup===false;showLog(root);}});
     ui.filter=E('div',{'class':'dm-journal-filter'},[ui.search,ui.find,ui.group]);
     ui.resultFilter=E('select',{'class':'cbi-input-select','aria-label':'Фильтр по результату'});
-    ui.sourceFilter=E('select',{'class':'cbi-input-select','aria-label':'Фильтр по источнику'});
+    ui.sourceFilter=E('select',{'class':'cbi-input-select','aria-label':'Оператор или тип записи'});
+    ui.resolverFilter=E('select',{'class':'cbi-input-select','aria-label':'Конкретный резолвер',hidden:true});
     ui.resultFilter.addEventListener('change',function(){state.journalResult=ui.resultFilter.value;renderLog(root);});
-    ui.sourceFilter.addEventListener('change',function(){state.journalSource=ui.sourceFilter.value;renderLog(root);});
-    [ui.resultFilter,ui.sourceFilter].forEach(function(select){
+    ui.sourceFilter.addEventListener('change',function(){state.journalOperator=ui.sourceFilter.value;state.journalResolver='';renderLog(root);});
+    ui.resolverFilter.addEventListener('change',function(){state.journalResolver=ui.resolverFilter.value;renderLog(root);});
+    [ui.resultFilter,ui.sourceFilter,ui.resolverFilter].forEach(function(select){
       select.addEventListener('blur',function(){
         if(select.__dmPendingOptions)select.__dmPendingOptions();
       });
@@ -11182,7 +11224,7 @@ function renderLog(root,fromAuto){
     ui.mask=control('Скрыть клиентов',function(){journalMaskClients(!journalMaskClients());renderLog(root);},{'aria-describedby':'dm-journal-privacy-note'});
     ui.maskHint=E('p',{'id':'dm-journal-privacy-note','class':'dm-mini dm-journal-privacy','role':'status',hidden:true},'Клиенты и сырые строки скрыты только здесь. Домены и источники видны.');
     ui.filterCount=E('span',{'class':'dm-mini dm-journal-filter-count','aria-live':'polite'});
-    ui.rowFilters=E('div',{'class':'dm-journal-row-filters','role':'group','aria-label':'Фильтры загруженных запросов'},[ui.resultFilter,ui.sourceFilter,ui.mask,ui.filterCount]);
+    ui.rowFilters=E('div',{'class':'dm-journal-row-filters','role':'group','aria-label':'Фильтры загруженных запросов'},[ui.resultFilter,ui.sourceFilter,ui.resolverFilter,ui.mask,ui.filterCount]);
     ui.notice=E('div',{'class':'dm-inline-msg error dm-operation-result','role':'alert',hidden:true});
     ui.hint=E('div',{'class':'dm-mini dm-journal-hint'});
     ui.pending=control('К последним записям',function(){if(ui.view)ui.view.node.scrollTop=ui.view.node.scrollHeight;renderLog(root);if(ui.view)ui.view.node.focus({preventScroll:true});},{hidden:true,'aria-live':'polite'});
@@ -11198,18 +11240,33 @@ function renderLog(root,fromAuto){
   var queries=tab==='queries', busy=!!state.logLoading, grouped=state.queryGroup!==false, masked=queries&&journalMaskClients();
   // Cached route rendering disables all controls. The journal preserves its DOM,
   // so unlock those same nodes once a fresh snapshot is available.
-  if(!state.statusFromCache)[ui.queries,ui.events,ui.reload,ui.auto,ui.search,ui.find,ui.group,ui.pending,ui.resultFilter,ui.sourceFilter,ui.mask].forEach(function(el){el.disabled=false;});
+  if(!state.statusFromCache)[ui.queries,ui.events,ui.reload,ui.auto,ui.search,ui.find,ui.group,ui.pending,ui.resultFilter,ui.sourceFilter,ui.resolverFilter,ui.mask].forEach(function(el){el.disabled=false;});
   toggle(ui.queries,queries);toggle(ui.events,!queries);toggle(ui.auto,!!state.logAuto);toggle(ui.group,grouped);toggle(ui.mask,masked);
   ui.maskHint.hidden=!masked;
   ui.filter.hidden=!queries;
   ui.rowFilters.hidden=!queries;
-  var wantedResult=queries?(state.journalResult||''):'', wantedSource=queries?(state.journalSource||''):'';
-  var rowFilterKey=JSON.stringify([wantedResult,wantedSource]);
+  var arrivalOnly=queries&&state.queryEngine==='dnsmasq';
+  var wantedResult=queries?(state.journalResult||''):'', wantedOperator=queries&&!arrivalOnly?(state.journalOperator||''):'',
+    wantedResolver=wantedOperator?(state.journalResolver||''):'';
+  ui.sourceFilter.hidden=arrivalOnly;
+  var rowFilterKey=JSON.stringify([wantedResult,wantedOperator,wantedResolver]);
   function updateRowFilters(all,visible){
     if(!queries)return;
     journalFilterOptions(ui.resultFilter,all.map(function(row){return row.result;}),wantedResult,'Все результаты');
-    journalFilterOptions(ui.sourceFilter,all.map(journalRecordSource),wantedSource,'Все источники');
-    var count=(wantedResult||wantedSource)?'Строк: '+visible.length+' из '+all.length:'';
+    var sources=all.map(journalSourceInfo), operators=Object.keys(journalOperators).filter(function(k){
+      return k===wantedOperator||sources.some(function(src){return src.key===k;});
+    }).map(function(k){return [k,journalOperators[k]];});
+    if(!arrivalOnly)journalNamedOptions(ui.sourceFilter,operators,wantedOperator,'Все источники');
+    var variants=Object.create(null);
+    if(wantedOperator)sources.forEach(function(src){if(src.key===wantedOperator&&src.id)variants[src.id]=src;});
+    if(wantedResolver&&!variants[wantedResolver])variants[wantedResolver]=journalSourceInfo({source:wantedResolver});
+    var ids=Object.keys(variants), counts=Object.create(null);
+    ids.forEach(function(id){var note=variants[id].note;if(note)counts[note]=(counts[note]||0)+1;});
+    ui.resolverFilter.hidden=arrivalOnly||!wantedOperator||(!wantedResolver&&ids.length<2);
+    journalNamedOptions(ui.resolverFilter,ids.map(function(id){
+      var note=variants[id].note;return [id,note&&counts[note]===1?note:id];
+    }).sort(function(a,b){return a[1].localeCompare(b[1],'ru');}),wantedResolver,'Все серверы');
+    var count=(wantedResult||wantedOperator||wantedResolver)?'Строк: '+visible.length+' из '+all.length:'';
     if(ui.filterCount.textContent!==count)ui.filterCount.textContent=count;
   }
   ui.auto.textContent=state.logAuto?'Автообновление · 5 сек':'Автообновление выкл.';
@@ -11219,12 +11276,11 @@ function renderLog(root,fromAuto){
   ui.notice.hidden=!state.pageNotice.log;ui.notice.textContent=state.pageNotice.log||'';
   var body=queries?state.queryLog:state.logText;
   var currentFilter=!queries||(state.queryLogSearch==null&&!state.querySearch)||(state.queryLogSearch===(state.querySearch||'')&&state.queryLogGrouped===grouped);
-  var arrivalOnly=queries&&state.queryEngine==='dnsmasq';
   var filterKey=JSON.stringify([tab,queries?state.querySearch||'':'',queries&&grouped,arrivalOnly,masked]);
   if(ui.filterKey!==filterKey){
     ui.filterKey=filterKey;ui.view=null;ui.snapshot=null;ui.rowsFilterKey=null;ui.parsedBody=null;ui.area.replaceChildren();ui.raw.textContent='';ui.details.open=false;
   }
-  ui.hint.textContent=queries?'Поиск по последним 10 000 доступным записям, до 160 результатов. '+(arrivalOnly?'dnsmasq записывает приём запроса, но не измеряет время ответа. ':'')+(grouped?'Повторы сгруппированы.':'Без группировки.')+' Фильтры действуют на загруженные строки; сырые строки не меняются.':'События разделены по источникам.';
+  ui.hint.textContent=queries?'Поиск по последним 10 000 доступным записям, до 160 результатов. '+(arrivalOnly?'dnsmasq записывает приём запроса, но не показывает, какой резолвер ответил, и не измеряет время ответа. ':'Выберите оператора или кэш; ID конкретного резолвера раскрывается в строке. ')+(grouped?'Повторы сгруппированы.':'Без группировки.')+' Фильтры действуют на загруженные строки; сырые строки не меняются.':'События разделены по источникам.';
   ui.pending.hidden=true;
   var empty=!queries?'Событий пока нет.':state.queryStatus==='disabled'?'Показ запросов выключен. Включите журнал в настройках сети.':
     state.queryStatus==='unsupported'?'Состояние журнала запросов недоступно.':state.querySearch?'Запросов по этому домену нет.':'Запросов пока нет.';
@@ -11244,7 +11300,7 @@ function renderLog(root,fromAuto){
     return;
   }
   if(ui.parsedBody!==body){ui.parsedBody=body;ui.parsedRows=journalRecords(body,tab);}
-  var records=journalFilterRecords(ui.parsedRows,wantedResult,wantedSource);
+  var records=journalFilterRecords(ui.parsedRows,wantedResult,wantedOperator,wantedResolver);
   if(keep){
     var changed=records.filter(function(row){return !view.rows[row.key];}).length;
     ui.pending.hidden=false;
@@ -12897,7 +12953,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.121
+// DNS Manager LuCI version: 3.30.122
 return view.extend({
   load: DM.load,
   render: DM.render,

@@ -114,6 +114,8 @@ For `.ru`, `.su`, `.рф`, `.by`, `.kz`, and selected domains used by Russian se
 
 **DNS queries** and **Events and errors** are separate in **Log**. Query logging must be enabled separately. Domain search and grouping use the last 10,000 available entries and show up to 160 results. The actual history depends on log size; the temporary DNSCrypt log is cleared on reboot. Result and source filters narrow only the loaded rows, without changing the raw log. **Hide clients** hides client identities and the raw lines on the DNS queries tab. Domains, sources, and the separate events tab are unchanged; it does not erase the router log.
 
+In the DNSCrypt query log, the source filter groups known resolvers by operator and separates cache and local responses. Choose a specific server within its group; expand its row to see its original ID. Unknown names are left as logged. With HTTPS DNS Proxy, a dnsmasq entry records a received query, not which upstream resolver answered.
+
 | Source | How to read an entry |
 |---|---|
 | **dnsmasq** | “Query received” means the query reached dnsmasq. This log does not measure response time, so it has no latency column. |
