@@ -335,7 +335,7 @@ async function testCatalogError(){
   if(state.pageNotice.catalog||state.catalogLoading||!state.catalogLoaded)throw Error('catalog retry did not clear error and unlock controls');
 }
 async function testFoldState(){
-  const ctx={state:{},E:(tag,attrs,children)=>({tag,attrs,children,open:Object.prototype.hasOwnProperty.call(attrs,'open'),addEventListener(name,fn){this[name]=fn;}})};
+  const ctx={state:{},E:(tag,attrs,children)=>({tag,attrs,children,isConnected:true,open:Object.prototype.hasOwnProperty.call(attrs,'open'),addEventListener(name,fn){this[name]=fn;}})};
   vm.createContext(ctx);vm.runInContext(extract('function foldSection(key,summary,content,classes){','function renderSlots(root,st){'),ctx);
   const first=ctx.foldSection('slot-1','Domains',{},'');
   if(first.open)throw Error('section should start closed');
@@ -344,6 +344,8 @@ async function testFoldState(){
   if(!second.open)throw Error('open section not restored');
   second.open=false;second.toggle();
   if(ctx.foldSection('slot-1','Domains',{},'').open)throw Error('closed section not restored');
+  first.isConnected=false;first.toggle();
+  if(ctx.foldSection('slot-1','Domains',{},'').open)throw Error('detached section clobbered the latest state');
   if(ctx.foldSection('device-a','Device',{},'').open)throw Error('section state leaked to another entry');
 }
 async function testCustomDnsFeedback(){
