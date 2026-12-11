@@ -126,7 +126,14 @@ const dnscryptState = {dnscrypt_engine:'dnscrypt-proxy2', dnscrypt_running:1, dn
 ctx.renderDoH({querySelector: id => id === '#dm-doh' ? panel2 : null}, dnscryptState);
 assert.notEqual(panel2.children[1].title, 'Браузеры и DNS');
 const details=panel2.children[1].children;
-const serverList=details.find(x => x && x.attrs && x.attrs.class==='dm-doh-list');
+const pool=details.find(x => x && x.attrs && x.attrs.class==='dm-crypt-pool-info');
+const serverList=pool.text.find(x => x && x.attrs && x.attrs.class==='dm-doh-list');
+const summary=details.find(x => x && x.attrs && x.attrs.class==='dm-crypt-summary');
+assert(summary.text.some(x => JSON.stringify(x).includes('не проверены в этом сеансе')));
+const autoPanel={children:[],appendChild(node){this.children.push(node);}};
+ctx.renderDoH({querySelector: id => id === '#dm-doh' ? autoPanel : null}, {...dnscryptState,dnscrypt_auto_catalog:1});
+assert(JSON.stringify(autoPanel.children[1]).includes('Официальный каталог'));
+assert(!JSON.stringify(autoPanel.children[1]).includes('dm-doh-list'));
 assert.equal(serverList.text[0].text[0].text,'Cloudflare');
 assert.equal(serverList.text[0].text[1].text,'48 мс · замер DNSCrypt · время неизвестно');
 const actions=details.find(x => x && x.attrs && x.attrs.class==='dm-actions');

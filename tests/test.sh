@@ -1729,6 +1729,34 @@ if grep -Fq 'firewall_find_exact_rule_signature' "$tmp/remove_dot_block.sh"; the
 fi
 grep -Fq 'firewall.$FW_DOT_SECTION' "$tmp/remove_dot_block.sh" || fail "encrypted-DNS OFF does not target its own DoT rule"
 ok "encrypted-DNS OFF removes only the exact DNS Manager-owned DoT rule"
+
+awk '/^dns_dot_block_ready\(\) \{/ {out=1} /^remove_dns_dot_block\(\) \{/ {out=0} out' dns-manager.sh > "$tmp/dot_zone_functions.sh"
+(
+    FW_DOT_SECTION=dns_manager_dot_block
+    _dot_src='@zone[0]'; _dot_dest='@zone[1]'; _dot_reloads=0
+    firewall_resolve_zones() { FIREWALL_LAN_NAME=lan; FIREWALL_WAN_NAME=wan; }
+    firewall_dot_rule_matches() { [ "$1" = "$FW_DOT_SECTION" ]; }
+    firewall_find_exact_rule_signature() { return 1; }
+    reload_fw() { _dot_reloads=$((_dot_reloads + 1)); }
+    uci() {
+        [ "$1" != -q ] || shift
+        case "$1:$2" in
+            "get:firewall.$FW_DOT_SECTION") printf 'rule\n';;
+            "get:firewall.$FW_DOT_SECTION.src") printf '%s\n' "$_dot_src";;
+            "get:firewall.$FW_DOT_SECTION.dest") printf '%s\n' "$_dot_dest";;
+            "set:firewall.$FW_DOT_SECTION.src="*) _dot_src="${2#*=}";;
+            "set:firewall.$FW_DOT_SECTION.dest="*) _dot_dest="${2#*=}";;
+            commit:firewall) :;;
+            *) return 1;;
+        esac
+    }
+    . "$tmp/dot_zone_functions.sh"
+    ! dns_dot_block_ready || exit 1
+    ensure_dns_dot_block || exit 1
+    [ "$_dot_src:$_dot_dest:$_dot_reloads" = lan:wan:1 ] || exit 1
+    dns_dot_block_ready && ensure_dns_dot_block && [ "$_dot_reloads" = 1 ]
+) || fail "DoT rule must migrate legacy zone selectors to actual zone names"
+ok "DoT protection migrates old anonymous UCI zone selectors without repeated reloads"
 grep -Fq 'canary_domains_icloud 2>/dev/null)" = "${BLOCK_EXTERNAL_DNS:-0}" ] || _ok=0' dns-manager.sh || fail "forced-DNS state still assumes browser DoH canaries must be on"
 grep -Fq 'canary_domains_mozilla 2>/dev/null)" = "${BLOCK_EXTERNAL_DNS:-0}" ] || _ok=0' dns-manager.sh || fail "forced-DNS state does not follow independent protection setting"
 grep -Fq 'canary_domains_icloud 2>/dev/null)" = "${BLOCK_EXTERNAL_DNS:-0}" ] || _changed=1' dns-manager.sh || fail "forced-DNS watchdog will treat protection OFF as drift"

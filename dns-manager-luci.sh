@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.108
+# Version: 3.30.109
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.108"
+VERSION="3.30.109"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2424,7 +2424,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.108"
+SELF_VERSION="3.30.109"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7101,7 +7101,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.108
+// DNS Manager LuCI common module version: 3.30.109
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7744,6 +7744,7 @@ function injectStyle(root){
     '.dm-bootstrap-extra{display:grid;gap:5px}.dm-bootstrap-extra .dm-input{width:min(100%,42rem)}.dm-bootstrap-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}.dm-bootstrap-count{margin-inline-end:auto;font-size:12px;opacity:.75;font-variant-numeric:tabular-nums}.dm-bootstrap-count.is-over{color:var(--dm-catalog-error);opacity:1}'+
     '@media(max-width:600px){.dm-bootstrap-mode{grid-template-columns:minmax(0,1fr)}.dm-bootstrap-actions{justify-content:flex-start}}'+
     '@media(prefers-reduced-motion:no-preference){.dm-bootstrap-custom:not([hidden]){animation:dm-feedback-in .36s var(--dm-motion-ease) both}.dm-bootstrap-option{transition:border-color .28s var(--dm-motion-ease),background-color .28s var(--dm-motion-ease),opacity .24s var(--dm-motion-ease)}}';
+  css += '.dm-crypt-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:7px}.dm-crypt-status-tile,.dm-crypt-pool-info{display:grid;justify-items:start;gap:4px;padding:8px 10px;border:1px solid var(--design-line);border-radius:8px;min-width:0;background:color-mix(in srgb,var(--design-line) 18%,transparent);animation:dm-dns53-enter .44s ease both}.dm-crypt-pool-info{margin-top:8px}.dm-crypt-pool-info>.dm-doh-list{width:100%}.dm-crypt-pool-info .dm-mini{margin:0}.dm-wrap .dm-profile-seg .dm-profile-count{display:inline-block;margin-left:5px;padding:1px 5px;border-radius:4px;font-size:10px;font-weight:650;white-space:nowrap;color:var(--dm-catalog-accent);background:rgba(95,154,224,.13)}.dm-wrap .dm-profile-seg>.cbi-button{transition:background .34s ease,border-color .34s ease,box-shadow .34s ease}@media(prefers-reduced-motion:reduce){.dm-crypt-status-tile,.dm-crypt-pool-info{animation:none}.dm-wrap .dm-profile-seg>.cbi-button{transition:none}}';
   css += '.dm-dns53-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:10px}.dm-dns53-section{min-width:0;padding:10px;border:1px solid var(--design-line);border-radius:10px;background:color-mix(in srgb,var(--design-line) 22%,transparent)}.dm-dns53-section h4{margin:0 0 7px;font-size:12px}.dm-dns53-listener,.dm-dns53-route{padding:7px 8px;display:flex;align-items:center;gap:8px;min-width:0;border-radius:7px;transition:background .34s ease;animation:dm-dns53-enter .44s ease both}.dm-dns53-listener:hover,.dm-dns53-route:hover{background:color-mix(in srgb,var(--dm-catalog-accent) 9%,transparent)}.dm-dns53-listener{justify-content:space-between;flex-wrap:wrap;overflow-wrap:anywhere}.dm-dns53-chips{display:flex;gap:4px}.dm-dns53-proto,.dm-dns53-targets code{border-radius:5px;padding:2px 6px;background:rgba(95,154,224,.13);color:var(--dm-catalog-accent);overflow-wrap:anywhere}.dm-dns53-route{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1.35fr)}.dm-dns53-route+.dm-dns53-route{border-top:1px solid var(--design-line)}.dm-dns53-scope,.dm-dns53-targets{display:grid;justify-items:start;gap:3px;min-width:0;overflow-wrap:anywhere}.dm-dns53-wire{color:var(--dm-catalog-accent);opacity:.75}.dm-dns53-note{margin:8px 0 0}@keyframes dm-dns53-enter{from{opacity:.6;transform:translateY(3px)}to{opacity:1;transform:none}}@media(max-width:720px){.dm-dns53-layout{grid-template-columns:minmax(0,1fr)}}@media(prefers-reduced-motion:reduce){.dm-dns53-listener,.dm-dns53-route{animation:none;transition:none}}';
   css += '.dm-policy-choice{margin-top:10px}.dm-wrap .dm-profile-seg{display:flex;flex-wrap:wrap;gap:6px}.dm-wrap .dm-profile-seg>.cbi-button{flex:1 0 auto;min-width:0;max-width:100%;margin:0;min-height:36px;padding:5px 10px;white-space:normal;line-height:1.3;justify-content:center}.dm-profile-seg>.dm-policy-draft{border-color:var(--dm-catalog-accent)!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dm-catalog-accent) 24%,transparent)}.dm-policy-pending{color:var(--dm-catalog-accent);margin:6px 0 0}'+
     '.dm-profile-region{border:1px solid var(--design-line);border-radius:11px;margin-top:15px;padding:11px 12px;background:var(--design-panel,transparent)}.dm-profile-region h4{font-size:13px;margin:0 0 5px}.dm-profile-region p{margin:6px 0;line-height:1.55}.dm-profile-region .dm-seg{margin:8px 0}.dm-profile-danger{display:flex;gap:8px 14px;flex-wrap:wrap;justify-content:space-between;align-items:center;margin-top:14px;padding-top:11px;border-top:1px solid var(--design-line)}.dm-profile-danger p,.dm-uninstall-card p{margin:0}'+
@@ -9165,20 +9166,29 @@ function renderDoH(root,st){
   }
   if(st.dnscrypt_engine==='dnscrypt-proxy2'){
     var servers=Array.isArray(st.dnscrypt_servers)?st.dnscrypt_servers:[];
-    var selectedServer=String(st.dnscrypt_selected_server||'');
-    var details=[row('Движок',E('span',{},'DNSCrypt Proxy 2')),row('Служба',Number(st.dnscrypt_running)===1?badge('dm-ok','работает'):badge('dm-bad','остановлена')),yes(st.watchdog)?row('Автопроверка DNSCrypt',dnscryptAutoCheckNode(st)):null,selectedServer?row('Режим',E('span',{},'Один сервер выбран вручную')):row('Профиль',!activeProfileId(st)?badge('dm-muted','не выбран'):E('span',{},activeProfileLabel(st)))];
-    details=details.filter(Boolean);
-    if(!activeProfileId(st)&&!selectedServer)details.push(E('p',{'class':'dm-hint'},servers.length?'Используется начальный набор DNS. При необходимости выберите профиль ниже.':'Выберите профиль ниже, чтобы настроить DNS.'));
-    details=details.concat(dnsPoolInfo(st));
-    details.push(E('div',{'class':'dm-row'},[E('span',{'class':'dm-label'},servers.length===1?'Сейчас используется':'Сейчас используются')]));
-    details.push(dnscryptCurrentPool(st));
-    details.push(E('p',{'class':'dm-hint'},selectedServer?'Используется один выбранный вручную сервер.':'DNSCrypt автоматически выбирает сервер из этого набора.'));
+    var selectedServer=String(st.dnscrypt_selected_server||''), auto=Number(st.dnscrypt_auto_catalog)===1;
+    var active=Number(st.dnscrypt_running)===1, locked=!!state.busy||!!state.jobRunning;
+    var diagnostic=state.dnscryptDiagnosticKind==='test'?state.dnscryptDiagnosticResult:null;
+    var runningTest=state.dnscryptDiagnosticKind==='test'&&state.busy&&!diagnostic;
+    function tile(label,value){return E('div',{'class':'dm-crypt-status-tile'},[E('span',{'class':'dm-mini'},label),value]);}
+    var answer=runningTest?badge('dm-muted','проверяются…'):diagnostic==='ok'?badge('dm-ok','проверка пройдена'):diagnostic==='waiting'?badge('dm-muted','ожидание сети'):diagnostic==='error'?badge('dm-bad','проверка с ошибкой'):badge('dm-muted','не проверены в этом сеансе');
+    var details=[E('div',{'class':'dm-crypt-summary'},[
+      tile('Процесс',badge(active?'dm-ok':'dm-bad',active?'запущен':'остановлен')),
+      tile('Профиль',E('strong',{},selectedServer?'Один сервер вручную':activeProfileId(st)?activeProfileLabel(st):'Не выбран')),
+      tile('Источник DNS',E('strong',{},auto?'Официальный каталог':servers.length?'Настроено: '+servers.length:'Набор не задан')),
+      tile('Ответы DNS',answer)
+    ])];
+    if(yes(st.watchdog))details.push(row('Автопроверка DNSCrypt',dnscryptAutoCheckNode(st)));
+    details.push(E('div',{'class':'dm-crypt-pool-info'},[
+      E('strong',{},auto?'Автоподбор из каталога':'Настроенные серверы'),
+      auto?E('p',{'class':'dm-mini'},'DNSCrypt подбирает серверы без фильтрации. Список реально отвечающих серверов здесь не отображается.'):dnscryptCurrentPool(st)
+    ]));
     details.push(E('div',{'class':'dm-actions'},[
-      btn('Вернуть начальные серверы','cbi-button-neutral',function(){applyProfile('default',root);},{disabled:!!state.busy}),
-      btn('Проверить DNS','cbi-button-neutral',function(){dnscryptDiagnostic(root,false);},{disabled:!!state.busy})
+      btn(runningTest?'Проверяю DNS…':'Проверить DNS','cbi-button-action',function(){dnscryptDiagnostic(root,false);},{disabled:locked,busy:runningTest}),
+      btn('Вернуть начальные серверы','cbi-button-neutral',function(){applyProfile('default',root);},{disabled:locked})
     ]));
     if(state.dnscryptDiagnostic){var diagnosticView=dnscryptDiagnosticView();if(diagnosticView)details.push(diagnosticView);}
-    e.appendChild(card('DNSCrypt Proxy 2',details));
+    e.appendChild(card('DNSCrypt Proxy 2',details,'dm-crypt-status-card'));
     return;
   }
   var rr=resolverRows(st,root), rows=rr[0], count=rr[1];
@@ -9688,10 +9698,11 @@ function renderProfiles(root,st){
       if(!nativeOnly&&d!==null)counts.push('DoH: '+d);
     }
     var label=p[1]+(counts.length?' · '+counts.join(' / '):'');
+    var labelNode=counts.length?[E('span',{},p[1]),E('span',{'class':'dm-profile-count','aria-hidden':'true'},counts.map(function(count){return nativeOnly?count.split(': ')[1]:count.replace('DNSCrypt: ','DC ').replace('DoH: ','DoH ');}).join(' · '))]:p[1];
     var unavailable=nativeOnly&&n===0;
-    g.appendChild(btn(label,(chosenProfile===p[0]?'active cbi-button':'cbi-button')+(state.pendingProfile===p[0]?' dm-policy-draft':''),function(){
+    g.appendChild(btn(labelNode,(chosenProfile===p[0]?'active cbi-button':'cbi-button')+(state.pendingProfile===p[0]?' dm-policy-draft':''),function(){
       state.pendingProfile=p[0]===currentId?'':p[0];renderProfiles(root,st);
-    },{disabled:unavailable||!!state.busy||!!state.jobRunning||(st.dnscrypt_engine!=='dnscrypt-proxy2'&&Number(st.engine_installed)===0),'aria-pressed':chosenProfile===p[0]?'true':'false'}));
+    },{disabled:unavailable||!!state.busy||!!state.jobRunning||(st.dnscrypt_engine!=='dnscrypt-proxy2'&&Number(st.engine_installed)===0),'aria-label':counts.length?label+' в каталоге':null,'title':counts.length?label+' в каталоге':null,'aria-pressed':chosenProfile===p[0]?'true':'false'}));
   });
   var profileChanged=(state.pendingProfile&&state.pendingProfile!==currentId)||(st.dnscrypt_engine==='dnscrypt-proxy2'&&currentId&&dnscryptOptionsChanged(st));
   var profileAction=profileChanged?E('div',{'class':'dm-actions'},[
@@ -12477,7 +12488,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.108
+// DNS Manager LuCI version: 3.30.109
 return view.extend({
   load: DM.load,
   render: DM.render,

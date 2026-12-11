@@ -6,7 +6,7 @@ if [ -t 0 ] && [ ! -t 1 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
     exec </dev/tty >/dev/tty 2>&1
 fi
 MANAGER_PATH="/usr/bin/dns-manager"
-VERSION="4.51.19"
+VERSION="4.51.20"
 # 3.86: make LuCI the primary interface and preserve external DNS on removal.
 # 3.85: revalidate Watchdog settings before recovery.
 # 3.84: cap DNS catalog test concurrency by total RAM on small routers.
@@ -2108,27 +2108,36 @@ steer_restore_proxy_backup() (
     [ "$_ok" = 1 ]
 )
 dns_dot_block_ready() {
-    firewall_resolve_zones >/dev/null 2>&1 || true
-    if [ "$(uci -q get "firewall.$FW_DOT_SECTION" 2>/dev/null)" = rule ] && firewall_dot_rule_matches "$FW_DOT_SECTION"; then
+    firewall_resolve_zones >/dev/null 2>&1 || return 1
+    [ -n "$FIREWALL_LAN_NAME" ] && [ -n "$FIREWALL_WAN_NAME" ] || return 1
+    if firewall_dot_rule_matches "$FW_DOT_SECTION" &&
+       [ "$(uci -q get "firewall.$FW_DOT_SECTION.src")" = "$FIREWALL_LAN_NAME" ] &&
+       [ "$(uci -q get "firewall.$FW_DOT_SECTION.dest")" = "$FIREWALL_WAN_NAME" ]; then
         return 0
     fi
     firewall_find_exact_rule_signature dot "$FW_DOT_SECTION" 853 >/dev/null 2>&1
 }
 ensure_dns_dot_block() {
     firewall_resolve_zones >/dev/null 2>&1 || return 1
-    [ -n "${FIREWALL_LAN_ZONE:-}" ] && [ -n "${FIREWALL_WAN_ZONE:-}" ] || return 1
-    if dns_dot_block_ready; then return 0; fi
+    [ -n "$FIREWALL_LAN_NAME" ] && [ -n "$FIREWALL_WAN_NAME" ] || return 1
     if [ "$(uci -q get "firewall.$FW_DOT_SECTION" 2>/dev/null)" = rule ]; then
+        # Repair an old Manager-owned rule only if it still has our exact scope.
+        # fw4 expects zone names, not anonymous UCI selectors such as @zone[0].
         firewall_dot_rule_matches "$FW_DOT_SECTION" || return 1
-        return 0
+        if [ "$(uci -q get "firewall.$FW_DOT_SECTION.src")" = "$FIREWALL_LAN_NAME" ] &&
+           [ "$(uci -q get "firewall.$FW_DOT_SECTION.dest")" = "$FIREWALL_WAN_NAME" ]; then
+            return 0
+        fi
+    else
+        if dns_dot_block_ready; then return 0; fi
+        uci set "firewall.$FW_DOT_SECTION=rule" || return 1
+        uci set "firewall.$FW_DOT_SECTION.name=DNS Manager: block DoT" || return 1
+        uci set "firewall.$FW_DOT_SECTION.proto=tcp udp" || return 1
+        uci set "firewall.$FW_DOT_SECTION.dest_port=853" || return 1
+        uci set "firewall.$FW_DOT_SECTION.target=REJECT" || return 1
     fi
-    uci set "firewall.$FW_DOT_SECTION=rule" || return 1
-    uci set "firewall.$FW_DOT_SECTION.name=DNS Manager: block DoT" || return 1
-    uci set "firewall.$FW_DOT_SECTION.src=$FIREWALL_LAN_ZONE" || return 1
-    uci set "firewall.$FW_DOT_SECTION.dest=$FIREWALL_WAN_ZONE" || return 1
-    uci set "firewall.$FW_DOT_SECTION.proto=tcp udp" || return 1
-    uci set "firewall.$FW_DOT_SECTION.dest_port=853" || return 1
-    uci set "firewall.$FW_DOT_SECTION.target=REJECT" || return 1
+    uci set "firewall.$FW_DOT_SECTION.src=$FIREWALL_LAN_NAME" || return 1
+    uci set "firewall.$FW_DOT_SECTION.dest=$FIREWALL_WAN_NAME" || return 1
     uci commit firewall || return 1
     reload_fw || return 1
     return 0
@@ -3600,8 +3609,8 @@ firewall_find_exact_rule_signature() {
         [ "$(uci -q get "firewall.$_sec.disabled" 2>/dev/null)" = 1 ] && continue
         case "$_type" in
             dot)
-                firewall_ref_matches_zone "$(uci -q get "firewall.$_sec.src" 2>/dev/null)" "$FIREWALL_LAN_ZONE" || continue
-                firewall_ref_matches_zone "$(uci -q get "firewall.$_sec.dest" 2>/dev/null)" "$FIREWALL_WAN_ZONE" || continue
+                [ "$(uci -q get "firewall.$_sec.src" 2>/dev/null)" = "$FIREWALL_LAN_NAME" ] || continue
+                [ "$(uci -q get "firewall.$_sec.dest" 2>/dev/null)" = "$FIREWALL_WAN_NAME" ] || continue
                 [ "$(uci -q get "firewall.$_sec.proto" 2>/dev/null)" = 'tcp udp' ] || continue
                 [ "$(uci -q get "firewall.$_sec.dest_port" 2>/dev/null)" = 853 ] || continue
                 [ "$(uci -q get "firewall.$_sec.target" 2>/dev/null)" = REJECT ] || continue
