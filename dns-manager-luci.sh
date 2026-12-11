@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.103
+# Version: 3.30.104
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.103"
+VERSION="3.30.104"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2424,7 +2424,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.103"
+SELF_VERSION="3.30.104"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7101,7 +7101,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.103
+// DNS Manager LuCI common module version: 3.30.104
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7473,6 +7473,7 @@ function injectStyle(root){
   '.dm-wrap{display:flex;flex-direction:column;gap:12px;width:100%;max-width:none;box-sizing:border-box;padding-bottom:28px}'+
   '.dm-header{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.dm-header h2{margin:0;font-size:13px;font-weight:600}.dm-header-by{font-size:13px;opacity:.60}.dm-header-actions{display:flex;gap:7px;margin-left:auto;flex-wrap:wrap}.dm-header-actions .cbi-button{padding:5px 11px;font-size:12.5px}'+
   '.dm-load-wrap{min-width:220px;max-width:430px;width:100%}.dm-load-line{display:flex;align-items:center;gap:9px}.dm-load-track{height:8px;flex:1;min-width:120px;border-radius:999px;background:rgba(110,118,129,.16);overflow:hidden}.dm-load-fill{height:100%;border-radius:999px;background:#1a7f37;transition:width .65s cubic-bezier(.22,.61,.36,1)}.dm-load-value{min-width:38px;font-size:12px;font-weight:700;text-align:right}.dm-load-meta{font-size:10.5px;opacity:.58;margin-top:3px}'+
+  '.dm-profile-run .dm-mem-line{margin:10px 0}.dm-profile-run .dm-mem-fill{background:linear-gradient(95deg,#578ac9,#4bbca6);transition:width .65s cubic-bezier(.22,.61,.36,1)}.dm-profile-run .dm-profile-indeterminate .dm-mem-fill{animation:dm-profile-drift 2.45s ease-in-out infinite alternate}.dm-profile-run .dm-profile-output{max-height:230px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;border-radius:8px;font:11px/1.5 ui-monospace,monospace;background:rgba(127,127,127,.08)}.dm-profile-run [hidden]{display:none!important}@keyframes dm-profile-drift{from{transform:translateX(-45%)}to{transform:translateX(345%)}}@media(prefers-reduced-motion:reduce){.dm-profile-run .dm-mem-fill{transition:none!important;animation:none!important}}'+
   '.dm-mem-wrap{min-width:220px;max-width:430px;width:100%}.dm-mem-line{display:flex;align-items:center;gap:9px}.dm-mem-track{height:8px;flex:1;min-width:120px;border-radius:999px;background:rgba(110,118,129,.16);overflow:hidden}.dm-mem-fill{height:100%;border-radius:999px;background:#1a7f37;transition:width .65s cubic-bezier(.22,.61,.36,1)}.dm-mem-value{font-size:12px;font-weight:700;white-space:nowrap}.dm-mem-meta{font-size:10.5px;opacity:.58;margin-top:3px}'+
   ".dm-test-age-list{display:flex;flex-direction:column;gap:0;margin:0;padding:0}.dm-test-age-row{display:grid;grid-template-columns:minmax(0,1fr) 90px 20px;align-items:center;gap:8px;min-height:36px;margin:0;padding:3px 0;border:0!important}.dm-test-age-label{font-size:13px;font-weight:600;white-space:nowrap}.dm-test-age-unit,.dm-watchdog-unit{font-size:12px;opacity:.62;white-space:nowrap}.dm-test-age-common{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.dm-test-age-common .dm-input{width:60px!important;min-width:60px!important;margin:0;box-sizing:border-box}.dm-test-age-common .cbi-button{margin:0}.dm-test-age-row .dm-input{width:90px!important;margin:0;box-sizing:border-box}.dm-test-age-list + .dm-actions{margin-top:10px}.dm-watchdog-list{display:flex;flex-direction:column;gap:1px;margin-top:5px}.dm-watchdog-row{display:grid;grid-template-columns:minmax(180px,1fr) 105px 90px;align-items:center;gap:9px;min-height:36px;padding:3px 0}.dm-watchdog-row .dm-setting-title{font-size:12.5px}.dm-setting-range{font-size:11px;opacity:.55;white-space:nowrap}.dm-watchdog-row .dm-input{width:105px!important;margin:0;box-sizing:border-box}.dm-watchdog-save{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:12px}.dm-watchdog-save .cbi-button{padding:5px 12px;font-size:12.5px}.dm-watchdog-advanced{margin-top:8px;border-top:1px solid rgba(110,118,129,.14);padding-top:8px}.dm-watchdog-advanced>summary{cursor:pointer;font-size:12.5px;font-weight:600;opacity:.72;list-style:none}.dm-watchdog-advanced>summary::-webkit-details-marker{display:none}.dm-watchdog-advanced>summary:before{content:'▸';display:inline-block;margin-right:6px;transition:transform .15s ease}.dm-watchdog-advanced[open]>summary:before{transform:rotate(90deg)}.dm-setting-feedback{font-size:11.5px;line-height:1.3;white-space:nowrap}.dm-setting-feedback.ok{color:#1a7f37}.dm-setting-feedback.error{color:#cf222e}.dm-setting-feedback.info{opacity:.65}"+
   '.dm-card{min-width:0;box-sizing:border-box;background:var(--background-color-medium,transparent);border:1px solid rgba(0,0,0,.08);border-radius:11px;padding:15px 18px;box-shadow:0 1px 3px rgba(0,0,0,.04),0 1px 2px rgba(0,0,0,.03);overflow-wrap:break-word}.dm-card:hover{box-shadow:0 2px 7px rgba(0,0,0,.06)}'+
@@ -8985,7 +8986,7 @@ function appendUninstall(ch,root){
     ].filter(Boolean)));
   }
   ch.push(E('div',{'class':'dm-actions'},un&&un.status==='confirm'?[
-    btn('Подтвердить удаление','cbi-button-negative',function(){uninstallManager(root);}),
+    btn('Подтвердить удаление','cbi-button-negative',function(){uninstallManager(root);},{disabled:!!state.busy||!!state.jobRunning}),
     btn('Отмена','cbi-button-neutral',function(){state.uninstall=null;renderDoH(root,window.dmState||{});})
   ]:un&&un.status==='done'?[
     btn('Открыть LuCI','cbi-button-action',function(){window.location.href=L.url('admin/status/overview');})
@@ -8993,7 +8994,7 @@ function appendUninstall(ch,root){
     btn('Удалить DNS Manager','cbi-button-negative',function(){
       state.uninstall={status:'confirm',message:'Функции менеджера будут отключены, стандартный DNS восстановлен, затем удалятся интерфейс и установленные менеджером пакеты, если они не используются сторонними настройками.'};
       renderDoH(root,window.dmState||{});
-    },{disabled:!!state.busy})
+    },{disabled:!!state.busy||!!state.jobRunning})
   ]));
 }
 function dnscryptLatencyBadge(st,index){
@@ -9099,13 +9100,16 @@ function dnsPoolInfo(st){
     st.slots.filter(function(slot){return slot&&/^[1-6]$/.test(String(slot.slot||''))&&!!slot.id&&!!slot.port;}).length;
   // Unassigned system instances are not necessarily the dnsmasq upstream pool.
   if(!isCrypt&&count===0&&Array.isArray(st.doh_instances)&&st.doh_instances.length)count=null;
-  var content=[row('Общий набор DNS',E('span',{},count===null?'Нет данных о выбранном наборе':'Выбрано в DNS Manager: '+count)),
+  var content=!isCrypt?[
+    row('DNS Manager',count===null?badge('dm-muted','набор управляется вне DNS Manager'):E('span',{},'Настроено в общем наборе: '+count)),
+    E('p',{'class':'dm-mini'},'Настроенные серверы не обязательно отвечают. Проверка доступности запускается отдельно.')
+  ]:[row('Общий набор DNS',E('span',{},count===null?'Нет данных о выбранном наборе':'Выбрано в DNS Manager: '+count)),
     E('p',{'class':'dm-mini'},'Число показывает сохранённый выбор DNS Manager, а не текущую доступность серверов. При изменениях вне DNS Manager настройки службы могут отличаться.')];
   if(count===1)content.push(E('p',{'class':'dm-inline-msg info'},'В выбранном наборе один DNS-сервер: резервного сервера в этом наборе нет.'+(isCrypt?' Добавьте ещё один и примените набор.':'')));
   if(!isCrypt){
     var balance=st.dnsmasq_allservers;
-    content.push(row('Одновременный опрос DNS',balance==='on'?badge('dm-ok','включён в настройках dnsmasq'):balance==='off'?badge('dm-off','выключен в настройках dnsmasq'):badge('dm-muted','нет данных')));
-    content.push(E('p',{'class':'dm-mini'},'При включённом одновременном опросе запросы отправляются всем серверам общего набора. Привязки устройств и отдельные домены используют свои правила.'));
+    content.push(row('Режим опроса dnsmasq',balance==='on'?badge('dm-info','Параллельно · первый ответ'):balance==='off'?E('span',{},'Обычно один сервер · есть переключение между серверами'):badge('dm-muted','нет данных')));
+    content.push(E('p',{'class':'dm-mini'},balance==='on'?'Если ответа нет в кэше, dnsmasq отправляет перенаправляемый запрос всем подходящим серверам и возвращает первый ответ.':'Это настройка dnsmasq, а не проверка доступности серверов.'));
   }
   return content;
 }
@@ -9163,8 +9167,9 @@ function renderDoH(root,st){
   }
   var rr=resolverRows(st,root), rows=rr[0], count=rr[1];
   var ch=[];
-  ch.push(row('Пакет',Number(st.engine_installed)!==0?badge('dm-ok','установлен'):badge('dm-off','не установлен')));
-  ch.push(row('Служба',st.doh==='yes'?badge('dm-ok','включена'):st.doh_total>0?badge('dm-bad','остановлена'):badge('dm-off','не установлена')));
+  var dohInstalled=st.engine_installed!=null&&Number(st.engine_installed)>0, dohInstances=Array.isArray(st.doh_instances)?st.doh_instances:null;
+  ch.push(row('https-dns-proxy',st.engine_installed==null?badge('dm-muted','нет данных'):dohInstalled?badge('dm-ok','пакет установлен'):badge('dm-off','пакет не установлен')));
+  ch.push(row('Порты DoH',dohInstances&&dohInstances.length?E('span',{},'Слушают '+dohInstances.filter(function(x){return x&&Number(x.running)===1;}).length+' из '+dohInstances.length):st.doh==='yes'?badge('dm-ok','есть активные порты'):dohInstalled?badge('dm-muted','нет активных портов'):badge('dm-muted','нет сведений об активных портах')));
   ch=ch.concat(dnsPoolInfo(st));
   if(count){
     ch.push(E('div',{'class':'dm-row'},[E('span',{'class':'dm-label'},count>1?'Сейчас используются':'Сейчас используется')]));
@@ -9174,7 +9179,9 @@ function renderDoH(root,st){
     btn('Вернуть начальные серверы','cbi-button-neutral',function(){resetDnsCore(root,'default');},{disabled:!!state.busy||!!state.jobRunning}),
     btn(state.currentTest&&state.currentTest.status==='RUNNING'?'Проверяю…':'Проверить текущие DNS','cbi-button-action',function(){testCurrent(root);},{disabled:!!state.busy||!!state.jobRunning,busy:!!(state.currentTest&&state.currentTest.status==='RUNNING')})
   ]));
-  var testNotice=currentDnsCheckNotice(state.currentTest);
+  var t=state.currentTest;
+  ch.push(row('Ответы DNS',!t?badge('dm-muted','не проверены в этом сеансе'):t.status==='RUNNING'?badge('dm-muted','проверяются'):t.status==='DONE'&&t.result==='ok'?badge('dm-ok','последняя проверка пройдена'):t.status==='FAILED'||t.status==='DONE'?badge('dm-warn','последняя проверка с ошибками'):badge('dm-muted','результат неизвестен')));
+  var testNotice=currentDnsCheckNotice(t);
   if(testNotice)ch.push(testNotice);
   var fm=forceMode(st);
   var forceButtons=E('div',{'class':'dm-seg dm-force-seg'},[
@@ -9590,7 +9597,7 @@ function profileProgressUpdate(j){
   });
   if(j&&j.phase){
     var total=Number(j.progress_total)||0, checked=Number(j.progress_done)||0;
-    best={p:total>0?Math.min(100,Math.round(checked*100/total)):null,
+    best={p:total>0?Math.min(72,8+Math.round(checked*64/total)):null,
       label:total>0?String(j.phase)+' — обработано '+checked+' из '+total:String(j.phase),
       detail:total>0?'Проверяются серверы выбранного профиля. После проверки настройки применятся автоматически.':''};
   }
@@ -9598,24 +9605,39 @@ function profileProgressUpdate(j){
   if(done&&ok)best={p:100,label:'Профиль применён.',detail:''};
   state.profileProgress=best;
 }
+function paintProfileProgress(root){
+  var panel=root.querySelector('.dm-profile-run');
+  if(!panel){renderProfiles(root,window.dmState||{});return;}
+  updateProfileProgressNodes(panel);
+}
+function updateProfileProgressNodes(panel){
+  var p=state.profileProgress||{}, pct=p.p==null?null:Math.max(0,Math.min(100,Number(p.p)||0));
+  function write(sel,val){var e=panel.querySelector(sel);if(e.textContent!==val)e.textContent=val;return e;}
+  write('.dm-profile-progress-status',p.label||'Подготавливаю применение…');
+  var detail=write('.dm-profile-progress-detail',p.detail||'');detail.hidden=!p.detail;
+  var track=panel.querySelector('.dm-profile-track');
+  track.classList.toggle('dm-profile-indeterminate',pct===null);
+  if(pct===null)track.removeAttribute('aria-valuenow');else track.setAttribute('aria-valuenow',pct);
+  var fill=track.firstElementChild, width=(pct===null?25:pct)+'%';
+  if(fill.style.width!==width)fill.style.width=width;
+  write('.dm-mem-value',pct===null?'…':pct+'%');
+  var raw=String(state.profileOutput||'').trim().split('\n').filter(function(x){return x.trim();}).slice(-40).join('\n');
+  write('.dm-profile-output',raw);
+  panel.querySelector('.dm-profile-journal').hidden=!raw;
+}
 function renderProfileProgress(root){
   if(!state.profileProgress)return null;
-  var p=state.profileProgress||{},pct=p.p==null?null:Math.max(0,Math.min(100,Number(p.p||0)));
-  var running=!!state.busy&&!!state.jobRunning;
-  var title=running?'Применение профиля выполняется':(pct>=100?'Применение завершено':'Результат применения профиля');
-  var body=[E('div',{'class':'dm-mini'},p.detail?'Проверка серверов':title)];
-  if(pct!==null)body.push(E('div',{'class':'dm-mem-line'},[
-      E('div',{'class':'dm-mem-track'},[E('div',{'class':'dm-mem-fill','style':'width:'+pct+'%'})]),
-      E('span',{'class':'dm-mem-value'},pct+'%')
-    ]));
-  body.push(E('div',{'class':'dm-profile-progress-status'+(running?' dm-pending':''),'role':running?'status':null},p.label||'Выполняю…'));
-  if(p.detail)body.push(E('div',{'class':'dm-profile-progress-detail'},p.detail));
-  var out=String(state.profileOutput||'').trim();
-  if(out){
-    var lines=out.split('\n').filter(function(x){return String(x||'').trim();});
-    body.push(E('pre',{'class':'dm-profile-output','style':'max-height:260px;overflow:auto;white-space:pre-wrap;word-break:break-word;padding:9px;border:1px solid rgba(127,127,127,.18);border-radius:7px;margin-top:8px;font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;background:rgba(0,0,0,.04)'},lines.slice(-40).join('\n')));
-  }
-  return card('Ход применения',body);
+  var panel=card('Ход применения',[
+    E('div',{'class':'dm-profile-progress-status','role':'status'}),
+    E('div',{'class':'dm-mem-line'},[
+      E('div',{'class':'dm-mem-track dm-profile-track','role':'progressbar','aria-label':'Применение DNS-профиля'},[E('div',{'class':'dm-mem-fill'})]),
+      E('span',{'class':'dm-mem-value','aria-hidden':'true'})
+    ]),
+    E('div',{'class':'dm-profile-progress-detail dm-mini'}),
+    foldSection('profile-run-journal','Журнал применения',E('pre',{'class':'dm-profile-output'}),'dm-profile-journal')
+  ],'dm-profile-run');
+  updateProfileProgressNodes(panel);
+  return panel;
 }
 
 function dnscryptCatalogToggle(root,st){
@@ -11342,7 +11364,7 @@ function updateAll(root){
   }).catch(function(){state.updatingAll=false;globalUpdateNotice('Ответ о запуске не получен. Проверяю состояние задачи.','info');watchBackground(root,'update');});
 }
 function uninstallManager(root){
-  if(state.busy)return;
+  if(state.busy||state.jobRunning)return;
   state.busy=true;
   state.uninstall={status:'running',message:'Запускаю удаление…'};
   renderDoH(root,window.dmState||{});
@@ -11901,7 +11923,7 @@ function pollJob(root,job,meta,done){
       state.profileProgress=null;
       state.profileNoticeType='ok';
       setAction(true,'Профиль: «'+label+'».');
-      state.pageNotice.profiles='';
+      state.pageNotice.profiles='Профиль «'+label+'» применён.';
     }else{
       state.profileNoticeType='error';
       var out=stripAnsi(j&&j.output||'').trim().split('\n').filter(function(x){return String(x||'').trim();});
@@ -11996,7 +12018,7 @@ function pollJob(root,job,meta,done){
       if(meta&&meta.mode==='profile'){
         state.profileOutput=stripAnsi(j.output||'');
         profileProgressUpdate(j);
-        renderProfiles(root,window.dmState||{});
+        paintProfileProgress(root);
       }
       if(meta&&meta.mode==='all'&&meta.origin==='catalog'){
         var pout=stripAnsi(j.output||'');
@@ -12415,7 +12437,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.103
+// DNS Manager LuCI version: 3.30.104
 return view.extend({
   load: DM.load,
   render: DM.render,

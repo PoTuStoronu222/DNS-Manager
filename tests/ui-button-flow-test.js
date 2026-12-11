@@ -361,7 +361,7 @@ async function testUninstallUnresponsiveStatus(){
 }
 async function testProfileStatus(){
   const st={regional_mode:'isp',slots:[]};let dohCalls=0,rendered=null;
-  const ctx={state:{busy:true,jobRunning:true,checking:{},pageNotice:{},profileProgress:{}},window:{dmState:{}},setAction:()=>{},profileName:x=>x,stripAnsi:x=>x,profileProgressUpdate:()=>{},renderProfiles:()=>{},currentRoute:()=> 'doh',callJob:()=>Promise.resolve({status:'done',result:'ok'}),callDohStatus:()=>{dohCalls++;return Promise.resolve(st);},callStatus:()=>{throw Error('wrong status route');},render:(root,s)=>{rendered=s;},setTimeout};
+  const ctx={state:{busy:true,jobRunning:true,checking:{},pageNotice:{},profileProgress:{}},window:{dmState:{}},setAction:()=>{},profileName:x=>x,stripAnsi:x=>x,profileProgressUpdate:()=>{},paintProfileProgress:()=>{},renderProfiles:()=>{},currentRoute:()=> 'doh',callJob:()=>Promise.resolve({status:'done',result:'ok'}),callDohStatus:()=>{dohCalls++;return Promise.resolve(st);},callStatus:()=>{throw Error('wrong status route');},render:(root,s)=>{rendered=s;},setTimeout};
   vm.createContext(ctx);vm.runInContext(extract('function clearCatalogStop(){','function stopCatalogCheck(root,crypt){')+extract('function pollJob(root,job,meta,done){','function resumeRunningProfile(root){'),ctx);
   ctx.pollJob({},'profile',{mode:'profile',profile:'clean'});await delay();
   if(dohCalls!==1||!rendered||rendered.regional_mode!=='isp')throw Error('regional mode lost after profile apply');
@@ -612,13 +612,13 @@ async function testResumeCatalog(){
 }
 async function testRegionalSelection(){
   for(const engine of ['https-dns-proxy','dnscrypt-proxy2']){
-    const calls=[],state={busy:false,jobRunning:false,pendingRegional:null},root={},st={dnscrypt_engine:engine};let buttons=[],pch=[];
-    const ctx={state,st,regionalMode:'doh',hasGeneral:true,root,pch,E:(tag,attrs,children)=>tag==='div'&&attrs.class==='dm-seg'?{appendChild:x=>buttons.push(x)}:{tag,children},btn:(text,cls,click,opts)=>({text,cls,click,opts}),setRegional:v=>calls.push(v),renderProfiles:()=>{}};
-    vm.createContext(ctx);const snippet=extract("  var regionalChoices=E('div',{'class':'dm-seg'});","  pch.push(E('p',{'class':'dm-hint'},regionalMode==='legacy'");
-    vm.runInContext(snippet,ctx);if(pch.length!==1)throw Error('regional apply visible before changes');
+    const calls=[],state={busy:false,jobRunning:false,pendingRegional:null},root={},st={dnscrypt_engine:engine};let buttons=[],regionalContent=[];
+    const ctx={state,st,regionalMode:'doh',hasGeneral:true,root,regionalContent,E:(tag,attrs,children)=>tag==='div'&&attrs.class==='dm-seg'?{appendChild:x=>buttons.push(x)}:{tag,children},btn:(text,cls,click,opts)=>({text,cls,click,opts}),setRegional:v=>calls.push(v),renderProfiles:()=>{}};
+    vm.createContext(ctx);const snippet=extract("  var regionalChoices=E('div',{'class':'dm-seg'","  regionalContent.push(E('p',{'class':'dm-hint'},regionalMode==='legacy'");
+    vm.runInContext(snippet,ctx);if(regionalContent.length!==1)throw Error('regional apply visible before changes');
     buttons.find(b=>b.text==='Яндекс DNS').click();if(calls.length||state.pendingRegional!==2)throw Error('regional selection applied early');
-    buttons=[];pch=[];ctx.pch=pch;vm.runInContext(snippet,ctx);const action=pch[1].children[0];action.click();if(calls.join(',')!=='2')throw Error('regional change not applied');
-    state.pendingRegional=2;buttons=[];pch=[];ctx.pch=pch;vm.runInContext(snippet,ctx);buttons.find(b=>b.text.includes('Через')).click();
+    buttons=[];regionalContent=[];ctx.regionalContent=regionalContent;vm.runInContext(snippet,ctx);const action=regionalContent[1].children[0];action.click();if(calls.join(',')!=='2')throw Error('regional change not applied');
+    state.pendingRegional=2;buttons=[];regionalContent=[];ctx.regionalContent=regionalContent;vm.runInContext(snippet,ctx);buttons.find(b=>b.text.includes('Через')).click();
     if(state.pendingRegional!==null)throw Error('regional change not cancelled by selecting current mode');
   }
 }
@@ -665,7 +665,7 @@ async function testProfileClickBothEngines(){
     const calls=[],state={busy:false,jobRunning:false,pendingProfile:''},root={};let buttons=[];
     const ctx={state,st:{dnscrypt_engine:engine,engine_installed:1},root,PROFILE:[['clean','Без фильтрации'],['privacy','Конфиденциальность']],activeProfileId:()=>'clean',dnscryptOptions:()=>({protocol:'mixed'}),dnscryptOptionsChanged:()=>false,
       E:(tag,attrs,children)=>attrs.class==='dm-seg dm-profile-seg'?{appendChild:b=>buttons.push(b)}:{tag,children},btn:(label,cls,click,opts)=>({label,click,opts}),applyProfile:(...args)=>calls.push(args),renderProfiles:()=>{}};
-    vm.createContext(ctx);const snippet=extract("  var g=E('div',{'class':'dm-seg dm-profile-seg'});","  var current=activeProfileLabel(st);");
+    vm.createContext(ctx);const snippet=extract("  var g=E('div',{'class':'dm-seg dm-profile-seg'","  var current=activeProfileLabel(st);");
     vm.runInContext(snippet,ctx);if(!ctx.profileAction||ctx.profileAction.children[0].label!=='Перепроверить и обновить набор')throw Error('profile recheck missing');
     ctx.profileAction.children[0].click();if(calls.length!==1||calls[0][0]!=='clean'||calls[0][2]!==true)throw Error('profile recheck did not use current profile');calls.length=0;
     buttons[1].click();if(calls.length||state.pendingProfile!=='privacy')throw Error('profile selection applied early');
@@ -688,7 +688,7 @@ async function testPoolSelectionRefresh(){
 }
 async function testRunningProfileTimeout(){
   const state={busy:true,jobRunning:true,checking:{},pageNotice:{},profileProgress:{}};
-  const ctx={state,window:{dmState:{}},setAction:()=>{},profileName:x=>x,stripAnsi:x=>x,profileProgressUpdate:()=>{},renderProfiles:()=>{},currentRoute:()=> 'doh',
+  const ctx={state,window:{dmState:{}},setAction:()=>{},profileName:x=>x,stripAnsi:x=>x,profileProgressUpdate:()=>{},paintProfileProgress:()=>{},renderProfiles:()=>{},currentRoute:()=> 'doh',
     callJob:()=>Promise.resolve({status:'running',started:String(Math.floor(Date.now()/1000)-1000)}),callDohStatus:()=>Promise.resolve({}),render:()=>{},setTimeout};
   vm.createContext(ctx);vm.runInContext(extract('function clearCatalogStop(){','function stopCatalogCheck(root,crypt){')+extract('function pollJob(root,job,meta,done){','function resumeRunningProfile(root){'),ctx);
   ctx.pollJob({},'profile',{mode:'profile',profile:'clean'});await delay();
