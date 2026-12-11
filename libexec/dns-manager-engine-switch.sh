@@ -40,6 +40,20 @@ cleanup() {
     [ "$locked" != 1 ] || release_mutation_lock
     if [ "$success" = 1 ]; then printf '__DONE__ 0\n'; else printf '__DONE__ 1\n'; fi
 }
+verify_engine_dns_path() {
+    # Two configured default HDP listeners provide redundancy; require one
+    # actual upstream response as well as an answer on the router's DNS port.
+    if [ "$1" = https-dns-proxy ]; then
+        if ! local_dns_query_ok "$2" example.com && ! local_dns_query_ok "$3" example.com; then
+            echo 'Ни один настроенный HTTPS DNS Proxy не ответил на контрольный DNS-запрос.'
+            return 1
+        fi
+    fi
+    local_dns_query_ok 53 example.com || {
+        echo 'После переключения DNS роутера на 127.0.0.1:53 не отвечает.'
+        return 1
+    }
+}
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 src=$(mktemp "$runtime/engine-manager.XXXXXX") || exit 1
@@ -52,6 +66,7 @@ trap 'exit 1' HUP INT TERM
 rm -f "$src"
 [ "$source_rc" -eq 0 ] || exit 1
 preflight_readonly >/dev/null 2>&1 && init_dirs >/dev/null 2>&1 && load_config >/dev/null 2>&1 || exit 1
+command -v local_dns_query_ok >/dev/null 2>&1 || { echo 'DNS Manager не может проверить ответ локального DNS.'; exit 1; }
 acquire_mutation_lock || { echo 'Другая операция DNS Manager уже выполняется.'; exit 1; }
 locked=1
 if [ "$target" = dnscrypt-proxy2 ]; then
@@ -68,7 +83,7 @@ if [ ! -x "$executable" ]; then
     fi
 fi
 # Refuse a global UCI commit when another interface has staged changes.
-for config_package in firewall https-dns-proxy; do
+for config_package in firewall https-dns-proxy dhcp dns-manager; do
     pending=$(uci -q changes "$config_package" 2>/dev/null || true)
     [ -z "$pending" ] || { echo "Есть несохранённые изменения UCI: $config_package"; exit 1; }
 done
@@ -185,6 +200,8 @@ else
         case " $(uci -q get 'dhcp.@dnsmasq[0].server') " in *" 127.0.0.1#$port "*) ;; *) exit 1 ;; esac
     done
 fi
+printf 'phase=Проверка DNS-ответов после запуска…\n' >> "$job_dir/state"
+verify_engine_dns_path "$target" "${port1:-}" "${port2:-}" || exit 1
 # Persist the selection in UCI as well as the existing dispatch marker. Refuse
 # to commit somebody else's pending changes to this package.
 engine_uci=${DNS_MANAGER_ENGINE_UCI_CONFIG:-/etc/config/dns-manager}

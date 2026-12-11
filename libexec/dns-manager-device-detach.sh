@@ -59,7 +59,7 @@ service_absent() {
 if [ -x "$device_init" ]; then
     # stop_service itself reloads firewall. Holding the read guard prevents it
     # from consuming or committing another process's staged firewall changes.
-    if ! sh "$guard" firewall /bin/sh -c '
+    if ! service_absent && ! sh "$guard" firewall /bin/sh -c '
         if uci -q get firewall.dns_manager_device_dns >/dev/null 2>&1; then exit 1; fi
         "$1" stop
     ' sh "$device_init"; then

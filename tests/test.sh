@@ -19,6 +19,7 @@ ok "shell syntax"
 node tests/catalog-json-test.js || fail "grouped catalog JSON"
 
 sh tests/background-jobs-test.sh || fail "background operation sequences"
+sh tests/engine-switch-preflight-test.sh || fail "engine switch must preserve staged settings"
 sh tests/background-test-finish-race.sh || fail "background test completion race"
 sh tests/regional-provider-test.sh || fail "regional provider address parsing"
 sh tests/regional-modes-test.sh || fail "regional mode routes"
