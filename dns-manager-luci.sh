@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.89
+# Version: 3.30.90
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.89"
+VERSION="3.30.90"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.89"
+SELF_VERSION="3.30.90"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6871,7 +6871,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.89
+// DNS Manager LuCI common module version: 3.30.90
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -9937,14 +9937,14 @@ function saveCustomDns(nameInput,urlInput,root,protocol){
       state.offset=0;
       window.dmCatalog=null;
       state.catalogLoaded=false;
-      if(crypt){state.customDnscryptDraft={name:'',url:''};state.customDnscryptNotice={type:'ok',text:'DNSCrypt-сервер добавлен. Проверьте его, затем нажмите «Добавить в набор». Он сохранится отдельно от официального каталога.'};}
+      if(crypt){state.customDnscryptDraft={name:'',url:''};state.customDnscryptNotice={type:'ok',id:r.id,text:'DNSCrypt-сервер добавлен. Проверьте его, затем нажмите «Добавить в набор». Он сохранится отдельно от официального каталога.'};}
       else {
         var next=usingDnscrypt?(dnscryptOptions(st).protocol==='native'?
           ' Для добавления в набор нужен режим DNSCrypt, который разрешает DoH.':
           ' Проверьте его и добавьте в набор DNSCrypt.'):
           ' Откройте «Мои DNS», проверьте его и назначьте в слот.';
         state.customDnsDraft={name:'',url:''};
-        state.customDnsNotice={type:'ok',text:'DNS «'+(r.name||name)+'» добавлен.'+next};
+        state.customDnsNotice={type:'ok',id:r.id,text:'DNS «'+(r.name||name)+'» добавлен.'+next};
       }
       setAction(true,crypt?'Пользовательский DNSCrypt добавлен.':'Пользовательский DoH добавлен.');
       refresh(root,true);
@@ -9982,6 +9982,9 @@ function deleteCustomDns(d,root){
     callDeleteCustomDns(d.id).then(awaitSettingResult).then(function(r){
       state.busy=false;
       if(r&&r.ok){
+        ['customDnsNotice','customDnscryptNotice'].forEach(function(key){
+          if(state[key]&&state[key].id===d.id)state[key]=null;
+        });
         state.category='custom';state.offset=0;window.dmCatalog=null;state.catalogLoaded=false;
         state.pageNotice.catalog='Пользовательский DNS «'+(d.name||d.id)+'» удалён.';
         setAction(true,'Пользовательский DNS удалён.');
@@ -11773,7 +11776,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.89
+// DNS Manager LuCI version: 3.30.90
 return view.extend({
   load: DM.load,
   render: DM.render,

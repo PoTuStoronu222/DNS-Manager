@@ -56,3 +56,6 @@ for(const part of ['--dm-motion-panel:.54s','--dm-motion-control:.43s',':not(#dm
   if(!source.includes(part))throw Error('missing motion contract: '+part);
 }
 console.log('Motion: stable route title, reduced-motion bypass and modal lifecycle OK');
+
+const deleteSrc=source.slice(source.indexOf('function deleteCustomDns('),source.indexOf('function dnscryptCatalogBadge('));
+if(!deleteSrc.includes('state[key].id===d.id')||!source.includes("customDnsNotice={type:'ok',id:r.id")||!source.includes("customDnscryptNotice={type:'ok',id:r.id"))throw Error('catalog success notices must refer to the current record');
