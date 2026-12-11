@@ -3017,8 +3017,8 @@ if grep -q 'Рестартов https-dns-proxy\|Тяжёлая сверка' "$t
     fail "technical watchdog labels still exposed in LuCI"
 fi
 # Numeric watchdog fields must use a single-escaped digit regex; double-escaped \\d rejects normal values.
-grep -Fq '(x[6]||/^\d+$/.test(raw))' "$tmp/watchdog_card.js" || fail "watchdog numeric validation regex is missing"
-if grep -Fq '(x[6]||/^\\d+$/.test(raw))' "$tmp/watchdog_card.js"; then
+grep -Fq '/^\d+$/.test(raw)&&isFinite(n)' "$tmp/watchdog_card.js" || fail "watchdog numeric validation regex is missing"
+if grep -Fq '/^\\d+$/.test(raw)' "$tmp/watchdog_card.js"; then
     fail "watchdog numeric validation regex is double-escaped"
 fi
 ok "watchdog numeric field validation accepts normal integer values"
@@ -3030,7 +3030,7 @@ ok "watchdog stop disables the legacy service and removes cron entry"
 
 ok "watchdog tuning is persisted through one atomic RPC and exposed as a compact LuCI form"
 
-# The legacy single-setting RPC remains available for older clients, but shares the same apply path.
+# Single-setting and batch RPCs share the same atomic apply path.
 grep -q 'watchdog_apply_single' "$tmp/backend.sh" || fail "legacy watchdog setter does not use shared apply logic"
 grep -q 'watchdog_apply_batch' "$tmp/backend.sh" || fail "batch watchdog setter helper missing"
 ok "legacy watchdog RPC compatibility is preserved"
