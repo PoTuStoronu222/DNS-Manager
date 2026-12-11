@@ -712,6 +712,21 @@ grep -Fq '_old_astracat_url=' dns-manager.sh || fail "old AstraCat endpoint is n
 grep -Fq '_new_astracat_url=' dns-manager.sh || fail "new AstraCat endpoint is not tracked during catalog update"
 grep -Fq '$1!="astracat" {print}' dns-manager.sh || fail "AstraCat cached test result is not invalidated after endpoint change"
 grep -Fq "disabled:!!state.busy||!!state.jobRunning||unavailable||checking" dns-manager-luci.sh || fail "catalog assignment is not disabled for unavailable DoH"
+awk '/^var CATALOG_DISPLAY_NAMES=|^var catalogFamilies=/ {print} /^function (catalogDisplayName|isUserDnsRecord|catalogFamilyKey|catalogLifecycleBadge)[(]/,/^ *}/ {print}' dns-manager-luci.sh > "$tmp/catalog_presentation.js"
+node - "$tmp/catalog_presentation.js" <<'EOF_CATALOG_PRESENTATION' || fail "DoH catalog presentation labels or groups are incorrect"
+const fs = require('fs');
+function badge(kind, label) { return {kind, label}; }
+eval(fs.readFileSync(process.argv[2], 'utf8'));
+if (!catalogDisplayName({id:'cira_private', name:'old'}).endsWith('[CA]')) process.exit(1);
+if (catalogDisplayName({id:'opendns_standard'}) === catalogDisplayName({id:'opendns_family'})) process.exit(1);
+if (catalogFamilyKey({id:'dagami'}) !== 'dagami' || catalogFamilyKey({id:'dagami_luma'}) !== 'dagami') process.exit(1);
+if (catalogFamilyKey({id:'opendns_family'}) !== 'opendns') process.exit(1);
+const old = catalogLifecycleBadge({id:'magicdns',catalog_status:'obsolete-endpoint',status:'OK'});
+const retiring = catalogLifecycleBadge({id:'mullvad_all',catalog_status:'shutdown-announced'});
+if (old?.kind !== 'dm-warn' || !retiring || old.label === retiring.label) process.exit(1);
+if (catalogLifecycleBadge({id:'custom_001',category:'custom',catalog_status:'obsolete-endpoint'}) !== null) process.exit(1);
+if (catalogLifecycleBadge({id:'dagami',catalog_status:'verified-2026'}) !== null) process.exit(1);
+EOF_CATALOG_PRESENTATION
 grep -q "'gaming','Игровые DNS'" dns-manager-luci.sh || fail "gaming catalog label missing in LuCI"
 grep -q 'family|gaming|regional' "$tmp/backend.sh" || fail "LuCI catalog validation missing gaming category"
 grep -q 'all|bypass|security|privacy|adblock|family|clean|gaming|regional' "$tmp/backend.sh" || fail "LuCI catalog JSON category validation missing gaming category"

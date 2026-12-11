@@ -59,21 +59,25 @@ reset(){
   dataset 2 original 1 > "$CATALOG_FILE"
   dataset 3 candidate 1 > "$w/remote"
   for catalog in "$CATALOG_FILE" "$w/remote"; do
-    sed -i 's/^# ENTRIES=1$/# ENTRIES=4/' "$catalog"
+    sed -i 's/^# ENTRIES=1$/# ENTRIES=6/' "$catalog"
   done
   printf '%s\n' 'astracat|clean|DOH|DNS|https://old-astracat.example/dns-query|all|QA' >> "$CATALOG_FILE"
   printf '%s\n' 'astracat|clean|DOH|DNS|https://new-astracat.example/dns-query|all|QA' >> "$w/remote"
   printf '%s\n' 'bebas_unfiltered|clean|DOH|DNS|https://old-bebas.example/dns-query|all|QA' 'libredns_ads|adblock|DOH|DNS|https://old-libre.example/ads|all|QA' >> "$CATALOG_FILE"
   printf '%s\n' 'bebas_unfiltered|clean|DOH|DNS|https://new-bebas.example/dns-query|all|QA' 'libredns_ads|adblock|DOH|DNS|https://new-libre.example/noads|all|QA' >> "$w/remote"
+  printf '%s\n' 'opendns_standard|security|DOH|DNS|https://old-open.example/dns-query|all|QA' 'opendns_family|family|DOH|DNS|https://old-family.example/dns-query|all|QA' >> "$CATALOG_FILE"
+  printf '%s\n' 'opendns_standard|security|DOH|DNS|https://new-open.example/dns-query|all|QA' 'opendns_family|family|DOH|DNS|https://new-family.example/dns-query|all|QA' >> "$w/remote"
   cat "$CATALOG_FILE" > "$w/original"
   printf 'original config\n' > "$CONFIG_FILE"
   for f in "$STATE_DIR/dns-test-results.conf" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
-    printf 'shecan|old\nastracat|old\nbebas_unfiltered|old\nlibredns_ads|old\nother|keep\n' > "$f"
+    printf 'shecan|old\nastracat|old\nbebas_unfiltered|old\nlibredns_ads|old\nopendns_standard|old\nopendns_family|old\nother|keep\n' > "$f"
   done
   printf keep > "$CHECK_DIR/shecan"
   printf keep > "$CHECK_DIR/astracat"
   printf keep > "$CHECK_DIR/bebas_unfiltered"
   printf keep > "$CHECK_DIR/libredns_ads"
+  printf keep > "$CHECK_DIR/opendns_standard"
+  printf keep > "$CHECK_DIR/opendns_family"
   fail=''; export fail
 }
 code(){
@@ -93,6 +97,8 @@ unchanged(){
   [ -f "$CHECK_DIR/astracat" ]
   [ -f "$CHECK_DIR/bebas_unfiltered" ]
   [ -f "$CHECK_DIR/libredns_ads" ]
+[ -f "$CHECK_DIR/opendns_standard" ]
+[ -f "$CHECK_DIR/opendns_family" ]
 }
 for failure in fetch malformed old backupdir backupcopy migration publish; do
   reset
@@ -126,6 +132,8 @@ grep -qx migrated "$CONFIG_FILE"
 [ ! -f "$CHECK_DIR/astracat" ]
 [ ! -f "$CHECK_DIR/bebas_unfiltered" ]
 [ ! -f "$CHECK_DIR/libredns_ads" ]
+[ ! -f "$CHECK_DIR/opendns_standard" ]
+[ ! -f "$CHECK_DIR/opendns_family" ]
 for f in "$STATE_DIR/dns-test-results.conf" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
   [ "$(cat "$f")" = 'other|keep' ]
 done
