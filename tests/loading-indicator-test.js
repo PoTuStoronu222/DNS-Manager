@@ -20,32 +20,36 @@ const primer=extract('function renderOverviewMapPlaceholder(root){','function re
 if(!primer.includes('buildDnsFlow({__dmFlowPreview:true},false)')||!overview.includes('statusCard=existing;'))throw Error('map must render before status and survive an ordinary refresh');
 const connectivity=extract('function pollConnectivity(root){','function startAutoStatus(root){');
 if((connectivity.match(/renderInternetStatus\(root\)/g)||[]).length!==2)throw Error('connectivity check does not mark its start and finish');
-if(!src.includes('.dm-system-card .dm-system-meter-track i{transition:none}'))throw Error('system meters ignore reduced motion');
-const internet=extract('function renderInternetStatus(root){','function buildSystemCard(st){');
-let badgeClass='', classWrites=0;
-const label={textContent:''},ping={textContent:''},badgeNode={attrs:{},querySelector:()=>label,
+if(!src.includes('.dm-system-card .dm-system-meter-track i,.dm-system-internet .dm-badge{transition:none}'))throw Error('system meters ignore reduced motion');
+const internet=extract('function systemText(node,value){','function buildSystemCard(st){');
+let badgeClass='', classWrites=0, motion=0;
+const label={textContent:'',isConnected:true,animate:()=>{motion++;return {cancel:()=>{}};}},badgeNode={attrs:{},querySelector:()=>label,
   get className(){return badgeClass;},set className(value){classWrites++;badgeClass=value;},
   setAttribute(n,v){this.attrs[n]=v;},removeAttribute(n){delete this.attrs[n];}};
-const internetCtx={state:{internetPollBusy:true,internetCheck:{reachable:true,latency:'8.1'}}};
-const root={querySelector:s=>{if(s==='#dm-runtime-ping')return ping;if(s!=='#dm-runtime-internet .dm-badge')throw Error('badge replaced');return badgeNode;}};
+const internetCtx={state:{internetPollBusy:true,internetCheck:{reachable:true,latency:'8.1'}},
+  window:{matchMedia:()=>({matches:true})}};
+const root={querySelector:s=>{if(s!=='#dm-runtime-internet .dm-badge')throw Error('badge replaced');return badgeNode;}};
 vm.createContext(internetCtx);
 vm.runInContext(internet,internetCtx);
 internetCtx.renderInternetStatus(root);
-if(!badgeNode.className.includes('dm-system-live')||label.textContent!=='Связь подтверждена'||ping.textContent!=='8.1 мс')throw Error('polling hid the last network reading');
+if(!badgeNode.className.includes('dm-ok')||label.textContent!=='Связь есть · 8.1 мс'||badgeNode.attrs['aria-busy']!=='true')throw Error('polling hid the last network reading');
+internetCtx.renderInternetStatus(root);
+if(motion!==0)throw Error('the same value must not animate');
 internetCtx.state.internetPollBusy=false;
 internetCtx.state.internetCheck.latency='9.0';
 internetCtx.renderInternetStatus(root);
-if(!badgeNode.className.includes('dm-system-live')||label.textContent!=='Связь подтверждена'||ping.textContent!=='9.0 мс'||badgeNode.attrs['aria-busy'])throw Error('updating the reading changed the animation state');
-if(classWrites!==1)throw Error('polling restarted the live indicator');
+if(!badgeNode.className.includes('dm-ok')||label.textContent!=='Связь есть · 9.0 мс'||badgeNode.attrs['aria-busy']||motion!==1)throw Error('network value or motion did not update');
+if(classWrites!==1)throw Error('polling restarted the status indicator');
+internetCtx.window.matchMedia=()=>({matches:false});
 for(const [check,notice] of [[{reachable:false},'Связь не подтверждена'],[{error:true},'Не удалось проверить']]){
   internetCtx.state.internetCheck=check;
   internetCtx.renderInternetStatus(root);
-  if(badgeNode.className.includes('dm-system-live')||label.textContent!==notice||ping.textContent!=='—')throw Error('failed check still animates as online');
+  if(badgeNode.className.includes('dm-ok')||label.textContent!==notice||motion!==1)throw Error('failed check looks online or ignores motion settings');
 }
-if(!src.includes('.dm-system-live .dm-dot:after{content:none;animation:none}'))throw Error('internet pulse ignores reduced motion');
+if(!src.includes('[aria-busy="true"] .dm-dot:after{content:none;animation:none}'))throw Error('internet pulse ignores reduced motion');
 internetCtx.state.internetCheck=null;
 internetCtx.renderInternetStatus(root);
-if(label.textContent!=='Нет данных'||badgeNode.className.includes('dm-system-live'))throw Error('first poll implies a result');
+if(label.textContent!=='Нет данных'||badgeNode.className.includes('dm-ok'))throw Error('first poll implies a result');
 {
   const c={state:{runtimeCpuLoad:null,runtimeMemoryTotal:null,runtimeMemoryAvailable:null},
     rootAlive:()=>true,document:{hidden:false},currentRoute:()=> 'dashboard',

@@ -7565,15 +7565,15 @@ function injectStyle(root){
   '@keyframes dm-path-local{from{box-shadow:0 0 0 2px var(--path-cache)}to{box-shadow:0 0 0 7px transparent}}'+
   '@media(prefers-reduced-motion:reduce){.dm-dashboard .dm-dns-live,.dm-flow-grid[data-pulse] .dm-flow-wire i,.dm-flow-grid[data-configured-pulse] .dm-flow-wire i,.dm-flow-grid[data-pulse] .dm-flow-cache,.dm-flow-grid[data-pulse*="k"] .dm-flow-engine{animation:none!important}}'+
   '.dm-dashboard #dm-runtime-internet .dm-dot{position:relative}.dm-internet-reading{font-variant-numeric:tabular-nums}'+
-  '.dm-dashboard #dm-runtime-internet .dm-system-live .dm-dot{animation:dm-internet-core 2.8s ease-in-out infinite}'+
-  '.dm-dashboard #dm-runtime-internet .dm-system-live .dm-dot:after{content:"";position:absolute;inset:0;border:1px solid currentColor;border-radius:inherit;pointer-events:none;animation:dm-internet-ring 2.8s cubic-bezier(.22,.52,.36,1) infinite}'+
+  '.dm-dashboard #dm-runtime-internet .dm-badge[aria-busy="true"] .dm-dot{animation:dm-internet-core 1.65s ease-in-out infinite}'+
+  '.dm-dashboard #dm-runtime-internet .dm-badge[aria-busy="true"] .dm-dot:after{content:"";position:absolute;inset:0;border:1px solid currentColor;border-radius:inherit;pointer-events:none;animation:dm-internet-ring 2.8s cubic-bezier(.22,.52,.36,1) infinite}'+
   '@keyframes dm-internet-core{0%,100%{transform:scale(1)}33%{transform:scale(1.13)}67%{transform:scale(1)}}'+
   '@keyframes dm-internet-ring{0%,100%{opacity:0;transform:scale(1)}20%{opacity:.68}76%{opacity:0;transform:scale(2.4)}99%{opacity:0;transform:scale(2.4)}}'+
   '.dm-versions-card [data-dm-version-check][aria-disabled="true"]{opacity:.65;cursor:progress}'+
   '.dm-dashboard .dm-versions-scan{height:3px;margin:6px 0 10px;border-radius:4px;overflow:hidden;background:rgba(127,127,127,.17)}'+
   '.dm-dashboard .dm-versions-scan:before{content:"";display:block;width:40%;height:100%;border-radius:4px;background:linear-gradient(90deg,transparent,#9a71dd,#238755);animation:dm-version-sweep 1.25s ease-in-out infinite}'+
   '@keyframes dm-version-sweep{from{transform:translateX(-100%)}to{transform:translateX(250%)}}'+
-  '@media(prefers-reduced-motion:reduce){.dm-dashboard .dm-system-card .dm-system-meter-track i{transition:none}.dm-dashboard #dm-runtime-internet .dm-system-live .dm-dot,.dm-dashboard .dm-versions-scan:before{animation:none}.dm-dashboard #dm-runtime-internet .dm-system-live .dm-dot:after{content:none;animation:none}}'+
+  '@media(prefers-reduced-motion:reduce){.dm-dashboard .dm-system-card .dm-system-meter-track i,.dm-system-internet .dm-badge{transition:none}.dm-dashboard #dm-runtime-internet .dm-badge[aria-busy="true"] .dm-dot,.dm-dashboard .dm-versions-scan:before{animation:none}.dm-dashboard #dm-runtime-internet .dm-badge[aria-busy="true"] .dm-dot:after{content:none;animation:none}}'+
   '@keyframes dm-check-pulse{from{opacity:.35}to{opacity:1}}.dm-badge-checking .dm-dot{animation:dm-check-pulse .8s ease-in-out infinite alternate}@media(prefers-reduced-motion:reduce){.dm-badge-checking .dm-dot{animation:none}}'+
   '@keyframes dm-spin{to{transform:rotate(360deg)}}.dm-pending:before,.dm-setting-saving .dm-setting-title:before,.dm-applied.running strong:before{content:"";display:inline-block;width:11px;height:11px;margin-right:7px;vertical-align:-1px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:dm-spin .85s linear infinite}@media(prefers-reduced-motion:reduce){.dm-pending:before,.dm-setting-saving .dm-setting-title:before,.dm-applied.running strong:before{animation:none}}'+
   '.dm-wrap{display:flex;flex-direction:column;gap:12px;width:100%;max-width:none;box-sizing:border-box;padding-bottom:28px}'+
@@ -7589,8 +7589,8 @@ function injectStyle(root){
   '.dm-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}.dm-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex-shrink:0}'+
   '.dm-ok{background:rgba(46,160,67,.12);color:#1a7f37}.dm-ok .dm-dot{background:#1a7f37}.dm-bad{background:rgba(207,34,46,.10);color:#cf222e}.dm-bad .dm-dot{background:#cf222e}.dm-warn{background:rgba(191,135,0,.12);color:#9a6700}.dm-warn .dm-dot{background:#9a6700}.dm-off{background:rgba(9,105,218,.10);color:#0969da}.dm-off .dm-dot{background:#0969da}.dm-muted{background:transparent;color:inherit;opacity:.6}.dm-muted .dm-dot{background:currentColor}'+
   '.dm-engine-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin:14px 0}.dm-engine-choice{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:16px;border:1px solid rgba(110,118,129,.24);border-radius:12px;background:rgba(110,118,129,.04)}.dm-engine-choice-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.dm-engine-choice{width:100%;text-align:left;color:inherit;font:inherit;cursor:pointer;transition:border-color .18s,background-color .18s,box-shadow .18s}.dm-engine-choice:hover:not(:disabled){border-color:rgba(35,134,54,.7);background:rgba(35,134,54,.08)}.dm-engine-choice:focus-visible{outline:2px solid #238636;outline-offset:2px}.dm-engine-choice:disabled{cursor:default;opacity:1}.dm-engine-choice-head{width:100%;justify-content:space-between}.dm-engine-choice-action{color:#35a86a;font-size:.85em}.dm-engine-selected{border-color:rgba(35,134,54,.55);background:rgba(35,134,54,.06)}'+
-  '.dm-system-section + .dm-system-section{border-top:1px solid var(--design-line,#77889955);padding-top:10px}.dm-system-caption{font-size:11px;color:var(--design-muted,inherit);font-weight:700;letter-spacing:.045em;margin:0 0 3px}.dm-system-ping{font-variant-numeric:tabular-nums}.dm-system-connection .dm-system-hint{margin:4px 0 6px;opacity:.78}.dm-system-protocols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px}.dm-system-protocols .dm-badge{white-space:normal}.dm-system-section .dm-row{min-width:0;overflow-wrap:anywhere}.dm-system-section>.dm-row:last-child,.dm-system-protocols>.dm-row{border-bottom:0}.dm-system-meter[data-dm-meter=ram] .dm-system-meter-track i{background:var(--design-accent,#8172cc)}@media(max-width:440px){.dm-system-protocols{grid-template-columns:minmax(0,1fr);gap:0}}'+
-  '.dm-grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.dm-system-card{margin-bottom:0}.dm-system-layout{display:flex;flex-direction:column;gap:10px}.dm-system-rows{min-width:0}.dm-system-meters{min-width:0;width:100%}.dm-system-meter{padding:7px 0}.dm-system-meter-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px}.dm-system-meter-head strong{font-size:12px;white-space:nowrap}.dm-system-meter-track{height:8px;margin-top:6px;border-radius:999px;background:rgba(110,118,129,.16);overflow:hidden}.dm-system-meter-track i{display:block;height:100%;border-radius:999px;background:#1a7f37;transition:width .65s cubic-bezier(.22,.61,.36,1)}.dm-system-hint{font-size:10.5px;opacity:.58;margin-top:3px}.dm-grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.dm-grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}'+
+  '.dm-system-rows .dm-row{min-width:0;overflow-wrap:anywhere}.dm-system-meters{padding-top:3px}.dm-system-card .dm-system-meter-track i{background:linear-gradient(90deg,#238572,#64cdb2);transition:width .72s cubic-bezier(.22,.61,.36,1)}.dm-system-card .dm-system-meter[data-dm-meter=ram] .dm-system-meter-track i{background:linear-gradient(90deg,#6254ae,#a298e6)}.dm-system-meter-head strong,.dm-internet-reading{display:inline-block;font-variant-numeric:tabular-nums}.dm-system-internet .dm-badge{white-space:normal;transition:background-color .28s ease,color .28s ease}.dm-system-internet .dm-row-value{min-width:0}.dm-system-meter-track{position:relative}'+
+  '.dm-grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.dm-system-card{margin-bottom:0}.dm-system-layout{display:flex;flex-direction:column;gap:10px}.dm-system-rows{min-width:0}.dm-system-meters{min-width:0;width:100%}.dm-system-meter{padding:7px 0}.dm-system-meter-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px}.dm-system-meter-head strong{font-size:12px;white-space:nowrap}.dm-system-meter-track{height:8px;margin-top:6px;border-radius:999px;background:rgba(110,118,129,.16);overflow:hidden}.dm-system-meter-track i{display:block;height:100%;border-radius:999px;background:#1a7f37}.dm-system-hint{font-size:10.5px;opacity:.58;margin-top:3px}.dm-grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.dm-grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}'+
   '.dm-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:11px}.dm-slot-picker-categories{gap:5px;margin:0 0 9px}.dm-slot-picker-categories .cbi-button{padding:4px 8px;font-size:11.5px}.dm-picker-list{display:flex;flex-direction:column;gap:7px;max-height:60vh;overflow:auto}.dm-picker-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid rgba(110,118,129,.14)}.dm-picker-main{min-width:0;flex:1}.dm-picker-name{font-size:13px;font-weight:600;overflow-wrap:anywhere}.dm-picker-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:3px}.dm-picker-actions{display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap}.dm-component-item{padding:8px 0;border-bottom:1px solid rgba(110,118,129,.14)}.dm-component-group{padding:8px 0;border-bottom:1px solid rgba(110,118,129,.14)}.dm-component-dns-list{margin-top:6px;display:flex;flex-direction:column;gap:5px}.dm-component-dns{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid rgba(110,118,129,.08);flex-wrap:wrap}.dm-component-dns:first-child{border-top:0}.dm-component-dns-main{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 260px}.dm-component-dns-slot{font-size:11.5px;font-weight:700;opacity:.62;min-width:118px}.dm-component-dns-name{font-size:12.5px;font-weight:600;overflow-wrap:anywhere}.dm-component-dns-meta{display:flex;align-items:center;gap:9px;font-size:11.5px;opacity:.78;flex:0 0 auto}.dm-component-dns-ping{font-size:12px;white-space:nowrap;opacity:.8}.dm-component-item:last-of-type{border-bottom:0}.dm-component-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.dm-component-title{font-size:13px;font-weight:600}.dm-component-details{font-size:11.5px;line-height:1.45;opacity:.66;margin-top:3px;overflow-wrap:anywhere}.dm-component-date{font-size:12.5px;opacity:.82}.dm-profile-progress{margin-top:11px}.dm-profile-progress-status{font-size:12.5px;font-weight:600;margin-top:8px}.dm-profile-progress-detail{font-size:11px;opacity:.62;margin-top:4px;overflow-wrap:anywhere}'+'.dm-actions .cbi-button{margin:0;padding:5px 11px;font-size:12.5px}'+
   '.dm-hint{font-size:12.5px;opacity:.68;line-height:1.5;margin:0 0 8px}.dm-mini{font-size:11px;opacity:.62}.dm-meta{font-size:11px;line-height:1.45;opacity:.66}.dm-update{padding:8px 10px;border-radius:8px;background:rgba(26,127,55,.08);border:1px solid rgba(26,127,55,.18);font-size:12.5px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}'+
   '.dm-seg{display:flex;flex-wrap:wrap;gap:6px;margin:5px 0}.dm-profile-seg{flex-wrap:wrap}.dm-seg .cbi-button{padding:5px 11px;border-radius:7px;font-size:12.5px;font-weight:600}'+
@@ -8024,54 +8024,55 @@ function systemMeter(item){
     E('div',{'class':'dm-system-meter-track','aria-hidden':'true'},[E('i',{'style':'width:'+(item.pct||0)+'%'})])
   ]);
 }
+function systemText(node,value){
+  if(!node||node.textContent===value)return;
+  var previous=node.textContent;
+  node.textContent=value;
+  if(!previous||!node.isConnected||typeof node.animate!=='function'||typeof window==='undefined'||
+     !window.matchMedia||!window.matchMedia('(prefers-reduced-motion: no-preference)').matches)return;
+  if(node.__dmSystemMotion)node.__dmSystemMotion.cancel();
+  node.__dmSystemMotion=node.animate([{opacity:.67,transform:'translateY(1px)'},{opacity:1,transform:'translateY(0)'}],
+    {duration:270,easing:'cubic-bezier(.22,.61,.36,1)'});
+}
 function internetStatusBadge(){
-  return E('span',{'class':'dm-badge'},[E('span',{'class':'dm-dot'}),E('span',{'class':'dm-internet-reading'})]);
+  return E('span',{'class':'dm-badge','title':'Автопроверка по IP с роутера, не проверка сайтов или DNS'},[
+    E('span',{'class':'dm-dot','aria-hidden':'true'}),E('span',{'class':'dm-internet-reading'})
+  ]);
 }
 function renderInternetStatus(root){
   var badgeNode=root.querySelector('#dm-runtime-internet .dm-badge');
   if(!badgeNode)return;
   var check=state.internetCheck, live=check&&!check.error&&check.reachable;
   var kind=live?'dm-ok':check&&!check.error?'dm-warn':'dm-muted';
-  var cls='dm-badge '+kind+(live?' dm-system-live':'');
+  var cls='dm-badge '+kind;
   if(badgeNode.className!==cls)badgeNode.className=cls;
   if(state.internetPollBusy)badgeNode.setAttribute('aria-busy','true');
   else badgeNode.removeAttribute('aria-busy');
   var label=badgeNode.querySelector('.dm-internet-reading');
-  var text=check==null?(state.internetPollBusy?'Проверяю…':'Нет данных'):check.error?'Не удалось проверить':live?'Связь подтверждена':'Связь не подтверждена';
-  if(label.textContent!==text)label.textContent=text;
-  var ping=root.querySelector('#dm-runtime-ping');
-  var latency=live&&/^<?[0-9]+(?:[.][0-9]+)?$/.test(String(check.latency||''))?check.latency+' мс':'—';
-  if(ping&&ping.textContent!==latency)ping.textContent=latency;
+  var latency=live&&/^<?[0-9]+(?:[.][0-9]+)?$/.test(String(check.latency||''))?' · '+check.latency+' мс':'';
+  var text=check==null?(state.internetPollBusy?'Проверяю…':'Нет данных'):check.error?'Не удалось проверить':live?'Связь есть'+latency:'Связь не подтверждена';
+  systemText(label,text);
 }
 function buildSystemCard(st){
   st=st||{};
   var ipv4=st.ipv4==='yes'?badge('dm-ok','есть'):badge('dm-off',st.ipv4==='no'?'нет':'нет данных');
   var ipv6=st.ipv6==='yes'?badge('dm-ok','маршрут есть'):badge('dm-off',st.ipv6==='no'?'нет маршрута по умолчанию':'нет данных');
-  function section(title,cls,children){
-    return E('div',{'class':'dm-system-section '+cls},[E('h4',{'class':'dm-system-caption'},title)].concat(children));
-  }
   var up=state.runtimeUptimeAt?state.runtimeUptimeBase+Math.max(0,Math.floor((Date.now()-state.runtimeUptimeAt)/1000)):st.uptime;
   var panel=E('div',{'class':'dm-card dm-system-card','id':'dm-system-card'},[
     E('h3',{},'Система'),
     E('div',{'class':'dm-system-layout'},[
-      section('Подключение','dm-system-connection',[
-        row('Интернет',E('span',{'id':'dm-runtime-internet'},internetStatusBadge())),
-        row('Пинг с роутера',E('strong',{'id':'dm-runtime-ping','class':'dm-system-ping'},'—')),
-        E('div',{'class':'dm-system-hint'},'Автопроверка по IP, не проверка сайтов или DNS.'),
-        E('div',{'class':'dm-system-protocols'},[
-          row('IPv4',E('span',{'id':'dm-runtime-ipv4'},ipv4)),
-          row('IPv6',E('span',{'id':'dm-runtime-ipv6'},ipv6))
-        ])
-      ]),
-      section('Роутер','dm-system-rows',[
+      E('div',{'class':'dm-system-rows'},[
+        E('div',{'class':'dm-system-internet'},[row('Интернет',E('span',{'id':'dm-runtime-internet'},internetStatusBadge()))]),
         row('Модель',shortVal(st.model)),
         row('OpenWrt',shortVal(st.openwrt)),
         row('Архитектура',shortVal(st.arch)),
         row('Платформа',shortVal(st.target)),
-        row('LAN',shortVal(st.lan)),
-        row('Время работы',E('span',{'id':'dm-runtime-uptime','class':'dm-uptime'},uptime(up)))
+        row('Время работы',E('span',{'id':'dm-runtime-uptime','class':'dm-uptime'},uptime(up))),
+        row('IPv4',E('span',{'id':'dm-runtime-ipv4'},ipv4)),
+        row('IPv6',E('span',{'id':'dm-runtime-ipv6'},ipv6)),
+        row('LAN',shortVal(st.lan))
       ]),
-      section('Ресурсы','dm-system-meters',systemReadings(st).map(systemMeter))
+      E('div',{'class':'dm-system-meters'},systemReadings(st).map(systemMeter))
     ])
   ]);
   renderInternetStatus(panel);
@@ -8086,7 +8087,7 @@ function renderSystemCard(root){
     if(!node)return;
     var label=node.querySelector('.dm-system-meter-head strong'), bar=node.querySelector('.dm-system-meter-track i');
     var width=(item.pct||0)+'%';
-    if(label.textContent!==item.value)label.textContent=item.value;
+    systemText(label,item.value);
     if(bar.style.width!==width)bar.style.width=width;
   });
   tickLocalUptime(root);
