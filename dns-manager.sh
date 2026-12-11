@@ -7694,7 +7694,8 @@ save_watchdog_state() {
     _state_file=/var/run/dns-manager-watchdog.json
     _tmp="$(mktemp /var/run/.dns-manager-watchdog.XXXXXX)" || return 1
     json_init
-    _now="$(date +%s 2>/dev/null)"
+    _now="${WATCHDOG_CYCLE_STARTED:-}"
+    case "$_now" in ''|*[!0-9]*) _now="$(date +%s 2>/dev/null)";; esac
     case "$_now" in ''|*[!0-9]*) _now=0;; esac
     json_add_int force_error "${WD_FORCE_ERROR:-0}"
     json_add_int last_check "$_now"
@@ -7745,6 +7746,9 @@ watchdog_embedded_loop() {
     WD_FORCE_ERROR=0
     load_watchdog_state || return 1
     watchdog_check_due || return 0
+    # Schedule from cycle start, not from the end of probes and recoveries.
+    # Otherwise even a one-second probe skips the next cron slot.
+    WATCHDOG_CYCLE_STARTED="$(date +%s 2>/dev/null)"
 
     # Only observe the active interception path: Steer owns its own rules.
     detect_forced_dns_path
@@ -7885,6 +7889,9 @@ watchdog_dnscrypt_check() {
     WD_REPAIR_TS_1=0
     load_watchdog_state || return 1
     watchdog_check_due || return 0
+    # Schedule from cycle start, not from the end of probes and recoveries.
+    # Otherwise even a one-second probe skips the next cron slot.
+    WATCHDOG_CYCLE_STARTED="$(date +%s 2>/dev/null)"
     _records="$(mktemp "$STATE_DIR/dns-watchdog-cycle.XXXXXX")" || return 1
     _init="${DNS_MANAGER_DNSCRYPT_INIT:-/etc/init.d/dnscrypt-proxy}"
     _result=FAIL

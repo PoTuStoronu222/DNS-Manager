@@ -50,3 +50,7 @@ SNAPSHOT_OK=0
 watchdog_embedded_loop
 [ "$REPAIRS" = 2 ] || { echo 'unavailable listener snapshot triggered replacement' >&2; exit 1; }
 echo 'OK: common outage, upstream DNS failure and missing listener are handled separately'
+
+# Delay-heavy probes must not shift the persisted next check by a full cron slot.
+grep -Fq 'WATCHDOG_CYCLE_STARTED="$(date +%s 2>/dev/null)"' dns-manager.sh
+grep -Fq '_now="${WATCHDOG_CYCLE_STARTED:-}"' dns-manager.sh
