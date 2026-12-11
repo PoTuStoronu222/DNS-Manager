@@ -14,12 +14,15 @@ if(!brand.brandMotionStyle().endsWith(':-4750ms'))throw Error('brand phase did n
 const end=source.indexOf('var managerView=baseclass.extend({',begin);
 if(begin<0||end<0)throw Error('navigation code missing');
 let click,pop,replaced,rendered,history=[];
-const oldNav={querySelectorAll:()=>[],querySelector:()=>null};
+const newMark={};
+let marksReplaced=0;
+const oldMark={replaceWith:n=>{if(n!==newMark)throw Error('wrong brand mark');marksReplaced++;}};
+const oldNav={querySelectorAll:()=>[],querySelector:s=>s==='.dm-design-brand-mark'?oldMark:null};
 const root={addEventListener:(name,fn)=>{if(name==='click')click=fn;},querySelector:()=>oldNav,replaceWith:n=>{replaced=n;}};
 const pathname='/cgi-bin/luci/admin/services/dns-manager/network';
 const location={pathname,origin:'http://router',href:'http://router'+pathname,assign:()=>{throw Error('unexpected reload');}};
 let headingFocus=0;
-const next={querySelector:selector=>selector==='#dm-page-title h1'?{focus:opts=>{if(!opts.preventScroll)throw Error('heading focus scrolled');headingFocus++;}}:{replaceWith:node=>{if(node!==oldNav)throw Error('navigation was replaced');}}};
+const next={querySelector:selector=>selector==='#dm-page-title h1'?{focus:opts=>{if(!opts.preventScroll)throw Error('heading focus scrolled');headingFocus++;}}:{querySelector:s=>s==='.dm-design-brand-mark'?newMark:null,replaceWith:node=>{if(node!==oldNav)throw Error('navigation was replaced');}}};
 const entries=[];let historyIndex=0,scrolls=[];
 const browserHistory={scrollRestoration:'auto',get state(){return entries[historyIndex]?.state||null;},
   replaceState(state){entries[historyIndex]={state,url:location.pathname};},
@@ -32,6 +35,7 @@ const dest='/cgi-bin/luci/admin/services/dns-manager/devices';
 ctx.window.scrollY=417;
 let ev=event(dest,0);click(ev);
 if(!ev.prevented||history[0]!==dest||replaced!==next||!rendered.__dmLoading)throw Error('normal navigation did not keep the shell');
+if(!marksReplaced)throw Error('the reused navigation did not get a newly phased mark');
 ctx.state.busy=true;ev=event(pathname);click(ev);if(ev.prevented||history.length!==1)throw Error('busy navigation did not use the normal link');
 if(typeof pop!=='function')throw Error('browser history handler missing');
 if(headingFocus!==1||scrolls.at(-1)!==0||browserHistory.scrollRestoration!=='manual')throw Error('keyboard route did not focus heading without scrolling');
