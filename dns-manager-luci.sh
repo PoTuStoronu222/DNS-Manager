@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.86
+# Version: 3.30.87
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.86"
+VERSION="3.30.87"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.86"
+SELF_VERSION="3.30.87"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -3170,7 +3170,7 @@ update_catalog_direct() {
         "$MANAGER_PATH" __catalog-migrate "$_catalog_candidate" >/dev/null 2>&1 || return 5
         mv -f "$_catalog_candidate" "$CATALOG_FILE" 2>/dev/null || return 5
         _catalog_migrating=0
-        for _catalog_id in shecan astracat magicdns geohide bebas_unfiltered libredns_ads opendns_standard opendns_family quic_best mafioznik mafioznik_xyz oszx meatdns mullvad_family mullvad_all; do
+        for _catalog_id in shecan astracat magicdns geohide bebas_unfiltered libredns_ads opendns_standard opendns_family quic_best mafioznik mafioznik_xyz oszx meatdns mullvad_family mullvad_all dns_pub comss_ru; do
             _cat_old_url="$(awk -F'|' -v id="$_catalog_id" '$1==id {print $5; exit}' "$_lb")"
             _cat_new_url="$(awk -F'|' -v id="$_catalog_id" '$1==id {print $5; exit}' "$_rb")"
             [ "$_cat_old_url" != "$_cat_new_url" ] || continue
@@ -6871,7 +6871,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.86
+// DNS Manager LuCI common module version: 3.30.87
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -9939,7 +9939,7 @@ function saveCustomDns(nameInput,urlInput,root,protocol){
 }
 
 // Use the current official display names even when an older catalog is installed.
-var CATALOG_DISPLAY_NAMES={"semqka":"Semqka DNS [RU/EU]","tamaev":"Tamaev DNS [RU/EU]","astracat":"AstraCat DNS [RU/EU]","malw_link":"Malw.link [Global]","malw_cloudflare":"Malw.link Cloudflare [Global]","geohide":"GeoHide DNS [RU]","geohide_8443":"GeoHide DNS :8443 [RU]","geohide_eu":"GeoHide EU [EU]","geohide_us":"GeoHide US [US]","comss_bypass":"Comss.one [RU/EU]","dns_ai_ru":"DNS-AI.RU [RU/EU]","wlrus":"Wlrus DNS [RU/EU]","geodema":"Geodema DNS [RU/EU]","bezmezhau":"Bezmezhau DNS [RU/EU]","dagami":"Dagami DNS · основной","webshift":"WebShift DNS [RU/EU]","yo1nk":"YO1NK DNS [RU/EU]","zapret_moe":"Zapret.moe DNS [RU/EU]","shecan":"Shecan [Asia]","nulls_proxy":"NullsProxy DNS [Global]","xbox_dns":"Xbox DNS [RU/EU]","bebas_unfiltered":"BebasDNS Unfiltered [Asia]","dns4all":"DNS4all [EU]","dns4eu_unfiltered":"DNS4EU Unfiltered [EU]","cloudflare_clean":"Cloudflare [Global]","google_clean":"Google Public DNS [Global]","quad9_unfiltered":"Quad9 · без блокировки угроз","adguard_unfiltered":"AdGuard Unfiltered [Global]","controld_p0":"Control D Unfiltered [Global]","controld_uncensored":"Control D Uncensored [Global]","he_public":"Hurricane Electric Public Recursor [US]","18bit_cn":"18Bit DNS [Asia]","aa_dns":"Andrews & Arnold [EU]","aquilenet":"Aquilenet DNS [EU]","belnet":"Belnet DNS [EU]","cynthia":"CynthiaLabs DNS [Global]","digitalsize":"DigitalSize DNS [EU]","dnshome":"DNSHome [EU]","one_dns_pure":"OneDNS Pure [Asia]","dns_pub":"DNSPod Public DNS [Asia]","dns_fdn0":"FDN DNS 0 [EU]","dns_fdn1":"FDN DNS 1 [EU]","doh_lacontrevoie":"LaContreVoie DNS [EU]","doh_seby":"Seby DNS [Global]","dns_surfshark":"Surfshark DNS [Global]","hostux":"Hostux DNS [EU]","nextdns_fast":"NextDNS [Global]","nextdns_anycast":"NextDNS Anycast [Global]","dns_sb":"DNS.SB [Global]","cubedns":"CubeDNS [Global]","applied_privacy":"Applied Privacy [EU]","cznic_odvr":"CZ.NIC ODVR [EU]","digitale_gesellschaft":"Digitale Gesellschaft [EU]","cira_private":"CIRA Canadian Shield · Private [CA]","wikimedia":"Wikimedia DNS [Global]","pumplex":"PumpleX [EU]","ffmuc":"FFMUC [EU]","ahadns":"AhaDNS [EU]","rethinkdns":"RethinkDNS [Asia]","libredns_clean":"LibreDNS [EU]","njalla":"Njalla [EU]","cloudflare_security":"Cloudflare Security [Global]","quad9_secure":"Quad9 Secure [Global]","quad9_ecs":"Quad9 Secure ECS [Global]","controld_p1":"Control D Malware [Global]","opendns_standard":"OpenDNS · Standard","cleanbrowsing_security":"CleanBrowsing Security [Global]","dns4eu_protective":"DNS4EU Protective [EU]","cert_ee":"CERT-EE [EU]","cira_protected":"CIRA Canadian Shield · Protected [CA]","one_dns_block":"OneDNS Block [Asia]","hagezi_root":"HaGeZi Root [EU]","hagezi_wurzn":"HaGeZi Wurzn [EU]","hagezi_juuri":"HaGeZi Juuri [EU]","hagezi_ctif":"HaGeZi CTIF [EU]","openbld_ada":"OpenBLD ADA [EU]","openbld_ric":"OpenBLD RIC [EU]","dnsforge_strict":"dnsforge Strict [EU]","dnsbunker":"DNSBUNKER Pro+TIF [EU]","nsec_arnor":"arnor.org [EU]","switch_ch":"SWITCH Public DNS [CH]","dynx":"DynX DNS Adblock [EU]","paesa":"Paesa DNS [EU]","anon_no":"Anon.no DNS [EU]","adguard_default":"AdGuard DNS [Global]","controld_p2":"Control D Ads+Tracking [Global]","dns4eu_noads":"DNS4EU No Ads [EU]","libredns_ads":"LibreDNS Ads [EU]","dnsguard":"DNSGuard [EU]","nwps_standard":"NWPS.fi Standard [EU]","angry_im":"Angry.im [Global]","dns_bebas_default":"BebasDNS [Asia]","blokada":"Blokada DNS [Global]","comss_adblock_bypass":"Comss Router · без рекламы [RU/EU]","dnsforge":"dnsforge [EU]","cloudflare_family":"Cloudflare Family [Global]","adguard_family":"AdGuard Family [Global]","controld_family":"Control D Family [Global]","opendns_family":"OpenDNS · FamilyShield","cleanbrowsing_adult":"CleanBrowsing Adult [Global]","cleanbrowsing_family":"CleanBrowsing Family [Global]","dns4eu_child":"DNS4EU Child [EU]","dns4eu_child_noads":"DNS4EU Child No Ads [EU]","dns_for_family":"DNS for Family [EU]","cira_family":"CIRA Canadian Shield · Family [CA]","nwps_kids":"NWPS.fi Kids [EU]","dnsforge_youth":"dnsforge Youth Protection [EU]","yandex_ru":"Yandex RU [RU]","yandex_safe":"Yandex Safe [RU]","yandex_family":"Yandex Family [RU]","iijjp":"IIJ Public DNS [Asia]","comss_ru":"Comss DNS RU","cznic_odvr_doh":"CZ.NIC ODVR (тот же адрес)","cznic_odvr_query":"CZ.NIC ODVR [CZ]","dagami_luma":"Dagami DNS · резерв Luma"};
+var CATALOG_DISPLAY_NAMES={"semqka":"Semqka DNS [RU/EU]","tamaev":"Tamaev DNS [RU/EU]","astracat":"AstraCat DNS [RU/EU]","malw_link":"Malw.link [Global]","malw_cloudflare":"Malw.link Cloudflare [Global]","geohide":"GeoHide DNS [RU]","geohide_8443":"GeoHide DNS :8443 [RU]","geohide_eu":"GeoHide EU [EU]","geohide_us":"GeoHide US [US]","comss_bypass":"Comss.one [RU/EU]","dns_ai_ru":"DNS-AI.RU [RU/EU]","wlrus":"Wlrus DNS [RU/EU]","geodema":"Geodema DNS [RU/EU]","bezmezhau":"Bezmezhau DNS [RU/EU]","dagami":"Dagami DNS · основной","webshift":"WebShift DNS [RU/EU]","yo1nk":"YO1NK DNS [RU/EU]","zapret_moe":"Zapret.moe DNS [RU/EU]","shecan":"Shecan [Asia]","nulls_proxy":"NullsProxy DNS [Global]","xbox_dns":"Xbox DNS [RU/EU]","bebas_unfiltered":"BebasDNS Unfiltered [Asia]","dns4all":"DNS4all [EU]","dns4eu_unfiltered":"DNS4EU Unfiltered [EU]","cloudflare_clean":"Cloudflare [Global]","google_clean":"Google Public DNS [Global]","quad9_unfiltered":"Quad9 · без блокировки угроз","adguard_unfiltered":"AdGuard Unfiltered [Global]","controld_p0":"Control D Unfiltered [Global]","controld_uncensored":"Control D Uncensored [Global]","he_public":"Hurricane Electric Public Recursor [US]","18bit_cn":"18Bit DNS [Asia]","aa_dns":"Andrews & Arnold [EU]","aquilenet":"Aquilenet DNS [EU]","belnet":"Belnet DNS [EU]","cynthia":"CynthiaLabs DNS [Global]","digitalsize":"DigitalSize DNS [EU]","dnshome":"DNSHome [EU]","one_dns_pure":"OneDNS Pure [Asia]","dns_pub":"DNSPod Public DNS [Asia]","dns_fdn0":"FDN DNS 0 [EU]","dns_fdn1":"FDN DNS 1 [EU]","doh_lacontrevoie":"LaContreVoie DNS [EU]","doh_seby":"Seby DNS [Global]","dns_surfshark":"Surfshark DNS [Global]","hostux":"Hostux DNS [EU]","nextdns_fast":"NextDNS [Global]","nextdns_anycast":"NextDNS Anycast [Global]","dns_sb":"DNS.SB [Global]","cubedns":"CubeDNS [Global]","applied_privacy":"Applied Privacy [EU]","cznic_odvr":"CZ.NIC ODVR [EU]","digitale_gesellschaft":"Digitale Gesellschaft [EU]","cira_private":"CIRA Canadian Shield · Private [CA]","wikimedia":"Wikimedia DNS [Global]","pumplex":"PumpleX [EU]","ffmuc":"FFMUC [EU]","ahadns":"AhaDNS [EU]","rethinkdns":"RethinkDNS [Asia]","libredns_clean":"LibreDNS [EU]","njalla":"Njalla [EU]","cloudflare_security":"Cloudflare Security [Global]","quad9_secure":"Quad9 Secure [Global]","quad9_ecs":"Quad9 Secure ECS [Global]","controld_p1":"Control D Malware [Global]","opendns_standard":"OpenDNS · Standard","cleanbrowsing_security":"CleanBrowsing Security [Global]","dns4eu_protective":"DNS4EU Protective [EU]","cert_ee":"CERT-EE [EU]","cira_protected":"CIRA Canadian Shield · Protected [CA]","one_dns_block":"OneDNS Block [Asia]","hagezi_root":"HaGeZi Root [EU]","hagezi_wurzn":"HaGeZi Wurzn [EU]","hagezi_juuri":"HaGeZi Juuri [EU]","hagezi_ctif":"HaGeZi CTIF [EU]","openbld_ada":"OpenBLD ADA [EU]","openbld_ric":"OpenBLD RIC [EU]","dnsforge_strict":"dnsforge Strict [EU]","dnsbunker":"DNSBUNKER Pro+TIF [EU]","nsec_arnor":"arnor.org [EU]","switch_ch":"SWITCH Public DNS [CH]","dynx":"DynX DNS Adblock [EU]","paesa":"Paesa DNS [EU]","anon_no":"Anon.no DNS [EU]","adguard_default":"AdGuard DNS [Global]","controld_p2":"Control D Ads+Tracking [Global]","dns4eu_noads":"DNS4EU No Ads [EU]","libredns_ads":"LibreDNS Ads [EU]","dnsguard":"DNSGuard [EU]","nwps_standard":"NWPS.fi Standard [EU]","angry_im":"Angry.im [Global]","dns_bebas_default":"BebasDNS [Asia]","blokada":"Blokada DNS [Global]","comss_adblock_bypass":"Comss Router · без рекламы [RU/EU]","dnsforge":"dnsforge [EU]","cloudflare_family":"Cloudflare Family [Global]","adguard_family":"AdGuard Family [Global]","controld_family":"Control D Family [Global]","opendns_family":"OpenDNS · FamilyShield","cleanbrowsing_adult":"CleanBrowsing Adult [Global]","cleanbrowsing_family":"CleanBrowsing Family [Global]","dns4eu_child":"DNS4EU Child [EU]","dns4eu_child_noads":"DNS4EU Child No Ads [EU]","dns_for_family":"DNS for Family [EU]","cira_family":"CIRA Canadian Shield · Family [CA]","nwps_kids":"NWPS.fi Kids [EU]","dnsforge_youth":"dnsforge Youth Protection [EU]","yandex_ru":"Yandex RU [RU]","yandex_safe":"Yandex Safe [RU]","yandex_family":"Yandex Family [RU]","iijjp":"IIJ Public DNS [Asia]","cznic_odvr_doh":"CZ.NIC ODVR (тот же адрес)","cznic_odvr_query":"CZ.NIC ODVR [CZ]","dagami_luma":"Dagami DNS · резерв Luma"};
 function catalogDisplayName(d){
   var name=String((!isUserDnsRecord(d)&&CATALOG_DISPLAY_NAMES[d.id])||d.name||d.id||'');
   if(/^sdns:\/\//.test(String(d.url||'')))name=name.replace(/\s*\(DNSCrypt\)/i,'');
@@ -11749,7 +11749,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.86
+// DNS Manager LuCI version: 3.30.87
 return view.extend({
   load: DM.load,
   render: DM.render,

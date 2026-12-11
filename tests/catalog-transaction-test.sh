@@ -59,7 +59,7 @@ reset(){
   dataset 2 original 1 > "$CATALOG_FILE"
   dataset 3 candidate 1 > "$w/remote"
   for catalog in "$CATALOG_FILE" "$w/remote"; do
-    sed -i 's/^# ENTRIES=1$/# ENTRIES=6/' "$catalog"
+    sed -i 's/^# ENTRIES=1$/# ENTRIES=7/' "$catalog"
   done
   printf '%s\n' 'astracat|clean|DOH|DNS|https://old-astracat.example/dns-query|all|QA' >> "$CATALOG_FILE"
   printf '%s\n' 'astracat|clean|DOH|DNS|https://new-astracat.example/dns-query|all|QA' >> "$w/remote"
@@ -67,12 +67,14 @@ reset(){
   printf '%s\n' 'bebas_unfiltered|clean|DOH|DNS|https://new-bebas.example/dns-query|all|QA' 'libredns_ads|adblock|DOH|DNS|https://new-libre.example/noads|all|QA' >> "$w/remote"
   printf '%s\n' 'opendns_standard|security|DOH|DNS|https://old-open.example/dns-query|all|QA' 'opendns_family|family|DOH|DNS|https://old-family.example/dns-query|all|QA' >> "$CATALOG_FILE"
   printf '%s\n' 'opendns_standard|security|DOH|DNS|https://new-open.example/dns-query|all|QA' 'opendns_family|family|DOH|DNS|https://new-family.example/dns-query|all|QA' >> "$w/remote"
-  sed -i 's/^# ENTRIES=6$/# ENTRIES=7/' "$CATALOG_FILE"
+  sed -i 's/^# ENTRIES=7$/# ENTRIES=9/' "$CATALOG_FILE"
   printf '%s\n' 'mullvad_all|family|DOH|DNS|https://old-mullvad.example/dns-query|all|QA' >> "$CATALOG_FILE"
+  printf '%s\n' 'dns_pub|clean|DOH|DNSPod|https://dns.pub/dns-query|all|QA' 'comss_ru|bypass|DOH|Comss|https://dns.comss.ru/dns-query|all|QA' >> "$CATALOG_FILE"
+  printf '%s\n' 'dns_pub|clean|DOH|DNSPod|https://doh.pub/dns-query|all|QA' >> "$w/remote"
   cat "$CATALOG_FILE" > "$w/original"
   printf 'original config\n' > "$CONFIG_FILE"
   for f in "$STATE_DIR/dns-test-results.conf" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
-    printf 'shecan|old\nastracat|old\nbebas_unfiltered|old\nlibredns_ads|old\nopendns_standard|old\nopendns_family|old\nmullvad_all|old\nother|keep\n' > "$f"
+    printf 'shecan|old\nastracat|old\nbebas_unfiltered|old\nlibredns_ads|old\nopendns_standard|old\nopendns_family|old\nmullvad_all|old\ndns_pub|old\ncomss_ru|old\nother|keep\n' > "$f"
   done
   printf keep > "$CHECK_DIR/shecan"
   printf keep > "$CHECK_DIR/astracat"
@@ -81,6 +83,8 @@ reset(){
   printf keep > "$CHECK_DIR/opendns_standard"
   printf keep > "$CHECK_DIR/opendns_family"
   printf keep > "$CHECK_DIR/mullvad_all"
+  printf keep > "$CHECK_DIR/dns_pub"
+  printf keep > "$CHECK_DIR/comss_ru"
   fail=''; export fail
 }
 code(){
@@ -103,6 +107,8 @@ unchanged(){
 [ -f "$CHECK_DIR/opendns_standard" ]
 [ -f "$CHECK_DIR/opendns_family" ]
 [ -f "$CHECK_DIR/mullvad_all" ]
+[ -f "$CHECK_DIR/dns_pub" ]
+[ -f "$CHECK_DIR/comss_ru" ]
 }
 for failure in fetch malformed old backupdir backupcopy migration publish; do
   reset
@@ -139,6 +145,8 @@ grep -qx migrated "$CONFIG_FILE"
 [ ! -f "$CHECK_DIR/opendns_standard" ]
 [ ! -f "$CHECK_DIR/opendns_family" ]
 [ ! -f "$CHECK_DIR/mullvad_all" ]
+[ ! -f "$CHECK_DIR/dns_pub" ]
+[ ! -f "$CHECK_DIR/comss_ru" ]
 for f in "$STATE_DIR/dns-test-results.conf" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
   [ "$(cat "$f")" = 'other|keep' ]
 done
