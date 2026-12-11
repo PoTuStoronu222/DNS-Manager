@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.118
+# Version: 3.30.119
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -7172,7 +7172,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.118
+// DNS Manager LuCI common module version: 3.30.119
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -12805,7 +12805,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.118
+// DNS Manager LuCI version: 3.30.119
 return view.extend({
   load: DM.load,
   render: DM.render,
