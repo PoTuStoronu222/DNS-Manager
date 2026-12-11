@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Установка DNS Manager на OpenWrt</title>
+<meta name="description" content="Установка DNS Manager на роутер OpenWrt через SSH: команда для стабильной ветки main, вход в LuCI и обновление.">
+<link rel="canonical" href="https://potustoronu222.github.io/DNS-Manager/install/">
+<link rel="alternate" hreflang="ru" href="https://potustoronu222.github.io/DNS-Manager/install/"><link rel="alternate" hreflang="en" href="https://potustoronu222.github.io/DNS-Manager/en/install/"><link rel="alternate" hreflang="x-default" href="https://potustoronu222.github.io/DNS-Manager/install/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DNS Manager">
+<meta property="og:title" content="Установка DNS Manager на OpenWrt">
+<meta property="og:description" content="Установка DNS Manager на роутер OpenWrt через SSH: команда для стабильной ветки main, вход в LuCI и обновление.">
+<meta property="og:url" content="https://potustoronu222.github.io/DNS-Manager/install/">
+<meta property="og:image" content="https://potustoronu222.github.io/DNS-Manager/assets/luci-overview.webp">
+<link rel="stylesheet" href="https://potustoronu222.github.io/DNS-Manager/assets/site.css">
+<script src="https://potustoronu222.github.io/DNS-Manager/assets/install.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#content">К содержанию</a>
+<header class="top"><div class="wrap"><a class="brand" href="https://potustoronu222.github.io/DNS-Manager/"><span class="mark" aria-hidden="true">✦<b></b></span>DNS Manager</a><nav aria-label="Разделы"><a href="https://potustoronu222.github.io/DNS-Manager/">Обзор</a><a href="https://potustoronu222.github.io/DNS-Manager/doh/">Настройка DoH</a><a href="https://potustoronu222.github.io/DNS-Manager/dnscrypt/">Настройка DNSCrypt</a><a href="https://potustoronu222.github.io/DNS-Manager/install/" aria-current="page">Установка</a><a class="language" lang="en" hreflang="en" href="https://potustoronu222.github.io/DNS-Manager/en/install/">English</a></nav></div></header>
+<main id="content" class="wrap">
+<section class="hero"><p class="kicker">DNS Manager · OpenWrt / LuCI</p><h1>Установка DNS Manager на OpenWrt</h1><p>Скопируйте команду и выполните её в SSH на роутере OpenWrt от имени root. Кнопка только копирует текст: браузер ничего на роутере не запускает.</p></section>
+  <section class="section prose"><div class="card dm-command"><h2>Команда для SSH</h2><pre><code id="ssh-command">wget -O /tmp/dns-manager-luci.sh https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/main/dns-manager-luci.sh &amp;&amp; DNS_MANAGER_SOURCE_REF=main sh /tmp/dns-manager-luci.sh install</code></pre>
+  <div class="dm-copy-actions"><button hidden type="button" class="button primary" id="copy-command" data-copied="Команда скопирована" data-fallback="Команда выделена. Скопируйте её вручную.">Скопировать команду</button><span id="copy-status" role="status"></span></div></div></section>
+  <section class="section"><div class="grid"><article class="card"><h2>После установки</h2><p>Откройте LuCI → Службы → DNS Manager. Выберите движок и примените профиль или свой набор серверов.</p><a href="https://potustoronu222.github.io/DNS-Manager/doh/">Настройка DoH</a> · <a href="https://potustoronu222.github.io/DNS-Manager/dnscrypt/">Настройка DNSCrypt</a></article><article class="card"><h2>Уже установлен?</h2><p>Для обычного обновления откройте Обзор → Версии → Проверить актуальность. DNS-движок обновляется отдельно. Установщик с этой страницы берёт код из main.</p><a href="https://github.com/PoTuStoronu222/DNS-Manager/blob/main/README.md#установка">Полная документация →</a></article></div></section>
+</main>
+<footer class="wrap foot"><p>DNS Manager · <a href="https://github.com/PoTuStoronu222">PoTuStoronu222</a> · <a href="https://github.com/PoTuStoronu222/DNS-Manager/blob/main/LICENSE">Apache License 2.0</a></p><p><a href="https://github.com/PoTuStoronu222/DNS-Manager/blob/main/README.md">Полная документация</a> · <a href="https://github.com/PoTuStoronu222/DNS-Manager/issues">Сообщить об ошибке</a></p></footer>
+</body></html>

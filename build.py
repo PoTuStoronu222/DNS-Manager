@@ -7,7 +7,7 @@ base="https://potustoronu222.github.io/DNS-Manager/"
 origin="https://github.com/PoTuStoronu222/DNS-Manager"
 author="https://github.com/PoTuStoronu222"
 out=Path('site')
-paths={'ru':{'home':'','doh':'doh/','crypt':'dnscrypt/'},'en':{'home':'en/','doh':'en/doh/','crypt':'en/dnscrypt/'}}
+paths={'ru':{'home':'','doh':'doh/','crypt':'dnscrypt/','setup':'install/'},'en':{'home':'en/','doh':'en/doh/','crypt':'en/dnscrypt/','setup':'en/install/'}}
 copy={
  'ru':{
   'skip':'К содержанию','git':'Исходники на GitHub','about':'Обзор','dohNav':'Настройка DoH','cryptNav':'Настройка DNSCrypt','other':'English','read':'Полная документация','issues':'Сообщить об ошибке','license':'Apache License 2.0',
@@ -51,22 +51,41 @@ copy={
    'featuresTitle':'Automatic selection and health checks','features':'Choose up to six resolvers manually. The <b>No filtering</b> profile can pick from the signed public catalog. After repeated failures, health checks can restart the service if connectivity is available, without changing your profile.',
    'note':'DNSCrypt-only mode lets you view DoH entries without adding them to the set. Use HTTPS DNS Proxy when you need separate DNS slots for devices.',
   }}}
+setup={
+ 'ru':{'nav':'Установка','button':'Установить','title':'Установка DNS Manager на OpenWrt','desc':'Установка DNS Manager на роутер OpenWrt через SSH: команда для стабильной ветки main, вход в LuCI и обновление.',
+ 'lead':'Скопируйте команду и выполните её в SSH на роутере OpenWrt от имени root. Кнопка только копирует текст: браузер ничего на роутере не запускает.',
+ 'copy':'Скопировать команду','copied':'Команда скопирована','fallback':'Команда выделена. Скопируйте её вручную.','manual':'Команда для SSH',
+ 'after':'После установки','afterText':'Откройте LuCI → Службы → DNS Manager. Выберите движок и примените профиль или свой набор серверов.',
+ 'update':'Уже установлен?','updateText':'Для обычного обновления откройте Обзор → Версии → Проверить актуальность. DNS-движок обновляется отдельно. Установщик с этой страницы берёт код из main.'},
+ 'en':{'nav':'Install','button':'Install DNS Manager','title':'Install DNS Manager on OpenWrt','desc':'Install DNS Manager on your OpenWrt router over SSH: copy the main-branch command, open LuCI, and check for updates.',
+ 'lead':'Copy the command and run it as root in an SSH session on your OpenWrt router. The button only copies the text; your browser does not run anything on the router.',
+ 'copy':'Copy command','copied':'Command copied','fallback':'Command selected. Copy it manually.','manual':'SSH command',
+ 'after':'After installation','afterText':'Open LuCI → Services → DNS Manager. Choose an engine, then apply a profile or your own resolver set.',
+ 'update':'Already installed?','updateText':'For normal updates, go to Overview → Versions → Check for updates. The DNS engine package updates separately. The installer on this page uses the main branch.'}}
+install_command="wget -O /tmp/dns-manager-luci.sh https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/main/dns-manager-luci.sh && DNS_MANAGER_SOURCE_REF=main sh /tmp/dns-manager-luci.sh install"
 def render(lang,key):
  t=copy[lang]; other='en' if lang=='ru' else 'ru'; path=paths[lang][key]; canonical=urljoin(base,path)
  local=lambda k:urljoin(base,paths[lang][k])
  guide=origin+'/blob/main/'+('README.md#установка' if lang=='ru' else 'README.en.md#installation')
  gif='luci-overview'+('-en' if lang=='en' else '')
  gifbase=f'{base}assets/{gif}'
- title=t['homeTitle'] if key=='home' else t[key]['title']
- desc=t['homeDesc'] if key=='home' else t[key]['desc']
- anchors=''.join(f'<a href="{local(k)}"'+(' aria-current="page"' if k==key else '')+f'>{e(t[x])}</a>' for k,x in [('home','about'),('doh','dohNav'),('crypt','cryptNav')])
- cta=f'<div class="cta"><a class="button primary" href="{guide}">{e(t["install"])}</a><a class="button" href="{origin}">{e(t["git"])}</a></div>'
+ u=setup[lang]
+ title=t['homeTitle'] if key=='home' else u['title'] if key=='setup' else t[key]['title']
+ desc=t['homeDesc'] if key=='home' else u['desc'] if key=='setup' else t[key]['desc']
+ anchors=''.join(f'<a href="{local(k)}"'+(' aria-current="page"' if k==key else '')+f'>{e(label)}</a>' for k,label in [('home',t['about']),('doh',t['dohNav']),('crypt',t['cryptNav']),('setup',u['nav'])])
+ cta=f'<div class="cta"><a class="button primary" href="{local("setup")}">{e(u["button"])}</a><a class="button" href="{origin}">{e(t["git"])}</a></div>'
+ copy_js=f'<script src="{base}assets/install.js" defer></script>' if key=='setup' else ''
  langlinks=''.join(f'<link rel="alternate" hreflang="{l}" href="{urljoin(base,paths[l][key])}">' for l in ['ru','en'])+f'<link rel="alternate" hreflang="x-default" href="{urljoin(base,paths["ru"][key])}">'
  if key=='home':
   content=f"""<section class="hero"><p class="kicker">DNS Manager · OpenWrt / LuCI</p><h1>{e(t['heading'])}</h1><p>{e(t['lead'])}</p>{cta}</section>
   <details class="demo" open><summary>{e(t["motion"])}</summary><figure><a href="{gifbase}.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="{gifbase}.webp"><img src="{gifbase}.gif" alt="{e(t['demoAlt'])}" width="1060" height="829" decoding="async"></picture></a><figcaption>{e(t['demoCap'])}</figcaption></figure></details>
   <section class="section"><h2>{e(t['pick'])}</h2><div class="grid"><article class="card"><p class="tag">DNS OVER HTTPS</p><h3>HTTPS DNS Proxy</h3><p>{e(t['dohCard'])}</p><a href="{local('doh')}">{e(t['dohNav'])} →</a></article><article class="card"><p class="tag">DNSCRYPT / DOH</p><h3>DNSCrypt Proxy 2</h3><p>{e(t['cryptCard'])}</p><a href="{local('crypt')}">{e(t['cryptNav'])} →</a></article></div></section>
   <section class="section prose"><h2>{e(t['tools'])}</h2><p>{e(t['toolsText'])}</p></section>"""
+ elif key=='setup':
+  content=f'''<section class="hero"><p class="kicker">DNS Manager · OpenWrt / LuCI</p><h1>{e(u['title'])}</h1><p>{e(u['lead'])}</p></section>
+  <section class="section prose"><div class="card dm-command"><h2>{e(u['manual'])}</h2><pre><code id="ssh-command">{e(install_command)}</code></pre>
+  <div class="dm-copy-actions"><button hidden type="button" class="button primary" id="copy-command" data-copied="{e(u['copied'])}" data-fallback="{e(u['fallback'])}">{e(u['copy'])}</button><span id="copy-status" role="status"></span></div></div></section>
+  <section class="section"><div class="grid"><article class="card"><h2>{e(u['after'])}</h2><p>{e(u['afterText'])}</p><a href="{local('doh')}">{e(t['dohNav'])}</a> · <a href="{local('crypt')}">{e(t['cryptNav'])}</a></article><article class="card"><h2>{e(u['update'])}</h2><p>{e(u['updateText'])}</p><a href="{guide}">{e(t['read'])} →</a></article></div></section>'''
  else:
   c=t[key]; engine='HTTPS DNS Proxy' if key=='doh' else 'DNSCrypt Proxy 2'
   flow=['Устройство','dnsmasq',engine,'Резолвер'] if lang=='ru' else ['Device','dnsmasq',engine,'Resolver']
@@ -90,6 +109,7 @@ def render(lang,key):
 <meta property="og:url" content="{canonical}">
 <meta property="og:image" content="{gifbase}.webp">
 <link rel="stylesheet" href="{base}assets/site.css">
+{copy_js}
 </head>
 <body>
 <a class="skip" href="#content">{e(t['skip'])}</a>

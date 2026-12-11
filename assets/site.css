@@ -4,3 +4,4 @@
 @media(max-width:40rem){.grid{grid-template-columns:1fr}.top .wrap{gap:.65rem}.hero{padding-top:2rem}.demo{margin-bottom:1.9rem}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 .demo figure{margin:0}.demo summary{padding:.57rem .95rem;cursor:pointer;color:var(--muted);font-size:.87rem;font-weight:650}.demo[open] summary{border-bottom:1px solid var(--line);background:#15232d}
+.dm-command{margin-top:-.6rem}.dm-command pre{margin:0 0 .9rem;padding:.9rem 1rem;background:#0e151d;border:1px solid var(--line);border-radius:.7rem;overflow-wrap:anywhere;white-space:pre-wrap;word-break:normal;font-size:.94rem;user-select:text}.dm-copy-actions{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}.dm-copy-actions button{font-family:inherit;cursor:pointer}.dm-copy-actions [hidden]{display:none}.dm-copy-actions [role=status]{color:var(--mint);font-size:.9rem}
