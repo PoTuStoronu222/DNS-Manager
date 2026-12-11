@@ -19,6 +19,9 @@ printf "%s\n" "SLOT_1='astracat'" "WATCHDOG_ENABLED='1'" > "$CONFIG_FILE"
 cp "$CONFIG_FILE" "$tmp/before"
 write_catalogs
 catalog_validate_file "$DNS_CATALOG"
+awk -F'|' '$1 == "pereval_free" { n++; if ($2 != "bypass" || $5 != "https://free.pereval.top/dns-query") bad=1 }
+  $5 ~ /pereval[.]portbuddy[.]tech/ { bad=1 }
+  END { exit (bad || n != 1) }' "$DNS_CATALOG"
 cmp "$CONFIG_FILE" "$tmp/before"
 # Old IDs survive except the removed duplicate CZ.NIC entries; Shecan may change.
 awk -F'|' 'NR==FNR {if ($1 !~ /^#/ && NF>=5 && $1!="cznic_odvr" && $1!="cznic_odvr_doh") {url[$1]=$5; count++}; next}
