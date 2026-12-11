@@ -20,7 +20,8 @@ function progressTest(){
   const track=labels['[role="progressbar"]'],fill=track.firstElementChild=el(), stop=el();
   const box={querySelector:k=>labels[k]}, root={querySelector:k=>k==='.dm-catalog-progress'?box:stop};
   let renders=0;
-  const ctx=vm.createContext({state:{catalogCollecting:true},renderCatalog:()=>renders++});
+  const ctx=vm.createContext({state:{catalogCollecting:true},renderCatalog:()=>renders++,
+    E:(tag,attrs,children)=>({tag,attrs,children}), card:(title,children)=>({title,children})});
   vm.runInContext(src.slice(start,end),ctx);
   ctx.paintCatalogProgress(root,{done:11,total:22,ok:8,fail:2,phase:'DoH'});
   if(fill.style.width!=='50%'||track.attrs['aria-valuenow']!=='50'||!stop.disabled)throw Error('live progress state');
@@ -29,6 +30,18 @@ function progressTest(){
   ctx.paintCatalogProgress(root,{done:20,total:22,ok:8,fail:12});
   if(fill.style.width!=='91%'||stop.disabled||renders!==0||!labels['[data-progress-phase]'].hidden)throw Error('poll rebuilt progress or did not unlock stop');
   if(ctx.catalogProgressView({done:20,total:22},false,'stopped').pct!==91)throw Error('cancellation displays false completion');
+  const failed=ctx.catalogProgressCard({done:20,total:22,detail:'Cold error'},false,'failed');
+  if(failed.children.at(-1).children!=='Cold error')throw Error('catalog failure detail hidden');
+  for(const [running,outcome] of [[true,'failed'],[false,'done'],[false,'stopped']]){
+    const c=ctx.catalogProgressCard({detail:'Cold error'},running,outcome);
+    if(JSON.stringify(c).includes('Cold error'))throw Error('catalog shows stale error');
+  }
+  ctx.window={dmState:{}};
+  const formStart=src.indexOf('function saveCustomDns('),formEnd=src.indexOf('// Use the current official display names',formStart);
+  vm.runInContext(src.slice(formStart,formEnd),ctx);
+  ctx.saveCustomDns({value:''},{value:''},root,'doh');
+  if(!ctx.state.openSections['custom-doh']||ctx.state.customDnsNotice.type!=='error')throw Error('validation closes the form');
+
 }
 progressTest();
 (async()=>{await test('ok');await test('fail');console.log('catalog background display: OK');})().catch(e=>{console.error(e);process.exitCode=1});

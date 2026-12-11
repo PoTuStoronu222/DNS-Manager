@@ -64,7 +64,7 @@ async function testCatalogFinalProgress(){
   for(const outcome of ['done','stopped','failed']){
     const cancelled=outcome==='stopped';let final;
     const state={busy:false,jobRunning:false,pageNotice:{}},root={};
-    const ctx={state,window:{dmState:{},setTimeout},catalogCategory:()=> 'grouped:native:all',callCatalog:()=>Promise.resolve({servers:[{id:'one'},{id:'two'}],total:1}),callDnscryptLatencies:()=>Promise.resolve({ok:true,job:'health'}),callJob:()=>Promise.resolve({status:'done',result:outcome==='done'?'ok':'fail',cancelled:cancelled?'1':'0',progress_done:'2',progress_total:'2',progress_ok:'1',progress_fail:'1'}),renderCatalog:()=>{},refresh:()=>Promise.resolve(),Error,Promise};
+    const ctx={state,window:{dmState:{},setTimeout},catalogCategory:()=> 'grouped:native:all',callCatalog:()=>Promise.resolve({servers:[{id:'one'},{id:'two'}],total:1}),callDnscryptLatencies:()=>Promise.resolve({ok:true,job:'health'}),callJob:()=>Promise.resolve({status:'done',result:outcome==='done'?'ok':'fail',cancelled:cancelled?'1':'0',progress_done:'2',progress_total:'2',progress_ok:'1',progress_fail:'1'}),renderCatalog:()=>{},paintCatalogProgress:()=>{},refresh:()=>Promise.resolve(),Error,Promise};
     vm.createContext(ctx);
     vm.runInContext(extract('function updateDnscryptCatalogProgress(root,j){','function dnscryptCatalogCard(d,root,draft,nativeOnly){'),ctx);
     vm.runInContext(extract('function waitDnsHealth(r,longJob,onProgress){','function renderDnscryptDiagnostic(root){'),ctx);

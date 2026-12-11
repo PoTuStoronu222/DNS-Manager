@@ -9483,7 +9483,7 @@ function foldSection(key,summary,content,classes){
   var attrs={'class':'dm-fold '+(classes||'')};
   if(state.openSections[key])attrs.open='';
   var details=E('details',attrs,[E('summary',{},summary),content]);
-  details.addEventListener('toggle',function(){state.openSections[key]=details.open;});
+  details.addEventListener('toggle',function(){if(details.isConnected)state.openSections[key]=details.open;});
   return details;
 }
 
@@ -10070,6 +10070,9 @@ function saveCustomDns(nameInput,urlInput,root,protocol){
   var url=String(urlInput.value||'').trim(),crypt=protocol==='dnscrypt';
   if(crypt)state.customDnscryptDraft={name:name,url:url};else state.customDnsDraft={name:name,url:url};
   var noticeKey=crypt?'customDnscryptNotice':'customDnsNotice';
+  // Submitting may beat the native details toggle event. Keep errors visible.
+  state.openSections=state.openSections||{};
+  state.openSections[crypt?'custom-dnscrypt':'custom-doh']=true;
   var st=window.dmState||{}, usingDnscrypt=st.dnscrypt_engine==='dnscrypt-proxy2';
   if(!name||!url){
     state[noticeKey]={type:'error',text:crypt?'Укажите название и DNSCrypt stamp в формате sdns://.':'Заполните название DNS и HTTPS URL DoH.'};
