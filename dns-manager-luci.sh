@@ -2913,7 +2913,12 @@ catalog_cached_update_available() {
         printf '%s' "$1"
     fi
 }
+version_check_phase() {
+    [ "${DNSMGR_WORK_JOB:-}" != version ] || job_write version phase "$1" || true
+}
+
 component_update_check() {
+    version_check_phase manager
     UPDATE_CHECK_COMPONENTS_OK=1
     _ts="$(date +%s 2>/dev/null || printf 0)"
     _manager_installed="$(manager_version 2>/dev/null || true)"
@@ -2940,6 +2945,7 @@ component_update_check() {
     fi
     rm -f "$_tmp" 2>/dev/null || true
 
+    version_check_phase catalog
     _catalog_latest=""; _catalog_latest_rev=""; _catalog_latest_total=0; _catalog_available=0; _catalog_ok=0; _catalog_error=""
     _tmp="$TMP_ROOT/catalog-check.$$"
     if fetch_raw_url "$_tmp" "$DM_SOURCE_BASE/catalogs/dns-8.8-FULL-CONFIG-CLEAN.conf"; then
@@ -2980,6 +2986,7 @@ component_update_check() {
     fi
     rm -f "$_tmp" 2>/dev/null || true
 
+    version_check_phase engine
     _engine_check_package=https-dns-proxy
     [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null)" = dnscrypt-proxy2 ] && _engine_check_package=dnscrypt-proxy2
     _hdp_installed="$(package_version "$_engine_check_package" 2>/dev/null || true)"
@@ -3201,8 +3208,10 @@ update_check_json() {
         json_error "Проверка актуальности уже выполняется. Попробуйте ещё раз."
         return 1
     fi
+    version_check_phase luci
     update_check_json_luci >/dev/null 2>&1 || true
     component_update_check || true
+    version_check_phase final
     release_runtime_lock "$UPDATE_CHECK_LOCK"
     status_json
 }
@@ -4805,6 +4814,7 @@ status_json() {
     printf ',"native_catalog_updated":'; json_quote "$_native_updated"
     printf ',"native_catalog_source":'; json_quote "$_native_catalog_source"
     printf ',"native_catalog_check":'; json_quote "$(cat "$RUNTIME_DIR/native-catalog-update.status" 2>/dev/null || true)"
+    printf ',"version_engine":'; json_quote "$_engine_package"
     printf ',"hdp_version":'; json_quote "$_hdp_installed"; printf ',"hdp_latest_version":'; json_quote "$_hdp_latest"; printf ',"hdp_update_available":%s,"hdp_check_ok":%s,"hdp_update_error":' "$_hdp_avail" "$_hdp_checked"; json_quote "$_hdp_error"
     printf ',"doh_instances":['
     _doh_first=1
@@ -5520,8 +5530,10 @@ mutation_worker() {
             grep -q '"ok"[[:space:]]*:[[:space:]]*true' "$JOB_DIR/$DNSMGR_WORK_JOB/output" && DNSMGR_WORK_RC=0
             ;;
         version)
+            version_check_phase preparing
             INPUT="{\"force\":$DNSMGR_WORK_ARG}"
             if command -v dnscrypt-proxy >/dev/null 2>&1 && [ -r /usr/lib/dns-manager-luci/dnscrypt/dns-manager-dnscrypt-catalog-update.sh ]; then
+                version_check_phase native
                 _source_cache="$(mktemp -d "$TMP_ROOT/catalog-source.XXXXXX")"
                 if [ -n "$_source_cache" ] && DNS_MANAGER_SOURCE_CACHE="$_source_cache" sh /usr/lib/dns-manager-luci/dnscrypt/dns-manager-dnscrypt-catalog-update.sh > "$RUNTIME_DIR/native-catalog-update.log" 2>&1; then
                     printf 'ok\n' > "$RUNTIME_DIR/native-catalog-update.status"
@@ -7317,16 +7329,16 @@ function stateBadge(status,pingValue){
 function settingName(n){ var m={watchdog:'Проверка DNS',watchdog_autoreplace:'Автозамена DNS',force:'Принудительный DNS',browser_dns:'Подсказка браузерам',encrypted_dns:'Не давать устройствам обходить блокировку',dnsmasq_perf:'Увеличенный кэш DNS',hdp_query_log:'Журнал запросов',dc_cache:'Кэш DNSCrypt',dc_cache_size:'Размер кэша DNSCrypt',dc_cache_ttl:'Время хранения DNSCrypt',dc_force_tcp:'Только TCP',dc_block_ipv6:'Не возвращать IPv6-адреса (AAAA)',dc_block_unqualified:'Блокировать короткие имена',dc_block_undelegated:'Блокировать локальные домены',dc_query_log:'Журнал запросов',dc_log_upgrade:'Формат журнала DNSCrypt'}; return m[n]||n; }
 function versionState(v,available,latest,checked,okWord,pending,error){
   if(pending)return badge('dm-warn',(v?shortVal(v)+' · ':'')+'проверяется…',true);
-  if(!v)return badge('dm-bad','не установлена');
   if(error)return E('span',{'class':'dm-version-error'},[badge('dm-bad','ошибка'),E('span',{'class':'dm-version-error-text'},String(error).slice(0,180))]);
+  if(!v)return badge('dm-bad','не установлена');
   if(yes(checked)&&yes(available))return badge('dm-warn',shortVal(v)+' → '+shortVal(latest||'новая версия')+' · неактуальна');
   if(yes(checked))return badge('dm-ok',shortVal(v)+' · '+okWord);
   return badge('dm-off',shortVal(v)+' · проверка не выполнена');
 }
 function catalogVersionState(v,rev,total,available,latest,latestRev,checked,pending,error){
   if(pending)return badge('dm-warn',(v?shortVal(v)+(rev?' rev.'+shortVal(rev):'')+' · ':'')+'проверяется…',true);
-  if(!v)return badge('dm-bad','не установлен');
   if(error)return E('span',{'class':'dm-version-error'},[badge('dm-bad','ошибка'),E('span',{'class':'dm-version-error-text'},String(error).slice(0,180))]);
+  if(!v)return badge('dm-bad','не установлен');
   var local=shortVal(v)+(rev?' rev.'+shortVal(rev):'');
   if(yes(checked)&&yes(available)){
     var tail=latest?shortVal(latest):'новая версия';
@@ -8542,32 +8554,41 @@ function dnsCacheComponent(st){
     'Занято: нет данных мониторинга.');
 }
 
+function versionProgressText(check){
+  if(!check||!check.running)return '';
+  var phases={preparing:'Подготавливаю проверку',native:'Обновляю подписанный каталог DNSCrypt',luci:'Сверяю LuCI на GitHub',manager:'Сверяю DNS Manager на GitHub',catalog:'Сверяю каталог DNS на GitHub',engine:'Проверяю репозиторий пакетов DNS-движка',final:'Собираю результаты'};
+  var elapsed=Math.max(0,Math.floor((Date.now()-(check.started||Date.now()))/1000));
+  return (phases[check.phase]||'Определяю текущий этап')+' · '+(elapsed>=60?Math.floor(elapsed/60)+' мин '+elapsed%60:elapsed)+' с';
+}
+
 function buildVersionsCard(root,st){
   var check=state.versionCheck, running=!!(check&&check.running);
+  function activePhase(phase){return running&&check.phase===phase;}
   var updateManager=state.updatingAll||hasAvailableUpdates(st);
   var refreshNativeCatalog=Number(st.native_catalog_updater)===1;
   return card('Версии',[
     E('div',{'data-dm-version-rows':''},[
     running?E('div',{'class':'dm-versions-scan','aria-hidden':'true'}):null,
+    running?E('p',{'class':'dm-mini'},'Остальные строки показывают результат предыдущей проверки.'):null,
     E('div',{'class':'dm-version-line'},[
       E('span',{'class':'dm-version-name'},'DNS Manager'),
-      E('span',{'class':'dm-version-state'},versionState(st.manager_version,st.manager_update_available,st.manager_latest_version,st.manager_check_ok,'актуальна',running,st.manager_update_error))
+      E('span',{'class':'dm-version-state'},versionState(st.manager_version,st.manager_update_available,st.manager_latest_version,st.manager_check_ok,'актуальна',activePhase('manager'),st.manager_update_error))
     ]),
     E('div',{'class':'dm-version-line'},[
       E('span',{'class':'dm-version-name'},'LuCI'),
-      E('span',{'class':'dm-version-state'},versionState(st.luci_version,st.luci_update_available,st.luci_latest_version,st.luci_update_checked,'актуальна',running,st.luci_update_error))
+      E('span',{'class':'dm-version-state'},versionState(st.luci_version,st.luci_update_available,st.luci_latest_version,st.luci_update_checked,'актуальна',activePhase('luci'),st.luci_update_error))
     ]),
     E('div',{'class':'dm-version-line'},[
       E('span',{'class':'dm-version-name'},st.dnscrypt_engine==='dnscrypt-proxy2'?'DNSCrypt Proxy 2':'HTTPS DNS Proxy'),
-      E('span',{'class':'dm-version-state'},versionState(st.hdp_version,st.hdp_update_available,st.hdp_latest_version,st.hdp_check_ok,'актуален',running,st.hdp_update_error))
+      E('span',{'class':'dm-version-state'},versionState(st.hdp_version,st.hdp_update_available,st.hdp_latest_version,st.hdp_check_ok,'актуален',activePhase('engine'),st.hdp_update_error))
     ]),
     E('div',{'class':'dm-version-line'},[
       E('span',{'class':'dm-version-name'},'Каталог DNS'),
-      E('span',{'class':'dm-version-state'},catalogVersionState(st.catalog_version,st.catalog_revision,st.catalog_total,st.catalog_update_available,st.catalog_latest_version,st.catalog_latest_rev,st.catalog_check_ok,running,st.catalog_update_error))
+      E('span',{'class':'dm-version-state'},catalogVersionState(st.catalog_version,st.catalog_revision,st.catalog_total,st.catalog_update_available,st.catalog_latest_version,st.catalog_latest_rev,st.catalog_check_ok,activePhase('catalog'),st.catalog_update_error))
     ]),
     E('div',{'class':'dm-version-line'},[
       E('span',{'class':'dm-version-name'},'Каталог DNSCrypt'),
-      E('span',{'class':'dm-version-state'},running&&Number(st.native_catalog_updater)===1
+      E('span',{'class':'dm-version-state'},activePhase('native')&&Number(st.native_catalog_updater)===1
         ?badge('dm-warn',(st.native_catalog_count==null||st.native_catalog_count===''?'':String(st.native_catalog_count)+' серверов · ')+'проверяется…',true)
         :Number(st.native_catalog_updater)===0
           ?badge('dm-muted','не обновляется · DNSCrypt Proxy 2 или модуль обновления не установлен')
@@ -8595,7 +8616,7 @@ function buildVersionsCard(root,st){
       state.pageNotice.overview?E('div',{'class':'dm-inline-msg error'},[state.pageNotice.overview]):null
     ].filter(Boolean)),
     E('div',{'data-dm-version-result':'','role':'status','aria-atomic':'true',
-      'class':check&&check.message?'dm-inline-msg '+check.type+' dm-operation-result':''},[check&&check.message||''])
+      'class':running?'dm-inline-msg info':check&&check.message?'dm-inline-msg '+check.type+' dm-operation-result':''},[running?versionProgressText(check):(check&&check.message||'')])
   ],'dm-versions-card');
 }
 
@@ -10999,7 +11020,8 @@ function finishVersionCheck(root,result,error){
       var copy=Object.assign({},st);
       Object.keys(result).forEach(function(key){
         if(/^(?:manager_(?:version|latest_version|check_ok|update_available|update_error)|luci_(?:version|latest_version|update_checked(?:_at)?|update_available|update_error)|hdp_(?:version|latest_version|check_ok|update_available|update_error)|catalog_(?:version|revision|total|latest_(?:version|rev|total)|check_ok|update_available|update_error)|native_catalog_(?:count|updated|source|check|updater)|components_checked_at)$/.test(key)){
-          if(key.indexOf('hdp_')===0&&(st.dnscrypt_engine==='dnscrypt-proxy2')!==(result.dnscrypt_engine==='dnscrypt-proxy2'))return;
+          var observedEngine=result.version_engine||result.dnscrypt_engine;
+          if(key.indexOf('hdp_')===0&&observedEngine&&(st.dnscrypt_engine==='dnscrypt-proxy2')!==(observedEngine==='dnscrypt-proxy2'))return;
           copy[key]=result[key];
         }
       });
@@ -11008,12 +11030,20 @@ function finishVersionCheck(root,result,error){
     var cached=window.dmRouteCache&&window.dmRouteCache.dashboard;
     if(cached&&cached.data)cached.data=withVersions(cached.data);
     if(currentRoute()==='dashboard'&&window.dmState)window.dmState=withVersions(window.dmState);
-    if(result.manager_update_error||result.luci_update_error||result.hdp_update_error||result.catalog_update_error||(yes(result.native_catalog_updater)&&result.native_catalog_check==='fail')){
-      check.type='info';check.message='Проверка завершена не по всем источникам. Подробности в строках выше.';
-    }else if(!yes(result.manager_check_ok)||!yes(result.luci_update_checked)||!yes(result.catalog_check_ok)||(result.hdp_version&&!yes(result.hdp_check_ok))){
-      check.type='info';check.message='Проверка завершена. По части компонентов нет результата.';
+    var issues=[];
+    function issue(name,error,checked){
+      if(error||!yes(checked))issues.push(name+': '+(error||'результат не получен'));
+    }
+    issue('DNS Manager',result.manager_update_error,result.manager_check_ok);
+    issue('LuCI',result.luci_update_error,result.luci_update_checked);
+    issue('Каталог DNS',result.catalog_update_error,result.catalog_check_ok);
+    if(result.hdp_version||result.hdp_update_error)issue((result.version_engine||result.dnscrypt_engine)==='dnscrypt-proxy2'?'DNSCrypt Proxy 2':'DNS-движок',result.hdp_update_error,result.hdp_check_ok);
+    if(yes(result.native_catalog_updater)&&result.native_catalog_check!=='ok')issues.push('Каталог DNSCrypt: '+(result.native_catalog_check==='fail'?'не обновился, сохранён прежний список':'результат не получен'));
+    var updates=hasAvailableUpdates(result)||(yes(result.hdp_check_ok)&&!result.hdp_update_error&&yes(result.hdp_update_available));
+    if(issues.length){
+      check.type='info';check.message=(updates?'Есть обновления. ':'')+'Не удалось проверить всё: '+issues.join('; ')+'.';
     }else{
-      check.type='ok';check.message=hasAvailableUpdates(result)||(yes(result.hdp_check_ok)&&yes(result.hdp_update_available))?'Проверка завершена: есть обновления.':'Проверка завершена. Новых версий не найдено.';
+      check.type='ok';check.message=updates?'Проверка завершена: есть обновления.':'Проверка завершена. Новых версий не найдено.';
     }
   }
   paintVersionCheckOnDashboard(root);
@@ -11022,24 +11052,52 @@ function finishVersionCheck(root,result,error){
 function checkUpdate(root,force){
   if(state.updatingEngine||state.updatingAll||(state.versionCheck&&state.versionCheck.running))return;
   globalUpdateNotice('', 'info');
-  state.versionCheck={running:true};
+  state.versionCheck={running:true,phase:'preparing',started:Date.now()};
   paintVersionCheckOnDashboard(root);
-  return callUpdateCheck(force?1:0).then(awaitSettingResult).then(function(r){
+  return callUpdateCheck(force?1:0).then(function(reply){return awaitSettingResult(reply,function(j){observeVersionCheck(root,j);});}).then(function(r){
     finishVersionCheck(root,r);
   },function(err){finishVersionCheck(root,null,err);});
 }
 
+function observeVersionCheck(root,j){
+  var check=state.versionCheck;
+  if(!check||!check.running||!j)return;
+  var stamp=Number(j.started);
+  if(stamp>0){check.jobStarted=stamp;check.started=stamp*1000;}
+  if(j.phase)check.phase=j.phase;
+  if(j.status==='running'){
+    var elapsed=Math.floor((Date.now()-(check.started||Date.now()))/1000);
+    var paintKey=(check.phase||'unknown')+':'+elapsed;
+    if(check.paintKey!==paintKey){check.paintKey=paintKey;paintVersionCheckOnDashboard(root);}
+  }
+}
+
+function versionJobResult(j){
+  var result;
+  try{result=JSON.parse(String(j.output||'').trim());}catch(e){result=null;}
+  if(j.status==='done'&&j.result==='ok'&&result&&result.ok)return result;
+  return {ok:false,error:(result&&result.error)||j.error||'Не удалось подтвердить результат проверки версий.'};
+}
+
 function resumeVersionCheck(root){
-  if(state.versionResumeStarted||!rootAlive(root))return;
+  if(state.versionResumeStarted||!rootAlive(root)||state.updatingAll||(state.versionCheck&&state.versionCheck.running))return;
   state.versionResumeStarted=true;
   return callJob('version').then(function(j){
-    if(!j||!j.ok||j.status!=='running'||state.updatingAll||(state.versionCheck&&state.versionCheck.running))return;
-    state.versionCheck={running:true};
-    paintVersionCheckOnDashboard(root);
-    return awaitSettingResult({ok:true,job:'version'}).then(function(r){
-      finishVersionCheck(root,r);
-    },function(err){finishVersionCheck(root,null,err);});
-  }).catch(function(){});
+    if(!j||!j.ok||state.updatingAll||(state.versionCheck&&state.versionCheck.running))return;
+    if(j.status==='running'){
+      state.versionCheck={running:true,phase:j.phase||'',started:Number(j.started)>0?Number(j.started)*1000:Date.now()};
+      observeVersionCheck(root,j);
+      return awaitSettingResult({ok:true,job:'version'},function(progress){observeVersionCheck(root,progress);}).then(function(r){
+        finishVersionCheck(root,r);
+      },function(err){finishVersionCheck(root,null,err);});
+    }
+    var finished=Number(j.finished);
+    if((j.status==='done'||j.status==='failed')&&finished>0&&Date.now()/1000-finished<=600&&
+       (!state.versionCheck||!state.versionCheck.jobStarted||state.versionCheck.jobStarted!==Number(j.started))){
+      state.versionCheck={running:false,jobStarted:Number(j.started)||0};
+      finishVersionCheck(root,versionJobResult(j));
+    }
+  }).catch(function(){}).then(function(){state.versionResumeStarted=false;});
 }
 
 function backgroundRequest(fn){
@@ -11390,12 +11448,14 @@ function applyProfile(name,root,confirmed,autoCatalog,catalogToggle){
   else confirmAction(repeat?'Повторно применить профиль':'Подтвердить изменение профиля',[['Сейчас',current],[repeat?'Профиль':'Новый профиль',next]],startProfile);
 }
 function awaitSettingResult(reply){
+  var onProgress=arguments[1];
   if(!reply||!reply.ok||!reply.job)return Promise.resolve(reply);
   var attempts=0,errors=0,started=Date.now();
   return new Promise(function(resolve,reject){
     function poll(){
       callJob(reply.job).then(function(j){
         errors=0;
+        if(typeof onProgress==='function')onProgress(j);
         if(j&&j.status==='running'&&attempts++<200&&Date.now()-started<330000){window.setTimeout(poll,attempts<=4?500:1500);return;}
         if(j&&(j.status==='done'||j.status==='failed')){
           var result;

@@ -4,7 +4,7 @@ src="${1:-dns-manager-luci.sh}"
 w="$(mktemp -d)"
 trap 'rm -rf "$w"' EXIT
 awk '
-  /^acquire_runtime_lock\(\) \{|^release_runtime_lock\(\) \{|^update_catalog_json\(\) \{|^update_catalog_direct\(\) \{|^component_update_check\(\) \{/ { capture=1 }
+  /^acquire_runtime_lock\(\) \{|^release_runtime_lock\(\) \{|^update_catalog_json\(\) \{|^update_catalog_direct\(\) \{|^version_check_phase\(\) \{|^component_update_check\(\) \{/ { capture=1 }
   capture { print }
   capture && /^}/ { capture=0 }
 ' "$src" > "$w/functions"

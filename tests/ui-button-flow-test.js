@@ -877,29 +877,45 @@ async function testSystemDnsSuccessNotice(){
   }
 }
 async function testVersionCheckBackground(){
-  let resolveJob,painted=0,started=0;
+  let resolveJob,progressJob,painted=0,started=0,probe={ok:true,status:'running',phase:'engine'};
   const root={},st={dnscrypt_engine:'',lan:'192.0.2.1',luci_version:'3.30.72'};
   const ctx={state:{pageNotice:{}},window:{dmCurrentRoot:root,dmState:st},globalUpdateNotice:()=>{},
     currentRoute:()=> 'dashboard',rootAlive:()=>true,repaintVersionsCard:()=>{painted++;},yes:v=>Number(v)===1,
     hasAvailableUpdates:s=>Number(s.luci_update_available)===1,
     callUpdateCheck:()=>{started++;return Promise.resolve({ok:true,job:'version'});},
-    callJob:()=>Promise.resolve({ok:true,status:'running'}),
-    awaitSettingResult:()=>new Promise(r=>{resolveJob=r;})};
+    callJob:()=>Promise.resolve(probe),
+    awaitSettingResult:(_,progress)=>new Promise(r=>{resolveJob=r;progressJob=progress;})};
   vm.createContext(ctx);
   vm.runInContext(extract('function paintVersionCheckOnDashboard(root){','function backgroundRequest(fn){'),ctx);
   const pending=ctx.checkUpdate(root,true);
   ctx.checkUpdate(root,true);
   await delay();
   if(started!==1||!ctx.state.versionCheck.running||painted!==1)throw Error('version check does not wait for its background job');
+  progressJob({status:'running',started:Math.floor(Date.now()/1000)-8,phase:'luci'});
+  if(ctx.state.versionCheck.phase!=='luci'||painted!==2)throw Error('real version phase was not displayed');
   resolveJob({ok:true,dnscrypt_engine:'',manager_check_ok:1,luci_update_checked:1,catalog_check_ok:1,luci_update_available:1,lan:'203.0.113.1'});
   await pending;
-  if(ctx.state.versionCheck.running||painted!==2||ctx.state.versionCheck.type!=='ok'||!ctx.state.versionCheck.message.includes('есть обновления')||ctx.window.dmState.lan!==st.lan)throw Error('version result did not complete locally');
+  if(ctx.state.versionCheck.running||painted!==3||ctx.state.versionCheck.type!=='ok'||!ctx.state.versionCheck.message.includes('есть обновления')||ctx.window.dmState.lan!==st.lan)throw Error('version result did not complete locally');
   const resumed=ctx.resumeVersionCheck(root);
   await delay();
   if(!ctx.state.versionCheck.running)throw Error('resumed version check did not display progress');
   resolveJob({ok:false,error:'Тестовая ошибка'});
   await resumed;
   if(ctx.state.versionCheck.running||ctx.state.versionCheck.message!=='Тестовая ошибка'||ctx.state.versionCheck.type!=='error')throw Error('resumed check left loading or hid its failure');
+  const current=Math.floor(Date.now()/1000);
+  ctx.window.dmState={dnscrypt_engine:'dnscrypt-proxy2',hdp_version:'2.1.15',hdp_check_ok:1};
+  probe={ok:true,status:'done',result:'ok',started:current-7,finished:current,output:JSON.stringify({
+    ok:true,version_engine:'dnscrypt-proxy2',manager_check_ok:1,luci_update_checked:1,catalog_check_ok:1,
+    hdp_version:'2.1.15',hdp_check_ok:0,hdp_update_error:'Репозиторий не ответил',
+    native_catalog_updater:1,native_catalog_check:'fail'
+  })};
+  await ctx.resumeVersionCheck(root);
+  if(ctx.state.versionCheck.running||ctx.state.versionCheck.type!=='info'||ctx.window.dmState.hdp_check_ok!==0||
+      ctx.window.dmState.hdp_update_error!=='Репозиторий не ответил'||!ctx.state.versionCheck.message.includes('DNSCrypt Proxy 2: Репозиторий не ответил')||
+      !ctx.state.versionCheck.message.includes('Каталог DNSCrypt: не обновился'))throw Error('completed version check was not recovered or its DNSCrypt error was hidden');
+  const paints=painted;await ctx.resumeVersionCheck(root);
+  if(painted!==paints)throw Error('same completed version check painted twice');
+
 }
 async function testCatalogProtocolOnFirstOpen(){
   for(const engine of ['dnscrypt-proxy2','https-dns-proxy'])for(const protocol of ['native','doh']){
