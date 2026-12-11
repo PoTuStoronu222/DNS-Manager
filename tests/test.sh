@@ -1736,8 +1736,8 @@ grep -Fq 'canary_domains_mozilla 2>/dev/null)" = "${BLOCK_EXTERNAL_DNS:-0}" ] ||
 grep -Fq 'watchdog|watchdog_autoreplace|force|encrypted_dns|browser_dns|dnsmasq_perf|hdp_query_log)' dns-manager-luci.sh || fail "LuCI RPC does not allow the independent encrypted-DNS setting"
 grep -Fq "setSetting('encrypted_dns',1,root)" dns-manager-luci.sh || fail "LuCI has no enable action for encrypted-DNS protection"
 grep -Fq "setSetting('encrypted_dns',0,root)" dns-manager-luci.sh || fail "LuCI has no disable action for encrypted-DNS protection"
-grep -Fq 'Направляет обычные DNS-запросы устройств на DNS роутера.' dns-manager-luci.sh || fail "LuCI is missing the forced-DNS explanation"
-grep -Fq 'Дополнительно ограничивает использование сторонних зашифрованных DNS-сервисов' dns-manager-luci.sh || fail "LuCI is missing the encrypted-DNS protection explanation"
+grep -Fq 'Перенаправляет обычный DNS устройств (TCP и UDP, порт 53)' dns-manager-luci.sh || fail "LuCI is missing the forced-DNS explanation"
+grep -Fq 'Отклоняет внешний DoT (TCP) и DoQ (UDP) на порту 853' dns-manager-luci.sh || fail "LuCI is missing the encrypted-DNS protection explanation"
 ok "Forced DNS and encrypted-DNS bypass protection are independently controlled"
 
 # The proxy does not manage dnsmasq in standalone mode; Manager owns only

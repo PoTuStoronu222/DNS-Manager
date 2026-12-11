@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.102
+# Version: 3.30.103
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.102"
+VERSION="3.30.103"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2424,7 +2424,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.102"
+SELF_VERSION="3.30.103"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7101,7 +7101,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.102
+// DNS Manager LuCI common module version: 3.30.103
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7743,6 +7743,9 @@ function injectStyle(root){
     '.dm-bootstrap-extra{display:grid;gap:5px}.dm-bootstrap-extra .dm-input{width:min(100%,42rem)}.dm-bootstrap-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}.dm-bootstrap-count{margin-inline-end:auto;font-size:12px;opacity:.75;font-variant-numeric:tabular-nums}.dm-bootstrap-count.is-over{color:var(--dm-catalog-error);opacity:1}'+
     '@media(max-width:600px){.dm-bootstrap-mode{grid-template-columns:minmax(0,1fr)}.dm-bootstrap-actions{justify-content:flex-start}}'+
     '@media(prefers-reduced-motion:no-preference){.dm-bootstrap-custom:not([hidden]){animation:dm-feedback-in .36s var(--dm-motion-ease) both}.dm-bootstrap-option{transition:border-color .28s var(--dm-motion-ease),background-color .28s var(--dm-motion-ease),opacity .24s var(--dm-motion-ease)}}';
+  css += '.dm-policy-choice{margin-top:10px}.dm-wrap .dm-profile-seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,158px),1fr));gap:7px}.dm-profile-seg>.cbi-button{min-height:42px;white-space:normal;line-height:1.34;justify-content:center}.dm-profile-seg>.dm-policy-draft{border-color:var(--dm-catalog-accent)!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dm-catalog-accent) 24%,transparent)}.dm-policy-pending{color:var(--dm-catalog-accent);margin:6px 0 0}'+
+    '.dm-profile-region{border:1px solid var(--design-line);border-radius:11px;margin-top:15px;padding:11px 12px;background:var(--design-panel,transparent)}.dm-profile-region h4{font-size:13px;margin:0 0 5px}.dm-profile-region p{margin:6px 0;line-height:1.55}.dm-profile-region .dm-seg{margin:8px 0}.dm-profile-danger{display:flex;gap:8px 14px;flex-wrap:wrap;justify-content:space-between;align-items:center;margin-top:14px;padding-top:11px;border-top:1px solid var(--design-line)}.dm-profile-danger p,.dm-uninstall-card p{margin:0}'+
+    '@media(prefers-reduced-motion:no-preference){.dm-policy-pending{animation:dm-feedback-in .46s var(--dm-motion-ease) both}}';
   root.appendChild(E('style',{},css));
 }
 
@@ -9117,7 +9120,7 @@ function currentDnsCheckNotice(test){
 function renderDoH(root,st){
   var e=root.querySelector('#dm-doh');if(!e)return;e.innerHTML='';
   var uninstall=root.querySelector('#dm-uninstall');
-  if(uninstall){uninstall.innerHTML='';var danger=[];appendUninstall(danger,root);uninstall.appendChild(card('Удаление DNS Manager',danger));}
+  if(uninstall){uninstall.innerHTML='';var danger=[E('p',{'class':'dm-mini'},'Удаляет менеджер и возвращает стандартный DNS. Для временного отключения используйте кнопку в блоке профилей.')];appendUninstall(danger,root);uninstall.appendChild(card('Удаление DNS Manager',danger,'dm-uninstall-card'));}
   var engine=st.dnscrypt_engine==='dnscrypt-proxy2'?'dnscrypt-proxy2':(Number(st.engine_installed)===0?'none':'https-dns-proxy');
   function engineChoice(id,title,description){
     var selected=engine===id;
@@ -9631,7 +9634,7 @@ function renderProfiles(root,st){
   var oldAtBottom=oldOut?((oldOut.scrollHeight-oldOut.clientHeight-oldOut.scrollTop)<=8):false;
   e.innerHTML='';
   if(st.dnscrypt_engine!=='dnscrypt-proxy2'&&Number(st.engine_installed)===0)return;
-  var g=E('div',{'class':'dm-seg dm-profile-seg'});
+  var g=E('div',{'class':'dm-seg dm-profile-seg','role':'group','aria-label':'Профиль DNS'});
   var currentId=activeProfileId(st);
   var chosenProfile=state.pendingProfile||currentId;
   var candidates=st.dnscrypt_engine==='dnscrypt-proxy2'?st.dnscrypt_profile_candidates:null;
@@ -9647,13 +9650,13 @@ function renderProfiles(root,st){
     }
     var label=p[1]+(counts.length?' · '+counts.join(' / '):'');
     var unavailable=nativeOnly&&n===0;
-    g.appendChild(btn(label,chosenProfile===p[0]?'active cbi-button':'cbi-button',function(){
+    g.appendChild(btn(label,(chosenProfile===p[0]?'active cbi-button':'cbi-button')+(state.pendingProfile===p[0]?' dm-policy-draft':''),function(){
       state.pendingProfile=p[0]===currentId?'':p[0];renderProfiles(root,st);
     },{disabled:unavailable||!!state.busy||!!state.jobRunning||(st.dnscrypt_engine!=='dnscrypt-proxy2'&&Number(st.engine_installed)===0),'aria-pressed':chosenProfile===p[0]?'true':'false'}));
   });
   var profileChanged=(state.pendingProfile&&state.pendingProfile!==currentId)||(st.dnscrypt_engine==='dnscrypt-proxy2'&&currentId&&dnscryptOptionsChanged(st));
   var profileAction=profileChanged?E('div',{'class':'dm-actions'},[
-    btn('Применить изменения','cbi-button-action',function(){var selected=state.pendingProfile||currentId;state.pendingProfile='';applyProfile(selected,root,true);},{disabled:!!state.busy||!!state.jobRunning||(nativeOnly&&candidates&&Number(candidates[state.pendingProfile||currentId])===0)})
+    btn('Применить профиль','cbi-button-action',function(){var selected=state.pendingProfile||currentId;state.pendingProfile='';applyProfile(selected,root,true);},{disabled:!!state.busy||!!state.jobRunning||(nativeOnly&&candidates&&Number(candidates[state.pendingProfile||currentId])===0)})
   ]):currentId?E('div',{'class':'dm-actions'},[
     btn('Перепроверить и обновить набор','cbi-button-neutral',function(){applyProfile(currentId,root,true);},{disabled:!!state.busy||!!state.jobRunning}),
     E('span',{'class':'dm-mini'},'Повторно проверит серверы и обновит набор, сохранив профиль и его настройки.')
@@ -9661,7 +9664,7 @@ function renderProfiles(root,st){
   var current=activeProfileLabel(st);
   var pch=[
     row('Текущий профиль',badge(currentId?'dm-ok':'dm-muted',current)),
-    g,
+    E('div',{'class':'dm-policy-choice'},[g,state.pendingProfile?E('p',{'class':'dm-mini dm-policy-pending','role':'status'},'Выбран «'+profileName(state.pendingProfile)+'», но ещё не применён.'):null].filter(Boolean)),
     st.dnscrypt_engine==='dnscrypt-proxy2'?dnscryptOptionsControls(root,st,renderProfiles):null,
     st.dnscrypt_engine==='dnscrypt-proxy2'&&currentId==='clean'&&!state.pendingProfile?dnscryptCatalogToggle(root,st):null,
     profileAction,
@@ -9671,9 +9674,10 @@ function renderProfiles(root,st){
   var regionalSlot=(st.slots||[]).filter(function(s){return String(s.slot)==='RU';})[0]||{};
   var regionalMode=String(st.dnscrypt_engine==='dnscrypt-proxy2'?(st.dnscrypt_regional_mode||'doh'):(st.regional_mode|| (regionalSlot.id?'legacy':'doh')));
   var hasGeneral=st.dnscrypt_engine==='dnscrypt-proxy2'?Number(st.dnscrypt_running)===1:(st.slots||[]).some(function(s){return String(s.slot)!=='RU'&&!!s.id;});
-  pch.push(E('div',{'class':'dm-row','style':'margin-top:14px'},[E('span',{'class':'dm-label'},'Российские сайты и сайты СНГ')]));
-  pch.push(E('p',{'class':'dm-hint'},'DNS для .ru, .su, .рф, .by, .kz и отдельных ресурсов маркетплейсов и Яндекса. Смена профиля не меняет этот выбор.'));
-  var regionalChoices=E('div',{'class':'dm-seg'});
+  var regionalContent=[];
+  regionalContent.push(E('h4',{},'Региональный DNS'));
+  regionalContent.push(E('p',{'class':'dm-hint'},'DNS для .ru, .su, .рф, .by, .kz и отдельных ресурсов маркетплейсов и Яндекса. Смена профиля не меняет этот выбор.'));
+  var regionalChoices=E('div',{'class':'dm-seg','role':'group','aria-label':'Маршрут регионального DNS'});
   var regionalOptions=[['doh',st.dnscrypt_engine==='dnscrypt-proxy2'?'Через DNSCrypt':'Через DoH',0],['yandex','Яндекс DNS',2],['isp','DNS провайдера',3]];
   var appliedRegional=regionalMode==='yandex'?2:regionalMode==='isp'?3:regionalMode==='legacy'?1:0;
   var regionalSelected=state.pendingRegional==null?appliedRegional:state.pendingRegional;
@@ -9682,18 +9686,21 @@ function renderProfiles(root,st){
       state.pendingRegional=choice[2]===appliedRegional?null:choice[2];renderProfiles(root,st);
     },{disabled:!!state.busy||!!state.jobRunning||!hasGeneral,'aria-pressed':regionalSelected===choice[2]?'true':'false'}));
   });
-  pch.push(regionalChoices);
-  if(state.pendingRegional!=null&&state.pendingRegional!==appliedRegional)pch.push(E('div',{'class':'dm-actions'},[
-    btn('Применить изменения','cbi-button-action',function(){var selected=state.pendingRegional;state.pendingRegional=null;setRegional(selected,root);},{disabled:!!state.busy||!!state.jobRunning||!hasGeneral})
+  regionalContent.push(regionalChoices);
+  if(state.pendingRegional!=null&&state.pendingRegional!==appliedRegional)regionalContent.push(E('div',{'class':'dm-actions'},[
+    btn('Применить региональный DNS','cbi-button-action',function(){var selected=state.pendingRegional;state.pendingRegional=null;setRegional(selected,root);},{disabled:!!state.busy||!!state.jobRunning||!hasGeneral}),
+    E('span',{'class':'dm-mini dm-policy-pending','role':'status'},'Выбранный региональный маршрут ещё не применён.')
   ]));
-  pch.push(E('p',{'class':'dm-hint'},regionalMode==='legacy'
+  regionalContent.push(E('p',{'class':'dm-hint'},regionalMode==='legacy'
     ? 'Сейчас выбран региональный DoH: '+String(regionalSlot.name||regionalSlot.id)+'. Он сохранён после обновления; новый режим включится только после выбора.'
     : regionalMode==='doh' ? (st.dnscrypt_engine==='dnscrypt-proxy2'?'Отдельный региональный DNS не задан. По умолчанию используется общий набор DNSCrypt.':'Отдельный региональный DNS не задан. По умолчанию используются общие DoH-серверы; отдельные правила и привязки сохраняют приоритет.')
     : regionalMode==='yandex' ? 'Сейчас указанные домены используют Яндекс DNS (77.88.8.8, 77.88.8.1) напрямую, без шифрования.'
     : 'Сейчас указанные домены используют DNS провайдера напрямую, без шифрования: '+String((st.dnscrypt_engine==='dnscrypt-proxy2'?st.dnscrypt_regional_ips:st.regional_isp_ips)||'—')+'.'));
-  if(Number(st.steer_dns_active)===1)pch.push(E('p',{'class':'dm-hint'},'Правила DNS в Steer могут обрабатывать отдельные запросы до dnsmasq.'));
-  if(!hasGeneral)pch.push(E('div',{'class':'dm-inline-msg info'},'Сначала примените основной DNS-профиль.'));
-  if(state.regionalNotice)pch.push(E('div',{'class':'dm-inline-msg '+(state.regionalNoticeType||'info')},state.regionalNotice));
+  if(Number(st.steer_dns_active)===1)regionalContent.push(E('p',{'class':'dm-hint'},'Правила DNS в Steer могут обрабатывать отдельные запросы до dnsmasq.'));
+  if(!hasGeneral)regionalContent.push(E('div',{'class':'dm-inline-msg info'},'Сначала примените DNS-профиль или заполните хотя бы один общий слот.'));
+  if(state.regionalNotice)regionalContent.push(E('div',{'class':'dm-inline-msg '+(state.regionalNoticeType||'info')},state.regionalNotice));
+
+  pch.push(E('section',{'class':'dm-profile-region','aria-label':'Региональный DNS'},regionalContent));
 
   var pj=String(st.profile_job_status||'').toLowerCase();
   var pp=String(st.profile_job_profile||'');
@@ -9709,7 +9716,10 @@ function renderProfiles(root,st){
     pch.push(E('div',{'class':'dm-inline-msg error'},failText+(pf?' · '+dateText(pf):'')));
   }
 
-  pch.push(btn('Отключить защищённый DNS','cbi-button-negative',function(){resetDnsCore(root,'disable');},{disabled:!!state.busy}));
+  pch.push(E('div',{'class':'dm-profile-danger'},[
+    E('p',{'class':'dm-mini'},'Возвращает обычный DNS роутера. Приложение не удаляется.'),
+    btn('Отключить защищённый DNS','cbi-button-negative',function(){resetDnsCore(root,'disable');},{disabled:!!state.busy||!!state.jobRunning})
+  ]));
   if(state.profileProgress){
     var pp=renderProfileProgress(root);
     if(pp)pch.push(pp);
@@ -12405,7 +12415,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.102
+// DNS Manager LuCI version: 3.30.103
 return view.extend({
   load: DM.load,
   render: DM.render,
