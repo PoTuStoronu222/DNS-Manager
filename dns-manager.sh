@@ -6304,19 +6304,28 @@ package_is_installed() {
     if [ "$PKG_MGR" = apk ]; then
         apk info -e "$_pkg" >/dev/null 2>&1
     elif [ "$PKG_MGR" = opkg ]; then
-        opkg status "$_pkg" 2>/dev/null | grep -q '^Status:.*installed'
+        opkg status "$_pkg" 2>/dev/null | grep -Eq '^Status:[[:space:]].*[[:space:]]installed[[:space:]]*$'
     else
         return 1
     fi
 }
-package_owner_record_if_new() {
-    _pkg="$1"
-    [ -n "$_pkg" ] || return 0
-    package_is_installed "$_pkg" && return 0
+# Caller must first verify the package was absent before its own install attempt.
+package_owner_record_installed() {
+    local _owned_pkg="$1"
+    [ -n "$_owned_pkg" ] && package_is_installed "$_owned_pkg" || return 0
     mkdir -p "$CFG_DIR" 2>/dev/null || return 1
     touch "$PACKAGE_OWNERSHIP" 2>/dev/null || return 1
-    grep -Fqx -- "$_pkg" "$PACKAGE_OWNERSHIP" 2>/dev/null || printf '%s\n' "$_pkg" >> "$PACKAGE_OWNERSHIP" || return 1
+    grep -Fqx -- "$_owned_pkg" "$PACKAGE_OWNERSHIP" 2>/dev/null || printf '%s\n' "$_owned_pkg" >> "$PACKAGE_OWNERSHIP" || return 1
     return 0
+}
+install_dependency_candidate() {
+    local _dep_pkg="$1" _dep_cmd="$2" _dep_verb="$3" _dep_missing=0 _dep_rc=0
+    package_is_installed "$_dep_pkg" || _dep_missing=1
+    "$_dep_cmd" "$_dep_verb" "$_dep_pkg" >/dev/null 2>&1 || _dep_rc=$?
+    if [ "$_dep_missing" = 1 ]; then
+        package_owner_record_installed "$_dep_pkg" || warn_msg "Не удалось записать установленный пакет $_dep_pkg."
+    fi
+    return "$_dep_rc"
 }
 package_owner_remove_owned() {
     [ -f "$PACKAGE_OWNERSHIP" ] || return 0
@@ -6369,6 +6378,7 @@ fi
 printf '%s\n' "$missing"
 }
 install_missing_dependencies(){
+    local _need _pkg _left _missing_before=''
     _need="$(ensure_dependencies)"
 
     if [ -n "$_need" ]; then
@@ -6378,30 +6388,30 @@ ${C_YELLOW}↻ Обнаружены недостающие компоненты.
         for _pkg in $_need; do
             printf "  ${C_PINK}↻${C_NC} %s
 " "$_pkg"
-            package_owner_record_if_new "$_pkg" >/dev/null 2>&1 || true
+            package_is_installed "$_pkg" || _missing_before="$_missing_before $_pkg"
         done
         printf "
 "
 
         if [ "$PKG_MGR" = "apk" ]; then
-            apk update >/dev/null 2>&1 && apk add $_need
+            apk update >/dev/null 2>&1 && apk add $_need || true
         else
-            opkg update >/dev/null 2>&1 && opkg install $_need
+            opkg update >/dev/null 2>&1 && opkg install $_need || true
         fi
+        # A failed batch may nevertheless have installed some packages.
+        for _pkg in $_missing_before; do
+            package_owner_record_installed "$_pkg" || warn_msg "Не удалось записать установленный пакет $_pkg."
+        done
     fi
 
     if [ "${HAS_DIG:-no}" != yes ]; then
-        printf "  ${C_PINK}↻${C_NC} dig (bind-dig/knot-dig)
-"
-        package_owner_record_if_new bind-dig >/dev/null 2>&1 || true
-        package_owner_record_if_new knot-dig >/dev/null 2>&1 || true
-
+        printf "  %s↻%s dig (bind-dig/knot-dig)\n" "$C_PINK" "$C_NC"
         if [ "$PKG_MGR" = "apk" ]; then
             apk update >/dev/null 2>&1 || true
-            apk add bind-dig >/dev/null 2>&1 || apk add knot-dig >/dev/null 2>&1 || true
+            install_dependency_candidate bind-dig apk add || install_dependency_candidate knot-dig apk add || true
         else
             opkg update >/dev/null 2>&1 || true
-            opkg install bind-dig >/dev/null 2>&1 || opkg install knot-dig >/dev/null 2>&1 || true
+            install_dependency_candidate bind-dig opkg install || install_dependency_candidate knot-dig opkg install || true
         fi
     fi
 
