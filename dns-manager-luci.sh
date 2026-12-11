@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.104
+# Version: 3.30.105
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.104"
+VERSION="3.30.105"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2424,7 +2424,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.104"
+SELF_VERSION="3.30.105"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7101,7 +7101,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.104
+// DNS Manager LuCI common module version: 3.30.105
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -8986,15 +8986,16 @@ function appendUninstall(ch,root){
     ].filter(Boolean)));
   }
   ch.push(E('div',{'class':'dm-actions'},un&&un.status==='confirm'?[
-    btn('Подтвердить удаление','cbi-button-negative',function(){uninstallManager(root);},{disabled:!!state.busy||!!state.jobRunning}),
+    btn('Подтвердить удаление','cbi-button-negative',function(){uninstallManager(root);},{disabled:!!state.busy||!!state.jobRunning,'data-dm-uninstall-action':'1'}),
     btn('Отмена','cbi-button-neutral',function(){state.uninstall=null;renderDoH(root,window.dmState||{});})
   ]:un&&un.status==='done'?[
     btn('Открыть LuCI','cbi-button-action',function(){window.location.href=L.url('admin/status/overview');})
   ]:[
     btn('Удалить DNS Manager','cbi-button-negative',function(){
+      if(state.busy||state.jobRunning)return;
       state.uninstall={status:'confirm',message:'Функции менеджера будут отключены, стандартный DNS восстановлен, затем удалятся интерфейс и установленные менеджером пакеты, если они не используются сторонними настройками.'};
       renderDoH(root,window.dmState||{});
-    },{disabled:!!state.busy||!!state.jobRunning})
+    },{disabled:!!state.busy||!!state.jobRunning,'data-dm-uninstall-action':'1'})
   ]));
 }
 function dnscryptLatencyBadge(st,index){
@@ -9101,7 +9102,7 @@ function dnsPoolInfo(st){
   // Unassigned system instances are not necessarily the dnsmasq upstream pool.
   if(!isCrypt&&count===0&&Array.isArray(st.doh_instances)&&st.doh_instances.length)count=null;
   var content=!isCrypt?[
-    row('DNS Manager',count===null?badge('dm-muted','набор управляется вне DNS Manager'):E('span',{},'Настроено в общем наборе: '+count)),
+    row('DNS Manager',count===null?badge('dm-muted','Нет данных о выбранном наборе'):E('span',{},'Настроено в общем наборе: '+count)),
     E('p',{'class':'dm-mini'},'Настроенные серверы не обязательно отвечают. Проверка доступности запускается отдельно.')
   ]:[row('Общий набор DNS',E('span',{},count===null?'Нет данных о выбранном наборе':'Выбрано в DNS Manager: '+count)),
     E('p',{'class':'dm-mini'},'Число показывает сохранённый выбор DNS Manager, а не текущую доступность серверов. При изменениях вне DNS Manager настройки службы могут отличаться.')];
@@ -9650,6 +9651,7 @@ function dnscryptCatalogToggle(root,st){
   ]);
 }
 function renderProfiles(root,st){
+  Array.prototype.forEach.call(root.querySelectorAll('[data-dm-uninstall-action]'),function(button){button.disabled=!!state.busy||!!state.jobRunning;});
   var e=root.querySelector('#dm-profiles');if(!e)return;
   var oldOut=e.querySelector('.dm-profile-output');
   var oldScrollTop=oldOut?oldOut.scrollTop:0;
@@ -12437,7 +12439,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.104
+// DNS Manager LuCI version: 3.30.105
 return view.extend({
   load: DM.load,
   render: DM.render,

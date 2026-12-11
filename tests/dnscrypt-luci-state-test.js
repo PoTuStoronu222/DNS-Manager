@@ -64,14 +64,14 @@ info=ctx.dnsPoolInfo({dnscrypt_engine:'dnscrypt-proxy2',dnscrypt_running:0,dnscr
 assert.equal(info[0].value.text,'Выбрано в DNS Manager: 1');
 assert(info.some(x => x && /резервного сервера/.test(x.text || '')));
 info=ctx.dnsPoolInfo({slots:[{slot:'1',id:'a',port:'5053'},{slot:'2',id:'b',port:'5054'},{slot:'RU',id:'c',port:'5055'}]});
-assert.equal(info[0].value.text,'Выбрано в DNS Manager: 2');
+assert.equal(info[0].value.text,'Настроено в общем наборе: 2');
 assert(!info.some(x => x && /резервного сервера/.test(x.text || '')));
-for (const [value,expected] of [['on','включён в настройках dnsmasq'],['off','выключен в настройках dnsmasq'],[undefined,'нет данных']]) {
+for (const [value,expected] of [['on','Параллельно · первый ответ'],['off','Обычно один сервер · есть переключение между серверами'],[undefined,'нет данных']]) {
   info=ctx.dnsPoolInfo({slots:[{slot:'1',id:'a',port:'5053'},{slot:'RU',id:'b',port:'5054'}],dnsmasq_allservers:value});
-  assert.equal(info[0].value.text,'Выбрано в DNS Manager: 1');
+  assert.equal(info[0].value.text,'Настроено в общем наборе: 1');
   assert(info.some(x => x && /резервного сервера/.test(x.text || '')));
   assert(!info.some(x => x && /примените набор/.test(x.text || '')));
-  assert.equal(info.find(x=>x.label==='Одновременный опрос DNS').value.text,expected);
+  assert.equal(info.find(x=>x.label==='Режим опроса dnsmasq').value.text,expected);
 }
 for (const [fn, selector] of [['renderSlots', '#dm-slots'], ['renderDeviceDns', '#dm-devices']]) {
   const panel = {innerHTML:'old', children:[], appendChild(node) { this.children.push(node); }};
