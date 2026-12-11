@@ -784,7 +784,7 @@ async function testCatalogCardActions(){
   if(grouped.length!==2||grouped[0].attrs['aria-expanded']!=='false')throw Error('catalog family was not grouped');
   grouped[0].attrs.click();
   grouped=ctx.catalogGroups([{id:'quad9_secure'},{id:'quad9_ecs'},{id:'custom'}],d=>d.id,()=>{});
-  if(grouped[1].attrs.class!=='dm-catalog-family-panel'||grouped[1].children[1].children.join()!=='quad9_secure,quad9_ecs')throw Error('catalog family did not expose variants');
+  if(grouped[1].attrs.class!=='dm-catalog-disclosure'||grouped[1].children[0].children[0].children[1].children.join()!=='quad9_secure,quad9_ecs')throw Error('catalog family did not expose variants');
   ctx.renderCatalogBody(root,{servers:[{id:'ok'},{id:'bad'},{id:'running'},{id:'custom'}],total:4});
   const rows=nodes.filter(n=>n.attrs&&n.attrs.class==='dm-catalog-assign');if(rows.length!==4)throw Error('catalog controls missing');
   for(const row of rows)if(!row.children[0].text.startsWith('Провер'))throw Error('catalog check action missing');
@@ -1039,5 +1039,50 @@ function testCustomCatalogFormsMatchEngine(){
     if(forms.join('|')!==expected.join('|'))throw Error('wrong custom DNS form(s) for '+engine+': '+forms.join(', '));
   }
 }
+function testCatalogDisclosureMotion(){
+  for(const reduced of [false,true]){
+    let renders=0, focus=0;
+    const elements=[],frames=[],timers=new Map();
+    const parent={insertBefore(node,before){const i=elements.indexOf(before);elements.splice(i>=0?i:elements.length,0,node);node.parentNode=this;}};
+    function E(tag,attrs,children){
+      return {tag,attrs,children,parentNode:null,classList:{toggle(){}},focus(){focus++;},
+        remove(){elements.splice(elements.indexOf(this),1);this.parentNode=null;},
+        setAttribute(k,v){this.attrs[k]=v;},removeAttribute(k){delete this.attrs[k];}};
+    }
+    const ctx={state:{},E,btn:(label,cls,click)=>({label,click}),isUserDnsRecord:()=>false,catalogDisplayName:d=>d.id,
+      window:{matchMedia:()=>({matches:reduced}),requestAnimationFrame:fn=>frames.push(fn),
+        setTimeout:fn=>{const key={};timers.set(key,fn);return key;},clearTimeout:key=>timers.delete(key)}};
+    vm.createContext(ctx);
+    vm.runInContext(extract('var catalogFamilies=','function catalogLifecycleBadge('),ctx);
+    elements.push(...ctx.catalogGroups([{id:'quad9_secure'},{id:'quad9_ecs'}],d=>{renders++;return d.id;},()=>{throw Error('catalog redrawn on provider disclosure');}));
+    const toggle=elements[0];
+    toggle.parentNode=parent;
+    assert.equal(renders,0,'closed provider variants should be lazy');
+    toggle.attrs.click();
+    assert.equal(toggle.attrs['aria-expanded'],'true');
+    assert.equal(renders,2);
+    assert.equal(elements.length,2);
+    const panel=elements[1];
+    if(!reduced){assert.equal(panel.attrs['data-open'],'0');while(frames.length)frames.shift()();}
+    assert.equal(panel.attrs['data-open'],'1');
+    const close=panel.children[0].children[0].children[0].children[1].click;
+    close();
+    assert.equal(focus,1,'closing with inner button restores focus to provider');
+    assert.equal(toggle.attrs['aria-expanded'],'false');
+    assert.equal(panel.attrs['aria-hidden'],'true');
+    if(!reduced){
+      assert.equal(elements.length,2,'panel stays mounted during collapse');
+      toggle.attrs.click();
+      assert.equal(panel.attrs['data-open'],'1');
+      assert.equal(timers.size,0,'reopen cancels pending removal');
+      assert.equal(renders,2,'reopen reverses the existing transition');
+      toggle.attrs.click();
+      const f=timers.values().next().value;f();
+    }
+    assert.equal(elements.length,1);
+    assert.equal(toggle.attrs['aria-controls'],undefined);
+  }
+}
+testCatalogDisclosureMotion();
 testCustomCatalogFormsMatchEngine();
 Promise.all([testReopenNamedJobs(),testReopenDnscryptPool(),testDomainDiagnosticStaleResult(),testRecentJobUsesSingleRequest(),testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testBackgroundStartsAfterStatus(),testAdditionalRouteCache(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testLogAutoRefresh(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});

@@ -52,9 +52,11 @@ if(visible||modal.inert||hideCount!==1)throw Error('dialog did not close at anim
 reduced=true;modCtx.showDnsModal('reduced',[]);
 if(cls.has('dm-dialog-enter'))throw Error('dialog ignores reduced motion');
 modCtx.hideDnsModal();if(visible||hideCount!==2||callbacks.length)throw Error('reduced-motion close must not wait');
-for(const part of ['--dm-motion-panel:.54s','--dm-motion-control:.43s',':not(#dm-page-title)','dm-load-bars','content-visibility .50s allow-discrete']){
+for(const part of ['--dm-motion-panel:','--dm-motion-control:',':not(#dm-page-title)','dm-load-bars','content-visibility .50s allow-discrete']){
   if(!source.includes(part))throw Error('missing motion contract: '+part);
 }
+const motionDuration=(name)=>Number((source.match(new RegExp('--dm-motion-'+name+':(\\.[0-9]+)s'))||[])[1]);
+if(!(motionDuration('panel')>=.35&&motionDuration('panel')<=.55&&motionDuration('control')<motionDuration('panel')))throw Error('route must settle gently and controls must respond sooner');
 console.log('Motion: stable route title, reduced-motion bypass and modal lifecycle OK');
 
 const deleteSrc=source.slice(source.indexOf('function deleteCustomDns('),source.indexOf('function dnscryptCatalogBadge('));
