@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.106
+# Version: 3.30.107
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.106"
+VERSION="3.30.107"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2424,7 +2424,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.106"
+SELF_VERSION="3.30.107"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7101,7 +7101,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.106
+// DNS Manager LuCI common module version: 3.30.107
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7744,7 +7744,7 @@ function injectStyle(root){
     '.dm-bootstrap-extra{display:grid;gap:5px}.dm-bootstrap-extra .dm-input{width:min(100%,42rem)}.dm-bootstrap-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}.dm-bootstrap-count{margin-inline-end:auto;font-size:12px;opacity:.75;font-variant-numeric:tabular-nums}.dm-bootstrap-count.is-over{color:var(--dm-catalog-error);opacity:1}'+
     '@media(max-width:600px){.dm-bootstrap-mode{grid-template-columns:minmax(0,1fr)}.dm-bootstrap-actions{justify-content:flex-start}}'+
     '@media(prefers-reduced-motion:no-preference){.dm-bootstrap-custom:not([hidden]){animation:dm-feedback-in .36s var(--dm-motion-ease) both}.dm-bootstrap-option{transition:border-color .28s var(--dm-motion-ease),background-color .28s var(--dm-motion-ease),opacity .24s var(--dm-motion-ease)}}';
-  css += '.dm-policy-choice{margin-top:10px}.dm-wrap .dm-profile-seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,158px),1fr));gap:7px}.dm-profile-seg>.cbi-button{min-height:42px;white-space:normal;line-height:1.34;justify-content:center}.dm-profile-seg>.dm-policy-draft{border-color:var(--dm-catalog-accent)!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dm-catalog-accent) 24%,transparent)}.dm-policy-pending{color:var(--dm-catalog-accent);margin:6px 0 0}'+
+  css += '.dm-policy-choice{margin-top:10px}.dm-wrap .dm-profile-seg{display:flex;flex-wrap:wrap;gap:6px}.dm-wrap .dm-profile-seg>.cbi-button{flex:1 0 auto;min-width:0;max-width:100%;margin:0;min-height:36px;padding:5px 10px;white-space:normal;line-height:1.3;justify-content:center}.dm-profile-seg>.dm-policy-draft{border-color:var(--dm-catalog-accent)!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dm-catalog-accent) 24%,transparent)}.dm-policy-pending{color:var(--dm-catalog-accent);margin:6px 0 0}'+
     '.dm-profile-region{border:1px solid var(--design-line);border-radius:11px;margin-top:15px;padding:11px 12px;background:var(--design-panel,transparent)}.dm-profile-region h4{font-size:13px;margin:0 0 5px}.dm-profile-region p{margin:6px 0;line-height:1.55}.dm-profile-region .dm-seg{margin:8px 0}.dm-profile-danger{display:flex;gap:8px 14px;flex-wrap:wrap;justify-content:space-between;align-items:center;margin-top:14px;padding-top:11px;border-top:1px solid var(--design-line)}.dm-profile-danger p,.dm-uninstall-card p{margin:0}'+
     '@media(prefers-reduced-motion:no-preference){.dm-policy-pending{animation:dm-feedback-in .46s var(--dm-motion-ease) both}}';
   root.appendChild(E('style',{},css));
@@ -12453,7 +12453,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.106
+// DNS Manager LuCI version: 3.30.107
 return view.extend({
   load: DM.load,
   render: DM.render,
