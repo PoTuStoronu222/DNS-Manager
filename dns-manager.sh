@@ -741,6 +741,11 @@ write_catalogs() {
     _old_magicdns_url="$(awk -F'|' '$1=="magicdns" {print $5; exit}' "$DNS_CATALOG" 2>/dev/null)"
     _old_geohide_url="$(awk -F'|' '$1=="geohide" {print $5; exit}' "$DNS_CATALOG" 2>/dev/null)"
     if catalog_download "$_catalog_tmp" && catalog_validate_file "$_catalog_tmp"; then
+        local _updated_catalog_ids _catalog_id
+        _updated_catalog_ids="$(awk -F'|' '
+            FILENAME==ARGV[1] { if ($1=="bebas_unfiltered" || $1=="libredns_ads") old[$1]=$5; next }
+            $1 in old && old[$1]!=$5 {print $1}
+        ' "$DNS_CATALOG" "$_catalog_tmp" 2>/dev/null || true)"
         _catalog_config_backup=""
         if [ -f "$CONFIG_FILE" ]; then
             _catalog_config_backup="$(mktemp "${CONFIG_FILE}.backup.XXXXXX")" || { rm -f "$_catalog_tmp"; return 1; }
@@ -791,7 +796,17 @@ write_catalogs() {
                         rm -f "$_result_tmp" 2>/dev/null || true
                 done
             fi
-            log_msg "Каталог DNS: загружен внешний $DNSCAT_VERSION (revision $DNSCAT_REVISION, 120 записей)."
+            for _catalog_id in $_updated_catalog_ids; do
+                for _result_file in "$TEST_RESULTS" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
+                    [ -s "$_result_file" ] || continue
+                    _result_tmp="$(mktemp "${_result_file}.tmp.XXXXXX" 2>/dev/null)" || continue
+                    awk -F'|' -v id="$_catalog_id" '$1!=id {print}' "$_result_file" > "$_result_tmp" 2>/dev/null &&
+                        mv -f "$_result_tmp" "$_result_file" 2>/dev/null ||
+                        rm -f "$_result_tmp" 2>/dev/null || true
+                done
+                [ -z "${DNS_CHECK_STAMP_DIR:-}" ] || rm -f "$DNS_CHECK_STAMP_DIR/$_catalog_id" 2>/dev/null || true
+            done
+            log_msg "Каталог DNS: загружен внешний $DNSCAT_VERSION (revision $DNSCAT_REVISION, 121 записей)."
             return 0
         fi
         [ -z "$_catalog_config_backup" ] || mv -f "$_catalog_config_backup" "$CONFIG_FILE" || return 1

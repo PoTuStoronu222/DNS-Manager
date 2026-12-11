@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.83
+# Version: 3.30.84
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.83"
+VERSION="3.30.84"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.83"
+SELF_VERSION="3.30.84"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -3170,7 +3170,7 @@ update_catalog_direct() {
         "$MANAGER_PATH" __catalog-migrate "$_catalog_candidate" >/dev/null 2>&1 || return 5
         mv -f "$_catalog_candidate" "$CATALOG_FILE" 2>/dev/null || return 5
         _catalog_migrating=0
-        for _catalog_id in shecan astracat magicdns geohide; do
+        for _catalog_id in shecan astracat magicdns geohide bebas_unfiltered libredns_ads; do
             _cat_old_url="$(awk -F'|' -v id="$_catalog_id" '$1==id {print $5; exit}' "$_lb")"
             _cat_new_url="$(awk -F'|' -v id="$_catalog_id" '$1==id {print $5; exit}' "$_rb")"
             [ "$_cat_old_url" != "$_cat_new_url" ] || continue
@@ -6871,7 +6871,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.83
+// DNS Manager LuCI common module version: 3.30.84
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -11743,7 +11743,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.83
+// DNS Manager LuCI version: 3.30.84
 return view.extend({
   load: DM.load,
   render: DM.render,

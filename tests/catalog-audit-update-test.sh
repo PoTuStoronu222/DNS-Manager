@@ -11,11 +11,22 @@ awk '/^write_catalogs\(\) \{/,/^}/' dns-manager.sh > "$tmp/update.sh"
 DNSCAT_VERSION=$(sed -n "s/^# DNSCATVER=//p" catalogs/dns-8.8-FULL-CONFIG-CLEAN.conf)
 DNSCAT_REVISION=$(sed -n "s/^# DNSCATREV=//p" catalogs/dns-8.8-FULL-CONFIG-CLEAN.conf)
 CFG_DIR="$tmp/config"; DNS_CATALOG="$CFG_DIR/catalog"; CONFIG_FILE="$CFG_DIR/manager.conf"; TEST_RESULTS="$tmp/results"
-PERSIST_STATE_DIR="$tmp/persist"; mkdir -p "$CFG_DIR" "$PERSIST_STATE_DIR"
+PERSIST_STATE_DIR="$tmp/persist"; DNS_CHECK_STAMP_DIR="$tmp/checks"; mkdir -p "$CFG_DIR" "$PERSIST_STATE_DIR" "$DNS_CHECK_STAMP_DIR"
 catalog_download() { cp catalogs/dns-8.8-FULL-CONFIG-CLEAN.conf "$1"; }
 log_msg() { :; }; err_msg() { :; }
 cp catalogs/dns-8.7-RU-NOSOCIAL.conf "$DNS_CATALOG"
-printf "%s\n" "SLOT_1='astracat'" "WATCHDOG_ENABLED='1'" > "$CONFIG_FILE"
+printf "%s\n" "SLOT_1='astracat'" "SLOT_2='bebas_unfiltered'" "SLOT_3='libredns_ads'" "WATCHDOG_ENABLED='1'" > "$CONFIG_FILE"
+# Model installed rev.3 with the former URLs and existing per-server results.
+sed -e 's@^# DNSCATREV=.*@# DNSCATREV=3@' -e 's@^# ENTRIES=.*@# ENTRIES=120@' -e '/^pereval_free[|]/d' \
+    -e 's@https://unfiltered.dns.bebasid.com/dns-query@https://dns.bebasid.com/unfiltered@' \
+    -e 's@https://doh.libredns.gr/noads@https://doh.libredns.gr/ads@' \
+    catalogs/dns-8.8-FULL-CONFIG-CLEAN.conf > "$DNS_CATALOG"
+for f in "$TEST_RESULTS" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
+    printf '%s\n' 'bebas_unfiltered|stale' 'libredns_ads|stale' 'cloudflare_clean|keep' > "$f"
+done
+for id in bebas_unfiltered libredns_ads cloudflare_clean; do
+    printf '%s\n' '1796968800' > "$DNS_CHECK_STAMP_DIR/$id"
+done
 cp "$CONFIG_FILE" "$tmp/before"
 write_catalogs
 catalog_validate_file "$DNS_CATALOG"
@@ -23,9 +34,17 @@ awk -F'|' '$1 == "pereval_free" { n++; if ($2 != "bypass" || $5 != "https://free
   $5 ~ /pereval[.]portbuddy[.]tech/ { bad=1 }
   END { exit (bad || n != 1) }' "$DNS_CATALOG"
 cmp "$CONFIG_FILE" "$tmp/before"
-# Old IDs survive except the removed duplicate CZ.NIC entries; Shecan may change.
+grep -q '^bebas_unfiltered|clean|[^|]*|[^|]*|https://unfiltered.dns.bebasid.com/dns-query|' "$DNS_CATALOG"
+grep -q '^libredns_ads|adblock|[^|]*|[^|]*|https://doh.libredns.gr/noads|' "$DNS_CATALOG"
+for f in "$TEST_RESULTS" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
+    [ "$(cat "$f")" = 'cloudflare_clean|keep' ]
+done
+[ ! -e "$DNS_CHECK_STAMP_DIR/bebas_unfiltered" ]
+[ ! -e "$DNS_CHECK_STAMP_DIR/libredns_ads" ]
+[ -e "$DNS_CHECK_STAMP_DIR/cloudflare_clean" ]
+# Old IDs survive; only the named, audited URL migrations may change.
 awk -F'|' 'NR==FNR {if ($1 !~ /^#/ && NF>=5 && $1!="cznic_odvr" && $1!="cznic_odvr_doh") {url[$1]=$5; count++}; next}
-  $1 in url {if ($1!="shecan" && $5!=url[$1]) bad=1; seen++}
+  $1 in url {if ($1!="shecan" && $1!="bebas_unfiltered" && $1!="libredns_ads" && $5!=url[$1]) bad=1; seen++}
   END {exit (bad || seen!=count)}' catalogs/dns-8.7-RU-NOSOCIAL.conf "$DNS_CATALOG"
 # The formerly shared Zapret endpoint moves selected slots to the new ID.
 awk -F'|' 'BEGIN{OFS="|"} $1=="shecan" {$5="https://dns.zapret.moe/dns-query"} {print}' catalogs/dns-8.7-RU-NOSOCIAL.conf > "$tmp/legacy"
