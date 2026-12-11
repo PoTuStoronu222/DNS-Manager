@@ -14,19 +14,19 @@ console.log('loading indicators: OK');
 const overview=extract('function renderOverview(root,st){','function resolverRows(st,root){');
 if(overview.includes("card('Общий набор'")||!overview.includes('overview.insertBefore(statusCard'))throw Error('dashboard pool card was not removed');
 if(!extract('function buildVersionsCard','function repaintVersionsCard').includes('dm-versions-scan')||!src.includes('@keyframes dm-version-sweep'))throw Error('version check has no activity strip');
-const meters=extract('function renderSystemCard(root){','/* The saved slot configuration');
+const meters=extract('function renderSystemCard(root,st){','/* The saved slot configuration');
 if(meters.includes('old.replaceWith(')||!meters.includes('bar.style.width=width')||meters.includes('buildSystemCard('))throw Error('system meters must update without replacing the card');
 const primer=extract('function renderOverviewMapPlaceholder(root){','function renderOverview(root,st){');
 if(!primer.includes('buildDnsFlow({__dmFlowPreview:true},false)')||!overview.includes('statusCard=existing;'))throw Error('map must render before status and survive an ordinary refresh');
 const connectivity=extract('function pollConnectivity(root){','function startAutoStatus(root){');
 if((connectivity.match(/renderInternetStatus\(root\)/g)||[]).length!==2)throw Error('connectivity check does not mark its start and finish');
 if(!src.includes('.dm-system-card .dm-system-meter-track i,.dm-system-internet .dm-badge{transition:none}'))throw Error('system meters ignore reduced motion');
-const internet=extract('function systemText(node,value){','function buildSystemCard(st){');
+const internet=extract('function systemText(node,value){','function systemNetworkBadge(');
 let badgeClass='', classWrites=0, motion=0;
 const label={textContent:'',isConnected:true,animate:()=>{motion++;return {cancel:()=>{}};}},badgeNode={attrs:{},querySelector:()=>label,
   get className(){return badgeClass;},set className(value){classWrites++;badgeClass=value;},
   setAttribute(n,v){this.attrs[n]=v;},removeAttribute(n){delete this.attrs[n];}};
-const internetCtx={state:{internetPollBusy:true,internetCheck:{reachable:true,latency:'8.1'}},
+const internetCtx={state:{internetPollBusy:true,internetCheck:{reachable:true,latency:'8.123'}},
   window:{matchMedia:()=>({matches:true})}};
 const root={querySelector:s=>{if(s!=='#dm-runtime-internet .dm-badge')throw Error('badge replaced');return badgeNode;}};
 vm.createContext(internetCtx);
@@ -36,17 +36,17 @@ if(!badgeNode.className.includes('dm-ok')||label.textContent!=='Связь ес�
 internetCtx.renderInternetStatus(root);
 if(motion!==0)throw Error('the same value must not animate');
 internetCtx.state.internetPollBusy=false;
-internetCtx.state.internetCheck.latency='9.0';
+internetCtx.state.internetCheck.latency='9.04';
 internetCtx.renderInternetStatus(root);
-if(!badgeNode.className.includes('dm-ok')||label.textContent!=='Связь есть · 9.0 мс'||badgeNode.attrs['aria-busy']||motion!==1)throw Error('network value or motion did not update');
+if(!badgeNode.className.includes('dm-ok')||label.textContent!=='Связь есть · 9 мс'||badgeNode.attrs['aria-busy']||motion!==0)throw Error('network value or motion did not update');
 if(classWrites!==1)throw Error('polling restarted the status indicator');
 internetCtx.window.matchMedia=()=>({matches:false});
 for(const [check,notice] of [[{reachable:false},'Связь не подтверждена'],[{error:true},'Не удалось проверить']]){
   internetCtx.state.internetCheck=check;
   internetCtx.renderInternetStatus(root);
-  if(badgeNode.className.includes('dm-ok')||label.textContent!==notice||motion!==1)throw Error('failed check looks online or ignores motion settings');
+  if(badgeNode.className.includes('dm-ok')||label.textContent!==notice||motion!==0)throw Error('failed check looks online or ignores motion settings');
 }
-if(!src.includes('[aria-busy="true"] .dm-dot:after{content:none;animation:none}'))throw Error('internet pulse ignores reduced motion');
+if(!src.includes('.dm-badge.dm-ok .dm-dot:after{content:none;animation:none}'))throw Error('internet pulse ignores reduced motion');
 internetCtx.state.internetCheck=null;
 internetCtx.renderInternetStatus(root);
 if(label.textContent!=='Нет данных'||badgeNode.className.includes('dm-ok'))throw Error('first poll implies a result');
@@ -71,6 +71,23 @@ if(label.textContent!=='Нет данных'||badgeNode.className.includes('dm-o
     check(calls===2,'hidden tab still polls runtime');
   })().catch(e=>{console.error(e);process.exitCode=1;});
 }
+{
+  const c={state:{},document:{hidden:false},rootAlive:()=>true,currentRoute:()=> 'dashboard',
+    renderInternetStatus:()=>{},Date:{now:()=>now},callConnectivity:()=>new Promise(resolve=>{calls++;release=resolve;})};
+  let now=0,calls=0,release;
+  vm.createContext(c);vm.runInContext(connectivity,c);
+  (async()=>{
+    const initial=c.pollConnectivity({});await c.pollConnectivity({});
+    if(calls!==1)throw Error('overlapping connectivity check');
+    release({ok:true,reachable:true});await initial;
+    now=9999;await c.pollConnectivity({});if(calls!==1)throw Error('ping ran too early');
+    now=10000;c.document.hidden=true;await c.pollConnectivity({});if(calls!==1)throw Error('ping ran in hidden tab');
+    c.document.hidden=false;const second=c.pollConnectivity({});if(calls!==2)throw Error('ping did not resume after 10s');
+    release({ok:true,reachable:true});await second;
+  })().catch(e=>{console.error(e);process.exitCode=1;});
+}
+if(overview.includes('firstElementChild.replaceWith(sysCard)')||!overview.includes('systemDetails(system.firstElementChild,st)'))
+  throw Error('full status refresh must preserve the system card');
 const choiceCtx={state:{busy:true,busySetting:'force',busySettingValue:0}};
 vm.createContext(choiceCtx);
 vm.runInContext(extract('function pendingSettingChoice(', 'function setSettingFeedback('),choiceCtx);
