@@ -540,7 +540,16 @@ awk '/^component_update_check\(\) \{/ { capture=1 }
      capture { print }
      /^update_hdp_json\(\) \{/ && capture { exit }' "$tmp/backend.sh" > "$tmp/component_update_check.sh"
 grep -Fq 'package_candidate_version "$_engine_check_package"' "$tmp/component_update_check.sh" || fail "active engine candidate check missing"
-grep -Fq 'package_update_index &&' "$tmp/component_update_check.sh" || fail "engine version check must refresh package indexes"
+grep -Fq 'package_update_index verbose' "$tmp/component_update_check.sh" || fail "engine version check must refresh package indexes"
+awk '/^package_index_error_text\(\) \{/ {out=1} /^package_update_index\(\) \{/ {out=0} out' "$tmp/backend.sh" > "$tmp/pkg_index_errors.sh"
+(
+    . "$tmp/pkg_index_errors.sh"
+    [ "$(package_index_error_text 'Could not resolve downloads.example')" = 'Индекс пакетов недоступен: не удалось разрешить адрес репозитория' ] || exit 1
+    [ "$(package_index_error_text 'ERROR: TLS handshake failed')" = 'Индекс пакетов недоступен: ошибка TLS или сертификата' ] || exit 1
+    [ "$(package_index_error_text 'Connection timed out')" = 'Репозиторий не ответил вовремя' ] || exit 1
+    [ "$(package_index_error_text 'HTTP 404; path /internal')" = 'Индекс пакетов не найден в репозитории' ] || exit 1
+) || fail "package repository errors are not distinguished or reveal raw diagnostics"
+ok "engine version check reports package repository failure separately"
 grep -Fq '_hdp_available=0' "$tmp/component_update_check.sh" || fail "https-dns-proxy update check availability initialization missing"
 awk '/^update_hdp_json\(\) \{/ { capture=1 }
      capture { print }

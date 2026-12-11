@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.111
+# Version: 3.30.112
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.111"
+VERSION="3.30.112"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2424,7 +2424,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.111"
+SELF_VERSION="3.30.112"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -3009,12 +3009,16 @@ component_update_check() {
     _hdp_installed="$(package_version "$_engine_check_package" 2>/dev/null || true)"
     _hdp_latest=""; _hdp_checked=0; _hdp_available=0; _hdp_error=""
     if [ -n "$_hdp_installed" ]; then
-        if package_update_index && _hdp_candidate="$(package_candidate_version "$_engine_check_package")"; then
+        _index_output="$(package_update_index verbose 2>&1)"
+        if [ "$?" -ne 0 ]; then
+            _hdp_error="$(package_index_error_text "$_index_output")"
+            UPDATE_CHECK_COMPONENTS_OK=0
+        elif _hdp_candidate="$(package_candidate_version "$_engine_check_package")"; then
             _hdp_checked=1
             _hdp_latest="${_hdp_candidate:-$_hdp_installed}"
             [ -n "$_hdp_candidate" ] && package_version_cmp "$_hdp_candidate" "$_hdp_installed" && _hdp_available=1
         else
-            _hdp_error="Не удалось проверить репозитории пакетов"
+            _hdp_error="Индекс обновлён, но не удалось прочитать список обновлений пакетов"
             UPDATE_CHECK_COMPONENTS_OK=0
         fi
     fi
@@ -3614,11 +3618,24 @@ package_version_cmp() {
     if command -v opkg >/dev/null 2>&1; then opkg compare-versions "$_a" '>>' "$_b"; return $?; fi
     awk -F'[^0-9]+' -v a="$_a" -v b="$_b" 'BEGIN{split(a,A);split(b,B);for(i=1;i<=8;i++){x=A[i]+0;y=B[i]+0;if(x>y){exit 0}if(x<y){exit 1}}exit 1}'
 }
+package_index_error_text() {
+    local msg
+    msg="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+    case "$msg" in
+        *'temporary failure in name resolution'*|*'could not resolve'*|*'name or service not known'*|*'bad address'*) printf '%s' 'Индекс пакетов недоступен: не удалось разрешить адрес репозитория';;
+        *'certificate'*|*'tls handshake'*|*'ssl error'*) printf '%s' 'Индекс пакетов недоступен: ошибка TLS или сертификата';;
+        *'timed out'*|*'timeout'*) printf '%s' 'Репозиторий не ответил вовремя';;
+        *'403'*|*'permission denied'*) printf '%s' 'Не удалось прочитать индекс пакетов: доступ запрещён';;
+        *'404'*|*'not found'*|*'no such file'*) printf '%s' 'Индекс пакетов не найден в репозитории';;
+        *'connection refused'*|*'network unreachable'*|*'network is unreachable'*) printf '%s' 'Не удалось подключиться к репозиторию пакетов';;
+        *) printf '%s' 'Не удалось обновить индекс репозиториев пакетов';;
+    esac
+}
 package_update_index() {
     if command -v apk >/dev/null 2>&1; then
-        apk update >/dev/null 2>&1
+        if [ "${1:-}" = verbose ]; then apk update; else apk update >/dev/null 2>&1; fi
     elif command -v opkg >/dev/null 2>&1; then
-        opkg update >/dev/null 2>&1
+        if [ "${1:-}" = verbose ]; then opkg update; else opkg update >/dev/null 2>&1; fi
     else
         return 1
     fi
@@ -7101,7 +7118,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.111
+// DNS Manager LuCI common module version: 3.30.112
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7359,9 +7376,9 @@ function stateBadge(status,pingValue){
   return badge('dm-bad','недоступен');
 }
 function settingName(n){ var m={watchdog:'Проверка DNS',watchdog_autoreplace:'Автозамена DNS',force:'Принудительный DNS',browser_dns:'Подсказка браузерам',encrypted_dns:'Блокировка внешнего DNS на 853',dnsmasq_perf:'Увеличенный кэш DNS',hdp_query_log:'Журнал запросов',dc_cache:'Кэш DNSCrypt',dc_cache_size:'Размер кэша DNSCrypt',dc_cache_ttl:'Время хранения DNSCrypt',dc_force_tcp:'Только TCP',dc_block_ipv6:'Не возвращать IPv6-адреса (AAAA)',dc_block_unqualified:'Блокировать короткие имена',dc_block_undelegated:'Блокировать локальные домены',dc_query_log:'Журнал запросов',dc_log_upgrade:'Формат журнала DNSCrypt'}; return m[n]||n; }
-function versionState(v,available,latest,checked,okWord,pending,error){
+function versionState(v,available,latest,checked,okWord,pending,error,errorLabel){
   if(pending)return badge('dm-warn',(v?shortVal(v)+' · ':'')+'проверяется…',true);
-  if(error)return E('span',{'class':'dm-version-error'},[badge('dm-bad','ошибка'),E('span',{'class':'dm-version-error-text'},String(error).slice(0,180))]);
+  if(error)return E('span',{'class':'dm-version-error'},[badge(errorLabel?'dm-warn':'dm-bad',errorLabel||'ошибка'),E('span',{'class':'dm-version-error-text'},String(error).slice(0,180))]);
   if(!v)return badge('dm-bad','не установлена');
   if(yes(checked)&&yes(available))return badge('dm-warn',shortVal(v)+' → '+shortVal(latest||'новая версия')+' · неактуальна');
   if(yes(checked))return badge('dm-ok',shortVal(v)+' · '+okWord);
@@ -7746,6 +7763,7 @@ function injectStyle(root){
     '.dm-bootstrap-extra{display:grid;gap:5px}.dm-bootstrap-extra .dm-input{width:min(100%,42rem)}.dm-bootstrap-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}.dm-bootstrap-count{margin-inline-end:auto;font-size:12px;opacity:.75;font-variant-numeric:tabular-nums}.dm-bootstrap-count.is-over{color:var(--dm-catalog-error);opacity:1}'+
     '@media(max-width:600px){.dm-bootstrap-mode{grid-template-columns:minmax(0,1fr)}.dm-bootstrap-actions{justify-content:flex-start}}'+
     '@media(prefers-reduced-motion:no-preference){.dm-bootstrap-custom:not([hidden]){animation:dm-feedback-in .36s var(--dm-motion-ease) both}.dm-bootstrap-option{transition:border-color .28s var(--dm-motion-ease),background-color .28s var(--dm-motion-ease),opacity .24s var(--dm-motion-ease)}}';
+  css += '.dm-startup{display:flex;align-items:center;gap:12px;min-height:44px}.dm-startup-note{margin:3px 0 0;font-size:12px;opacity:.82}.dm-startup-spinner{display:block;width:17px;height:17px;flex:none;border:2px solid color-mix(in srgb,var(--dm-catalog-accent) 25%,transparent);border-top-color:var(--dm-catalog-accent);border-radius:50%}.dm-startup-track{height:3px;margin:9px 0 12px;border-radius:20px;overflow:hidden;background:color-mix(in srgb,var(--dm-catalog-accent) 12%,transparent)}.dm-startup-track i{display:block;width:42%;height:100%;border-radius:20px;background:linear-gradient(90deg,transparent,var(--dm-catalog-accent),transparent)}.dm-startup-skeleton i{display:block;width:min(78%,115px);height:8px;margin:4px 0;border-radius:20px;background:color-mix(in srgb,var(--dm-catalog-accent) 16%,transparent)}.dm-startup-skeleton i:nth-child(2){width:min(65%,94px)}.dm-startup-skeleton i:nth-child(3){width:min(52%,80px)}[data-dm-startup-error] .dm-startup-spinner,[data-dm-startup-error] .dm-startup-track,[data-dm-startup-error] .dm-startup-skeleton{display:none}@media(prefers-reduced-motion:no-preference){.dm-startup-spinner{animation:dm-startup-spin 1.15s linear infinite}.dm-startup-track i{animation:dm-startup-slide 1.85s ease-in-out infinite}.dm-startup-ready{animation:dm-startup-reveal .38s var(--dm-motion-ease) both}}@keyframes dm-startup-spin{to{transform:rotate(360deg)}}@keyframes dm-startup-slide{from{transform:translateX(-104%)}to{transform:translateX(242%)}}@keyframes dm-startup-reveal{from{opacity:.68;transform:translateY(3px)}to{opacity:1;transform:none}}';
   css += '@media(prefers-reduced-motion:no-preference){.dm-fold[open]>.dm-fold-content{animation:dm-fold-reveal .38s var(--dm-motion-ease) both}@keyframes dm-fold-reveal{from{opacity:.52;transform:translateY(-3px)}to{opacity:1;transform:none}}}@supports (interpolate-size:allow-keywords) and selector(details::details-content){@media(prefers-reduced-motion:no-preference){.dm-fold{interpolate-size:allow-keywords}.dm-fold::details-content{block-size:0;overflow:clip;opacity:0;transition:block-size .38s var(--dm-motion-ease),opacity .28s ease,content-visibility .38s allow-discrete}.dm-fold[open]::details-content{block-size:auto;opacity:1}.dm-fold[open]>.dm-fold-content{animation:none}}}';
   css += '.dm-catalog-country{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin:9px 0 7px}.dm-catalog-country>label{font-size:12px;font-weight:650}.dm-catalog-country>select{min-width:min(100%,180px);max-width:100%;margin:0;transition:border-color .33s ease,background .33s ease}.dm-catalog-country>select:focus-visible{outline:2px solid var(--dm-catalog-accent);outline-offset:2px}@media(prefers-reduced-motion:reduce){.dm-catalog-country>select{transition:none}}';
   css += '.dm-crypt-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:7px}.dm-crypt-status-tile,.dm-crypt-pool-info{display:grid;justify-items:start;gap:4px;padding:8px 10px;border:1px solid var(--design-line);border-radius:8px;min-width:0;background:color-mix(in srgb,var(--design-line) 18%,transparent)}.dm-crypt-status-new .dm-crypt-status-tile,.dm-crypt-status-new .dm-crypt-pool-info{animation:dm-dns53-enter .44s ease both}.dm-crypt-pool-info{margin-top:8px}.dm-crypt-pool-info>.dm-doh-list{width:100%}.dm-crypt-pool-info .dm-mini{margin:0}.dm-wrap .dm-profile-seg .dm-profile-count{display:inline-block;margin-left:5px;padding:1px 5px;border-radius:4px;font-size:10px;font-weight:650;white-space:nowrap;color:var(--dm-catalog-accent);background:rgba(95,154,224,.13)}.dm-wrap .dm-profile-seg>.cbi-button{transition:background .34s ease,border-color .34s ease,box-shadow .34s ease}@media(prefers-reduced-motion:reduce){.dm-crypt-status-new .dm-crypt-status-tile,.dm-crypt-status-new .dm-crypt-pool-info{animation:none}.dm-wrap .dm-profile-seg>.cbi-button{transition:none}}';
@@ -8654,7 +8672,7 @@ function buildVersionsCard(root,st){
       return catalogVersionState(st.catalog_version,st.catalog_revision,st.catalog_total,st.catalog_update_available,st.catalog_latest_version,st.catalog_latest_rev,st.catalog_check_ok,false,st.catalog_update_error);
     }),
     step('engine',st.dnscrypt_engine==='dnscrypt-proxy2'?'DNSCrypt Proxy 2':'HTTPS DNS Proxy',true,function(){
-      return versionState(st.hdp_version,st.hdp_update_available,st.hdp_latest_version,st.hdp_check_ok,'актуален',false,st.hdp_update_error);
+      return versionState(st.hdp_version,st.hdp_update_available,st.hdp_latest_version,st.hdp_check_ok,'актуален',false,st.hdp_update_error,'версия не проверена');
     }),
     row(running?'Предыдущая проверка':'Проверено',dateText(st.components_checked_at))
     ].filter(Boolean)),
@@ -8717,8 +8735,13 @@ function renderOverviewMapPlaceholder(root){
   var overview=root.querySelector('#dm-overview');
   if(!overview||overview.firstChild)return;
   var panel=card('Состояние DNS',[
-    E('div',{'class':'dm-design-status','role':'status'},[E('strong',{},'Проверяю состояние DNS…')]),
-    E('div',{'class':'dm-design-facts','aria-hidden':'true'}),
+    E('div',{'class':'dm-startup','role':'status'},[
+      E('span',{'class':'dm-startup-spinner','aria-hidden':'true'}),
+      E('div',{},[E('strong',{'class':'dm-startup-title'},'Подключаюсь к DNS Manager…'),
+        E('p',{'class':'dm-startup-note'},'Запрашиваю состояние роутера. Карта ниже пока показывает только схему.')])
+    ]),
+    E('div',{'class':'dm-startup-track','aria-hidden':'true'},[E('i')]),
+    E('div',{'class':'dm-design-facts dm-startup-skeleton','aria-hidden':'true'},[E('i'),E('i'),E('i')]),
     buildDnsFlow({__dmFlowPreview:true},false)
   ],'dm-overview-dns-status');
   panel.setAttribute('data-dm-preview','');
@@ -8790,7 +8813,7 @@ function renderOverview(root,st){
       if(old&&fresh&&!old.isEqualNode(fresh))old.replaceWith(fresh);
     });
     statusCard=existing;
-  }else if(existing){existing.replaceWith(statusCard);}
+  }else if(existing){if(existing.hasAttribute('data-dm-preview'))statusCard.classList.add('dm-startup-ready');existing.replaceWith(statusCard);}
   lower.appendChild(E('h2',{'class':'dm-overview-section'},'Управление и события'));
   lower.appendChild(components);
   lower.appendChild(E('h2',{'class':'dm-overview-section'},'Система и обновления'));
@@ -11234,15 +11257,40 @@ function scheduleBackgroundStatus(root,initial){
     window.dmStatusRefreshTimer=null;
     if(!rootAlive(root)||window.dmCurrentRoot!==root||currentRoute()!==route)return;
     var request=ensureStatusPromise(route);
-    if(initial&&route==='dashboard'&&!root.__dmInitialFlow){
-      root.__dmInitialFlow=callLog(48,'','flow').catch(function(){return null;});
+    var previewCard=initial&&route==='dashboard'?root.querySelector('.dm-overview-dns-status[data-dm-preview]'):null;
+    var slowTimer=null,deadlineTimer=null;
+    if(previewCard){
+      var title=previewCard.querySelector('.dm-startup-title'),note=previewCard.querySelector('.dm-startup-note');
+      previewCard.removeAttribute('data-dm-startup-error');previewCard.setAttribute('aria-busy','true');
+      title.textContent='Подключаюсь к DNS Manager…';
+      note.textContent='Запрашиваю состояние роутера. Карта ниже пока показывает только схему.';
+      slowTimer=window.setTimeout(function(){
+        if(!rootAlive(root)||window.dmCurrentRoot!==root)return;
+        title.textContent='Роутер отвечает дольше обычного…';
+        note.textContent='Запрос состояния ещё выполняется. Настройки не меняются.';
+      },2800);
+      var original=request;
+      request=Promise.race([original,new Promise(function(resolve,reject){
+        deadlineTimer=window.setTimeout(function(){
+          if(window.dmStatusPromises&&window.dmStatusPromises.dashboard===original)delete window.dmStatusPromises.dashboard;
+          reject(new Error('Роутер не ответил вовремя'));
+        },14000);
+      })]);
     }
+    function clearStartupTimers(){if(slowTimer)window.clearTimeout(slowTimer);if(deadlineTimer)window.clearTimeout(deadlineTimer);}
     request.then(function(st){
+      clearStartupTimers();
       if(window.dmCurrentRoot===root&&(initial||(!state.busy&&!state.jobRunning&&!state.catalogLoading&&!(root.contains(document.activeElement)&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))))){applyStatusToCurrentRoot(st,route);}
       startPageBackgroundTasks(root,route);
     }).catch(function(err){
+      clearStartupTimers();
       if(!rootAlive(root)||window.dmCurrentRoot!==root||currentRoute()!==route)return;
       state.statusError=withRpcError('Не удалось загрузить состояние DNS Manager.',err);
+      if(previewCard){
+        previewCard.removeAttribute('aria-busy');previewCard.setAttribute('data-dm-startup-error','');
+        previewCard.querySelector('.dm-startup-title').textContent='Нет ответа от DNS Manager';
+        previewCard.querySelector('.dm-startup-note').textContent='Показана схема, не текущее состояние. Нажмите «Повторить».';
+      }
       if(initial){
         var preview=root.querySelector('.dm-dns-flow[data-dm-preview] .dm-flow-sample');
         if(preview)preview.textContent='Не удалось получить состояние DNS · показана схема';
@@ -12555,7 +12603,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.111
+// DNS Manager LuCI version: 3.30.112
 return view.extend({
   load: DM.load,
   render: DM.render,

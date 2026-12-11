@@ -112,3 +112,8 @@ if(!resultRow.includes('preview?null:')||!resultRow.includes('].filter(Boolean)'
   next.attrs.change({target:{value:'us'}});
   if(state.catalogCountry!=='de')throw Error('country changed during loading');
 }
+
+const cold=extract('function scheduleBackgroundStatus(root,initial){','function paintVersionCheckOnDashboard');
+if(!primer.includes('dm-startup-spinner')||!primer.includes('только схему')||!overview.includes('dm-startup-ready'))throw Error('dashboard cold start must show loading without faking traffic');
+if(!cold.includes('},2800)')||!cold.includes('},14000)')||!cold.includes('data-dm-startup-error')||!cold.includes("'Повторить'"))throw Error('cold startup must exit loading with a retry');
+if(cold.includes('callLog('))throw Error('initial dashboard status must not compete with the log RPC');

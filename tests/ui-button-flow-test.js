@@ -185,7 +185,7 @@ async function testCachedReadOnly(){
 }
 async function testInitialStatusDuringJob(){
   let route='dashboard',timer,delayMs,drawn=[],requests=0,mapReads=0;
-  const root={},ctx={window:{dmCurrentRoot:root,setTimeout:(fn,ms)=>{timer=fn;delayMs=ms;return 1;},clearTimeout:()=>{}},state:{busy:true,jobRunning:true,catalogLoading:true},document:{activeElement:{tagName:'INPUT'}},
+  const root={querySelector:()=>null},ctx={window:{dmCurrentRoot:root,setTimeout:(fn,ms)=>{timer=fn;delayMs=ms;return 1;},clearTimeout:()=>{}},state:{busy:true,jobRunning:true,catalogLoading:true},document:{activeElement:{tagName:'INPUT'}},
     rootAlive:()=>true,currentRoute:()=>route,ensureStatusPromise:r=>{requests++;return Promise.resolve({ok:true,route:r,dnscrypt_engine:ctx.engine});},
     callLog:(lines,search,mode)=>{if(lines!==48||search!==''||mode!=='flow')throw Error('wrong initial map request');mapReads++;return Promise.resolve({ok:true});},
     applyStatusToCurrentRoot:(st,r)=>drawn.push([st,r]),startPageBackgroundTasks:()=>{root.__dmInitialFlow=null;},scheduleRouteWarmup:()=>{}};
@@ -195,7 +195,7 @@ async function testInitialStatusDuringJob(){
     ctx.engine=engine;route=tab;ctx.scheduleBackgroundStatus(root,true);timer();await delay();
     const last=drawn.pop();if(!last||last[0].dnscrypt_engine!==engine||last[1]!==tab)throw Error('initial status blocked on '+engine+'/'+tab);
   }
-  if(mapReads!==2)throw Error('initial DNS map must prefetch once per dashboard entry');
+  if(mapReads!==0)throw Error('initial DNS map must wait for real dashboard status');
   ctx.scheduleBackgroundStatus(root,false);timer();await delay();if(drawn.length)throw Error('background refresh interrupted an active action');
   ctx.window.dmSoftSwitch=true;route='dashboard';ctx.scheduleBackgroundStatus(root,true);if(delayMs!==0)throw Error('page status not requested immediately');const before=requests;route='time';timer();await delay();if(requests!==before)throw Error('left page still fetched status');
 }
