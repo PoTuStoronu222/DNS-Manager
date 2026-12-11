@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.88
+# Version: 3.30.89
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.88"
+VERSION="3.30.89"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.88"
+SELF_VERSION="3.30.89"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6871,7 +6871,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.88
+// DNS Manager LuCI common module version: 3.30.89
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7442,9 +7442,9 @@ function injectStyle(root){
     '@keyframes dm-route-settle{from{opacity:.82;transform:translateY(7px)}to{opacity:1;transform:none}}'+
     '.dm-load-bars i:after{content:"";position:absolute;inset:0 auto 0 0;width:44%;background:linear-gradient(90deg,transparent,#668dda35,transparent);animation:dm-load-sweep 2.1s var(--dm-motion-ease) infinite}.dm-load-bars i:nth-child(2):after{animation-delay:.18s}.dm-load-bars i:nth-child(3):after{animation-delay:.34s}'+
     '@keyframes dm-load-sweep{from{transform:translateX(-110%);opacity:0}25%,64%{opacity:1}to{transform:translateX(240%);opacity:0}}'+
-    '.dm-dashboard :is(button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow,.dm-flow-follow,.dm-design-link,.dm-mobile-link,details>summary,.dm-device-dns-option,input,select,textarea),#modal_overlay>.modal.dm-animated-dialog button{transition-property:transform,box-shadow,border-color,background-color,color,opacity;transition-duration:var(--dm-motion-control);transition-timing-function:var(--dm-motion-ease)}'+
-    '@media(hover:hover) and (pointer:fine){.dm-dashboard :is(button,.dm-design-link,.dm-mobile-link,details>summary,.dm-device-dns-option):hover:not(:disabled):not([aria-disabled="true"]),#modal_overlay>.modal.dm-animated-dialog button:hover:not(:disabled){transform:translateY(-1px)}}'+
-    '.dm-dashboard :is(button,.dm-design-link,.dm-mobile-link,details>summary,.dm-device-dns-option):active:not(:disabled):not([aria-disabled="true"]),#modal_overlay>.modal.dm-animated-dialog button:active:not(:disabled){transform:translateY(1px) scale(.989)}'+
+    '.dm-wrap.dm-dashboard :is(button,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow,.dm-flow-follow,.dm-design-link,.dm-mobile-link,details>summary,.dm-device-dns-option,input,select,textarea),#modal_overlay>.modal.dm-animated-dialog button{transition-property:transform,box-shadow,border-color,background-color,color,opacity;transition-duration:var(--dm-motion-control);transition-timing-function:var(--dm-motion-ease)}'+
+    '@media(hover:hover) and (pointer:fine){.dm-wrap.dm-dashboard :is(button,.dm-design-link,.dm-mobile-link,details>summary,.dm-device-dns-option):hover:not(:disabled):not([aria-disabled="true"]),#modal_overlay>.modal.dm-animated-dialog button:hover:not(:disabled){transform:translateY(-1px)}}'+
+    '.dm-wrap.dm-dashboard :is(button,.dm-design-link,.dm-mobile-link,details>summary,.dm-device-dns-option):active:not(:disabled):not([aria-disabled="true"]),#modal_overlay>.modal.dm-animated-dialog button:active:not(:disabled){transform:translateY(1px) scale(.989)}'+
     '.dm-dashboard :is(.dm-design-link,.dm-mobile-link)[aria-current="page"]{box-shadow:inset 3px 0 color-mix(in srgb,currentColor 44%,transparent)}'+
     '.dm-dashboard :is(.dm-design-icon,.dm-mobile-icon),.dm-dashboard .dm-fold>summary:before{transition:transform var(--dm-motion-control) var(--dm-motion-ease),color var(--dm-motion-fade) ease}'+
     '.dm-dashboard button.dm-pending,.dm-dashboard .dm-setting-saving{background-image:linear-gradient(112deg,transparent 36%,#5197e21c 53%,transparent 70%);background-size:230% 100%;animation:dm-action-sweep 2.15s linear infinite}'+
@@ -7458,7 +7458,7 @@ function injectStyle(root){
     '@supports (interpolate-size:allow-keywords) and selector(details::details-content){.dm-dashboard :is(.dm-fold,.dm-flow-details,.dm-mobile-more){interpolate-size:allow-keywords}.dm-dashboard :is(.dm-fold,.dm-flow-details,.dm-mobile-more)::details-content{block-size:0;overflow:clip;opacity:0;transition:block-size .50s var(--dm-motion-ease),opacity .38s ease,content-visibility .50s allow-discrete}.dm-dashboard :is(.dm-fold,.dm-flow-details,.dm-mobile-more)[open]::details-content{block-size:auto;opacity:1}.dm-dashboard .dm-mobile-more::details-content{overflow:visible}}'+
     '@supports not ((interpolate-size:allow-keywords) and selector(details::details-content)){.dm-dashboard :is(.dm-fold,.dm-flow-details,.dm-mobile-more)[open]>:not(summary){animation:dm-feedback-in .48s var(--dm-motion-ease)}}'+
     '}'+
-    '@media(prefers-reduced-motion:reduce){.dm-dashboard :is(button,details>summary,.dm-fold>summary:before,.dm-design-link,.dm-mobile-link,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow,.dm-flow-follow,.dm-device-dns-option,input,select,textarea),#modal_overlay>.modal.dm-animated-dialog,#modal_overlay>.modal.dm-animated-dialog button{transition:none!important;animation:none!important;transform:none!important}.dm-dashboard .dm-fold>summary:before,.dm-dashboard .dm-mem-fill{transition:none!important}}';
+    '@media(prefers-reduced-motion:reduce){.dm-wrap.dm-dashboard :is(button,details>summary,.dm-fold>summary:before,.dm-design-link,.dm-mobile-link,.dm-toggle-card,.dm-catalog-family,.dm-flow-logrow,.dm-flow-follow,.dm-device-dns-option,input,select,textarea),#modal_overlay>.modal.dm-animated-dialog,#modal_overlay>.modal.dm-animated-dialog button{transition:none!important;animation:none!important;transform:none!important}.dm-dashboard .dm-fold>summary:before,.dm-dashboard .dm-mem-fill{transition:none!important}}';
   root.appendChild(E('style',{},css));
 }
 
@@ -11773,7 +11773,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.88
+// DNS Manager LuCI version: 3.30.89
 return view.extend({
   load: DM.load,
   render: DM.render,
