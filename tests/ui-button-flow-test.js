@@ -1,5 +1,5 @@
 'use strict';
-const fs=require('fs'), vm=require('vm');
+const fs=require('fs'), vm=require('vm'), assert=require('node:assert/strict');
 const source=fs.readFileSync(process.argv[2],'utf8');
 function extract(start,end){const a=source.indexOf(start),b=source.indexOf(end,a);if(a<0||b<0)throw Error('missing '+start);return source.slice(a,b);}
 {
@@ -48,23 +48,36 @@ const delay=()=>new Promise(resolve=>setTimeout(resolve,20));
 async function testCatalogPageStartAndStop(){
   for(const crypt of [false,true]){
     const calls=[],state={busy:false,jobRunning:false,pageNotice:{}},root={};
-    const ctx={state,catalogFamilyKey:()=>'',catalogCategory:()=> 'grouped:country-us:all',callCatalog:(selector,offset)=>{if(selector!=='grouped:country-us:all')throw Error('wrong filters');return Promise.resolve({ok:true,total:49,servers:offset===0?[{id:'one'},{id:'two'},{id:'bad/id'}]:[{id:'three'}]});},window:{dmState:{},dmCatalog:{servers:[{id:'one'},{id:'two'},{id:'bad/id'}]}},renderCatalog:()=>{},renderOverview:()=>{},refresh:()=>Promise.resolve(),withRpcError:(s,e)=>s+e.message,
+    const ctx={state,catalogFamilyKey:()=>'',catalogCategory:()=> 'grouped:country-us:all',callCatalog:(selector,offset)=>{if(selector!=='grouped:country-us:all')throw Error('wrong filters');return Promise.resolve({ok:true,total:49,servers:offset===0?[{id:'one'},{id:'two'},{id:'bad/id'}]:[{id:'three'}]});},window:{dmState:{},dmCatalog:{servers:[{id:'one'},{id:'two'},{id:'bad/id'}]}},renderCatalog:()=>{},renderOverview:()=>{},refresh:()=>Promise.resolve(),withRpcError:(s,e)=>s+(e?e.message:''),backgroundRequest:fn=>Promise.resolve().then(fn),setTimeout:fn=>fn,clearTimeout:()=>{},
       callDnscryptCancel:()=>{calls.push('stop-crypt');return Promise.resolve({ok:true});},callTestPageCancel:()=>{calls.push('stop-https');return Promise.resolve({ok:true});},
       callDnscryptLatencies:ids=>{calls.push('start-crypt:'+ids);return Promise.resolve({ok:true});},callTestPage:ids=>{calls.push('start-https:'+ids);return Promise.resolve({ok:true,job:'test_page'});},
       callTestAll:()=>{throw Error('catalog must not check the entire catalog');},waitDnsHealth:()=>new Promise(()=>{}),pollJob:()=>{}};
     vm.createContext(ctx);vm.runInContext(extract('function catalogFilterCheckActive(){','function resumeDnscryptCatalogLatency(root){'),ctx);
     vm.runInContext(extract('function testAll(root,origin){','function testOne(id,root,origin,done){'),ctx);
     if(crypt)ctx.refreshDnscryptCatalogLatency(root);else ctx.testAll(root,'catalog');
-    await delay();ctx.stopCatalogCheck(root,crypt);await delay();
+    await ctx.stopCatalogCheck(root,crypt); // Preparing: no early cancel.
+    await delay();
+    await Promise.all([ctx.stopCatalogCheck(root,crypt),ctx.stopCatalogCheck(root,crypt)]);
+    assert.equal(state.catalogStopping,'draining');
     const prefix=crypt?'crypt':'https';
     if(calls.join(',')!=='start-'+prefix+':one,two,three,stop-'+prefix||!state.catalogStopping)throw Error('catalog page start/stop routed incorrectly: '+calls);
+    const deadline=state.catalogStopRequest.timer;
+    deadline();
+    assert.equal(state.catalogStopping,false);
+    assert.match(state.pageNotice.catalog,/можно повторить/);
+    await ctx.stopCatalogCheck(root,crypt);
+    const stale=state.catalogStopRequest.timer;
+    ctx.clearCatalogStop();
+    stale();
+    assert.equal(state.catalogStopping,false);
+    assert.equal(state.pageNotice.catalog,'');
   }
 }
 async function testCatalogFinalProgress(){
   for(const outcome of ['done','stopped','failed']){
     const cancelled=outcome==='stopped';let final;
     const state={busy:false,jobRunning:false,pageNotice:{}},root={};
-    const ctx={state,window:{dmState:{},setTimeout},catalogCategory:()=> 'grouped:native:all',callCatalog:()=>Promise.resolve({servers:[{id:'one'},{id:'two'}],total:1}),callDnscryptLatencies:()=>Promise.resolve({ok:true,job:'health'}),callJob:()=>Promise.resolve({status:'done',result:outcome==='done'?'ok':'fail',cancelled:cancelled?'1':'0',progress_done:'2',progress_total:'2',progress_ok:'1',progress_fail:'1'}),renderCatalog:()=>{},paintCatalogProgress:()=>{},refresh:()=>Promise.resolve(),Error,Promise};
+    const ctx={state,backgroundRequest:fn=>Promise.resolve().then(fn),window:{dmState:{},setTimeout},catalogCategory:()=> 'grouped:native:all',callCatalog:()=>Promise.resolve({servers:[{id:'one'},{id:'two'}],total:1}),callDnscryptLatencies:()=>Promise.resolve({ok:true,job:'health'}),callJob:()=>Promise.resolve({status:'done',result:outcome==='done'?'ok':'fail',cancelled:cancelled?'1':'0',progress_done:'2',progress_total:'2',progress_ok:'1',progress_fail:'1'}),renderCatalog:()=>{},paintCatalogProgress:()=>{},refresh:()=>Promise.resolve(),Error,Promise};
     vm.createContext(ctx);
     vm.runInContext(extract('function updateDnscryptCatalogProgress(root,j){','function dnscryptCatalogCard(d,root,draft,nativeOnly){'),ctx);
     vm.runInContext(extract('function waitDnsHealth(r,longJob,onProgress){','function renderDnscryptDiagnostic(root){'),ctx);
@@ -110,7 +123,7 @@ async function testBadgeWithoutDuration(){
 async function testPollNavigation(){
   const root={__dmRoute:'dashboard'},newState={ntp_preset:'new'},oldState={slots:[]};let done=false;
   const ctx={state:{busy:false,jobRunning:true,checking:{x:{}},pageNotice:{}},window:{dmState:newState,dmCurrentRoot:root},currentRoute:()=> 'time',statusDetail:()=>0,callJob:()=>Promise.resolve({status:'done',result:'ok'}),callStatus:()=>Promise.resolve(oldState),render:()=>{},setAction:()=>{},setTimeout,stripAnsi:x=>x,rpcErrorText:()=>''};
-  vm.createContext(ctx);vm.runInContext(extract('function pollJob(root,job,meta,done){','function resumeRunningProfile(root){'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function clearCatalogStop(){','function stopCatalogCheck(root,crypt){')+extract('function pollJob(root,job,meta,done){','function resumeRunningProfile(root){'),ctx);
   ctx.pollJob(root,'test_current',{mode:'current'},()=>{done=true;});await delay();
   if(!done||ctx.window.dmState!==newState||ctx.state.jobRunning||Object.keys(ctx.state.checking).length)throw Error('late job status replaced another route');
 }
@@ -118,7 +131,7 @@ async function testLongCatalogProgress(total,statusFails){
   let calls=0,completed;const finished=new Promise(resolve=>{completed=resolve;});
   const state={busy:false,jobRunning:true,checking:{},pageNotice:{},activeTab:'catalog',catalogLoaded:true,fullTest:{status:'RUNNING',origin:'catalog'},catalogProgress:null};
   const ctx={state,window:{dmState:{},dmCatalog:{total:3}},currentRoute:()=> 'catalog',statusDetail:()=>0,callJob:()=>Promise.resolve(++calls<205?{status:'running',output:'Промежуточный результат: проверено 0 из '+total+' | работают 0 | ошибки 0'}:{status:'done',result:'ok',progress_done:String(total),progress_total:String(total),progress_ok:String(total),progress_fail:'0'}),callStatus:()=>statusFails?Promise.reject(Error('status timeout')):Promise.resolve({}),render:()=>{},renderCatalog:()=>{},paintCatalogProgress:()=>{},loadCatalog:()=>{completed();},setAction:()=>{},setTimeout:f=>setImmediate(f),stripAnsi:x=>x,rpcErrorText:()=>''};
-  vm.createContext(ctx);vm.runInContext(extract('function pollJob(root,job,meta,done){','function resumeRunningProfile(root){'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function clearCatalogStop(){','function stopCatalogCheck(root,crypt){')+extract('function pollJob(root,job,meta,done){','function resumeRunningProfile(root){'),ctx);
   ctx.pollJob({},'test_all',{mode:'all',origin:'catalog'});await Promise.race([finished,new Promise((_,reject)=>setTimeout(()=>reject(Error('catalog poll did not finish')),3000))]);
   if(calls!==205||state.fullTest.status!=='DONE'||state.catalogProgress.total!==total||state.catalogProgress.done!==total||state.catalogProgress.fail!==0)throw Error('long catalog check stopped early or reported wrong counts');
 }
@@ -272,7 +285,7 @@ async function testRegionalConnectionLoss(){
 }
 async function testProfileMissingJob(){
   const ctx={state:{busy:true,jobRunning:true,checking:{},pageNotice:{}},window:{dmState:{}},setAction:()=>{},render:()=>{}};
-  vm.createContext(ctx);vm.runInContext(extract('function pollJob(root,job,meta,done){','function resumeRunningProfile(root){'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function clearCatalogStop(){','function stopCatalogCheck(root,crypt){')+extract('function pollJob(root,job,meta,done){','function resumeRunningProfile(root){'),ctx);
   ctx.pollJob({},'',{mode:'profile'});
   if(ctx.state.busy||ctx.state.jobRunning||!ctx.state.pageNotice.profiles)throw Error('missing profile job left interface locked');
 }
@@ -281,7 +294,7 @@ async function testJobTransientError(){
   const ctx={state:{busy:false,jobRunning:true,checking:{item:{}},pageNotice:{}},window:{dmState:{}},setAction:()=>{},render:()=>{},
     setTimeout:fn=>queue.push(fn),currentRoute:()=> 'slots',statusDetail:()=>0,callStatus:()=>Promise.resolve({ok:true}),
     callJob:()=>{calls++;if(calls===13)return Promise.reject(Error('temporary'));if(calls===14)return Promise.resolve({ok:false,error:'temporary'});return Promise.resolve(calls<15?{status:'running'}:{status:'done',result:'ok'});}};
-  vm.createContext(ctx);vm.runInContext(extract('function pollJob(root,job,meta,done){','function resumeRunningProfile(root){'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function clearCatalogStop(){','function stopCatalogCheck(root,crypt){')+extract('function pollJob(root,job,meta,done){','function resumeRunningProfile(root){'),ctx);
   ctx.pollJob({},'test_one',{mode:'one',dns_id:'item'},(st,j)=>{finished=j;});
   for(let i=0;i<16&&!finished;i++){await delay();if(queue.length)queue.shift()();}
   await delay();
@@ -304,7 +317,7 @@ async function testUninstallUnresponsiveStatus(){
 async function testProfileStatus(){
   const st={regional_mode:'isp',slots:[]};let dohCalls=0,rendered=null;
   const ctx={state:{busy:true,jobRunning:true,checking:{},pageNotice:{},profileProgress:{}},window:{dmState:{}},setAction:()=>{},profileName:x=>x,stripAnsi:x=>x,profileProgressUpdate:()=>{},renderProfiles:()=>{},currentRoute:()=> 'doh',callJob:()=>Promise.resolve({status:'done',result:'ok'}),callDohStatus:()=>{dohCalls++;return Promise.resolve(st);},callStatus:()=>{throw Error('wrong status route');},render:(root,s)=>{rendered=s;},setTimeout};
-  vm.createContext(ctx);vm.runInContext(extract('function pollJob(root,job,meta,done){','function resumeRunningProfile(root){'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function clearCatalogStop(){','function stopCatalogCheck(root,crypt){')+extract('function pollJob(root,job,meta,done){','function resumeRunningProfile(root){'),ctx);
   ctx.pollJob({},'profile',{mode:'profile',profile:'clean'});await delay();
   if(dohCalls!==1||!rendered||rendered.regional_mode!=='isp')throw Error('regional mode lost after profile apply');
 }
@@ -547,7 +560,7 @@ async function testRegionalSelection(){
 async function testSettingToggle(){
   const calls=[],state={busy:false,jobRunning:false,busySetting:''};
   const ctx={state,E:(tag,attrs,children)=>({tag,attrs,children}),badge:(kind,label)=>({kind,label}),settingFeedback:()=>null,setSetting:(...args)=>calls.push(args)};
-  vm.createContext(ctx);vm.runInContext(extract('function settingToggle(root,title,desc,enabled,key,disabled,disabledReason,statusText){','function watchdogCard(root,st){'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function settingToggle(','function watchdogCard(root,st){'),ctx);
   let card=ctx.settingToggle({},'Проверка','Описание',false,'watchdog',false),button=card.children[0];
   if(button.tag!=='button'||button.attrs.disabled||button.attrs['aria-pressed']!=='false')throw Error('setting toggle is not an accessible button');
   button.attrs.click();if(calls.length!==1||calls[0][0]!=='watchdog'||calls[0][1]!==1)throw Error('setting toggle did not enable DNS checking');
@@ -604,7 +617,7 @@ async function testPoolSelectionRefresh(){
   let dohCalls=0,completed=false;const st={dnscrypt_engine:'dnscrypt-proxy2',dnscrypt_servers:['new']},root={__dmRoute:'slots'};
   const ctx={state:{busy:true,jobRunning:true,checking:{},pageNotice:{}},window:{dmState:{},dmCurrentRoot:root},currentRoute:()=> 'slots',statusDetail:()=>0,
     callJob:()=>Promise.resolve({status:'done',result:'ok'}),callDohStatus:()=>{dohCalls++;return Promise.resolve(st);},callStatus:()=>Promise.resolve({}),render:()=>{},setAction:()=>{},setTimeout,stripAnsi:x=>x,rpcErrorText:()=>''};
-  vm.createContext(ctx);vm.runInContext(extract('function pollJob(root,job,meta,done){','function resumeRunningProfile(root){'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function clearCatalogStop(){','function stopCatalogCheck(root,crypt){')+extract('function pollJob(root,job,meta,done){','function resumeRunningProfile(root){'),ctx);
   ctx.pollJob(root,'profile',{mode:'server',origin:'doh'},()=>{completed=true;});await delay();
   if(!completed||dohCalls!==1||ctx.window.dmState!==st)throw Error('server selection did not refresh pool status');
 }
@@ -612,13 +625,13 @@ async function testRunningProfileTimeout(){
   const state={busy:true,jobRunning:true,checking:{},pageNotice:{},profileProgress:{}};
   const ctx={state,window:{dmState:{}},setAction:()=>{},profileName:x=>x,stripAnsi:x=>x,profileProgressUpdate:()=>{},renderProfiles:()=>{},currentRoute:()=> 'doh',
     callJob:()=>Promise.resolve({status:'running',started:String(Math.floor(Date.now()/1000)-1000)}),callDohStatus:()=>Promise.resolve({}),render:()=>{},setTimeout};
-  vm.createContext(ctx);vm.runInContext(extract('function pollJob(root,job,meta,done){','function resumeRunningProfile(root){'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function clearCatalogStop(){','function stopCatalogCheck(root,crypt){')+extract('function pollJob(root,job,meta,done){','function resumeRunningProfile(root){'),ctx);
   ctx.pollJob({},'profile',{mode:'profile',profile:'clean'});await delay();
   if(state.busy||state.jobRunning||!state.pageNotice.profiles.includes('может продолжаться'))throw Error('running profile timeout reported as definite failure');
 }
 async function testDnscryptCatalogNativeLatency(){
   const ctx={badge:(kind,label)=>({kind,label})};vm.createContext(ctx);
-  vm.runInContext(extract('function dnscryptCatalogBadge(st,id){','function renderCatalog(root){'),ctx);
+  vm.runInContext(extract('function dnscryptCatalogBadge(st,id){','function renderCatalog(root,arrival){'),ctx);
   const st={dnscrypt_running:1,dnscrypt_servers:['cloudflare','google'],dnscrypt_catalog_results:JSON.stringify({cloudflare:42,google:99})};
   if(ctx.dnscryptCatalogBadge(st,'google').label!=='99 мс · последний замер')throw Error('native DNSCrypt latency missing');
   st.dnscrypt_catalog_results=JSON.stringify({cloudflare:42,google:99,broken:-1});if(ctx.dnscryptCatalogBadge(st,'broken').label!=='недоступен')throw Error('failed DNS shown as available');
@@ -785,11 +798,23 @@ async function testBrowserDnsControls(){
   for(const engine of ['https-dns-proxy','dnscrypt-proxy2'])for(const enabled of [false,true]){
     const calls=[],buttons=[],cards=[],root={},state={busy:false,jobRunning:false};
     const ctx={root,state,st:{dnscrypt_engine:engine,browser_dns:enabled,browser_dns_loaded:enabled},e:{appendChild(x){cards.push(x)}},yes:v=>!!v,E:(tag,attrs,children)=>({tag,attrs,children}),card:(title,children)=>({title,children}),badge:(kind,label)=>({kind,label}),settingFeedback:()=>null,setSetting:(name,value)=>calls.push([name,value]),btn:(label,cls,click,attrs)=>{buttons.push({label,click,attrs});return {};}};
-    vm.createContext(ctx);vm.runInContext(extract('function pendingSettingChoice(', 'function setSettingFeedback('),ctx);vm.runInContext(code,ctx);
-    if(buttons.length!==2||buttons[0].attrs.disabled!==enabled||buttons[1].attrs.disabled!==!enabled)throw Error('browser DNS state mismatch');
+    vm.createContext(ctx);
+    vm.runInContext(extract('function settingToggle(', 'function watchdogCard(')+extract('function pendingSettingChoice(', 'function setSettingFeedback('),ctx);
+    vm.runInContext(code,ctx);
+    const toggle=cards[0].children[0].children[0];
+    assert.equal(toggle.attrs['aria-pressed'],String(enabled));
+    assert.equal(buttons.length,0);
     const hint=cards[0].children.map(x=>typeof x.children==='string'?x.children:'').join(' ');
-    if(hint.includes('DNSCrypt сам подсказывает Firefox')!==(engine==='dnscrypt-proxy2'))throw Error('browser DNS engine hint mismatch');
-    buttons[enabled?1:0].click();if(JSON.stringify(calls)!==JSON.stringify([['browser_dns',enabled?0:1]]))throw Error('browser DNS action mismatch');
+    assert.equal(hint.includes('DNSCrypt сам подсказывает Firefox'),engine==='dnscrypt-proxy2');
+    toggle.attrs.click();
+    assert.deepEqual(calls,[['browser_dns',enabled?0:1]]);
+    if(enabled){
+      ctx.st.browser_dns_loaded=false;
+      vm.runInContext(code,ctx);
+      assert.equal(buttons.length,1);
+      buttons[0].click();
+      assert.deepEqual(calls,[['browser_dns',0],['browser_dns',1]]);
+    }
   }
 }
 async function testDnscryptAutoCatalogNetworkControls(){
@@ -944,7 +969,7 @@ function testCustomCatalogFormsMatchEngine(){
     btn:()=>null,E:(tag,attrs,children)=>({tag,attrs,children,appendChild(){},addEventListener(){}})
   };
   vm.createContext(ctx);
-  vm.runInContext(extract('function customDohForm(','function customDnscryptForm(')+extract('function renderCatalog(root){','// Group only known catalog entries'),ctx);
+  vm.runInContext(extract('function customDohForm(','function customDnscryptForm(')+extract('function renderCatalog(root,arrival){','// Group only known catalog entries'),ctx);
   for(const [engine,expected] of [['https-dns-proxy',['Добавить свой DoH']],['dnscrypt-proxy2',['Добавить свой DoH','Добавить свой DNSCrypt']]]){
     nodes=[];ctx.window.dmState={dnscrypt_engine:engine};
     ctx.renderCatalog({querySelector:()=>pane});

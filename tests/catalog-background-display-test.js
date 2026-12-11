@@ -51,7 +51,8 @@ async function testResumedDnscrypt(){
     const ctx=vm.createContext({state,window:{dmState:{dnscrypt_engine:'dnscrypt-proxy2'}},
       callJob:async()=>({name:'dnscrypt_catalog',status:'running'}), waitDnsHealth:async()=>result,
       renderCatalog:()=>{},refresh:()=>{}});
-    vm.runInContext(src.slice(start,end),ctx);
+    const clear=src.indexOf('function clearCatalogStop(){');
+    vm.runInContext(src.slice(clear,src.indexOf('function stopCatalogCheck(',clear))+src.slice(start,end),ctx);
     ctx.resumeDnscryptCatalogLatency({});
     await new Promise(resolve=>setImmediate(resolve));
     if(state.dnscryptCatalogResult!==want||state.busy||!!state.pageNotice.catalog!==(want==='failed'))throw Error('wrong resumed DNSCrypt result: '+want);

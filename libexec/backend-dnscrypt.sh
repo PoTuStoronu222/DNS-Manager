@@ -845,7 +845,7 @@ diagnostic_start() {
 diagnostic_cancel() {
     cat >/dev/null
     if [ "$(sed -n 's/^name=//p' "$JOB_DIR/health/state" 2>/dev/null | tail -n1)" = dnscrypt_catalog ] && [ "$(sed -n 's/^status=//p' "$JOB_DIR/health/state" 2>/dev/null | tail -n1)" = running ]; then
-        : > "$JOB_DIR/health/cancel"
+        : > "$JOB_DIR/health/cancel" || { error "Не удалось записать запрос остановки"; return; }
     fi
     printf '{"ok":true}\n'
 }
