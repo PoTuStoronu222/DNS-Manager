@@ -9568,7 +9568,7 @@ function renderDeviceDns(root,st){
   var e=root.querySelector('#dm-devices');if(!e)return;e.innerHTML='';
   if(st.dnscrypt_engine==='dnscrypt-proxy2'){
     var inventory=window.dmLanDevices||{}, devices=Array.isArray(inventory.devices)?inventory.devices:[];
-    var content=[E('p',{'class':'dm-hint'},'В DNS Manager для DNSCrypt нет индивидуальных привязок: запросы через роутер используют общий набор. Заданный на устройстве DNS может перехватываться правилами сети.')];
+    var content=[E('p',{'class':'dm-hint'},'В DNS Manager для DNSCrypt нет индивидуальных привязок: запросы к DNS роутера используют общий набор. Заданный на устройстве DNS может перехватываться правилами сети.')];
     if(!inventory.ok)content.push(E('p',{'class':'dm-hint'},'Не удалось получить список устройств LAN.'));
     else if(!devices.length)content.push(E('p',{'class':'dm-hint'},'Роутер пока не обнаружил устройства LAN.'));
     else devices.forEach(function(d){content.push(E('div',{'class':'dm-row'},[E('strong',{},String(d.name||'Устройство без имени')),E('span',{},String(d.ip||'—')+' · '+String(d.mac||'—'))]));});

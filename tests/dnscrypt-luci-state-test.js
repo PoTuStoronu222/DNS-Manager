@@ -85,7 +85,7 @@ for (const [fn, selector] of [['renderSlots', '#dm-slots'], ['renderDeviceDns', 
     assert(panel.children[0].children.some(x => x.attrs && x.attrs.class==='dm-pool-buttons'));
   } else {
     assert.match(panel.children[0].children[0].text, /DNS роутера/);
-    assert(panel.children[0].children.some(x => x.label === 'Обновить список'));
+    assert(panel.children[0].children.some(x => x.label === 'Обновить список устройств'));
   }
 }
 console.log('PASS: DNSCrypt profile and pooled servers do not inherit legacy slots');
