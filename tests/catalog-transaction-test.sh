@@ -67,10 +67,12 @@ reset(){
   printf '%s\n' 'bebas_unfiltered|clean|DOH|DNS|https://new-bebas.example/dns-query|all|QA' 'libredns_ads|adblock|DOH|DNS|https://new-libre.example/noads|all|QA' >> "$w/remote"
   printf '%s\n' 'opendns_standard|security|DOH|DNS|https://old-open.example/dns-query|all|QA' 'opendns_family|family|DOH|DNS|https://old-family.example/dns-query|all|QA' >> "$CATALOG_FILE"
   printf '%s\n' 'opendns_standard|security|DOH|DNS|https://new-open.example/dns-query|all|QA' 'opendns_family|family|DOH|DNS|https://new-family.example/dns-query|all|QA' >> "$w/remote"
+  sed -i 's/^# ENTRIES=6$/# ENTRIES=7/' "$CATALOG_FILE"
+  printf '%s\n' 'mullvad_all|family|DOH|DNS|https://old-mullvad.example/dns-query|all|QA' >> "$CATALOG_FILE"
   cat "$CATALOG_FILE" > "$w/original"
   printf 'original config\n' > "$CONFIG_FILE"
   for f in "$STATE_DIR/dns-test-results.conf" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
-    printf 'shecan|old\nastracat|old\nbebas_unfiltered|old\nlibredns_ads|old\nopendns_standard|old\nopendns_family|old\nother|keep\n' > "$f"
+    printf 'shecan|old\nastracat|old\nbebas_unfiltered|old\nlibredns_ads|old\nopendns_standard|old\nopendns_family|old\nmullvad_all|old\nother|keep\n' > "$f"
   done
   printf keep > "$CHECK_DIR/shecan"
   printf keep > "$CHECK_DIR/astracat"
@@ -78,6 +80,7 @@ reset(){
   printf keep > "$CHECK_DIR/libredns_ads"
   printf keep > "$CHECK_DIR/opendns_standard"
   printf keep > "$CHECK_DIR/opendns_family"
+  printf keep > "$CHECK_DIR/mullvad_all"
   fail=''; export fail
 }
 code(){
@@ -99,6 +102,7 @@ unchanged(){
   [ -f "$CHECK_DIR/libredns_ads" ]
 [ -f "$CHECK_DIR/opendns_standard" ]
 [ -f "$CHECK_DIR/opendns_family" ]
+[ -f "$CHECK_DIR/mullvad_all" ]
 }
 for failure in fetch malformed old backupdir backupcopy migration publish; do
   reset
@@ -134,6 +138,7 @@ grep -qx migrated "$CONFIG_FILE"
 [ ! -f "$CHECK_DIR/libredns_ads" ]
 [ ! -f "$CHECK_DIR/opendns_standard" ]
 [ ! -f "$CHECK_DIR/opendns_family" ]
+[ ! -f "$CHECK_DIR/mullvad_all" ]
 for f in "$STATE_DIR/dns-test-results.conf" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
   [ "$(cat "$f")" = 'other|keep' ]
 done

@@ -15,7 +15,7 @@ PERSIST_STATE_DIR="$tmp/persist"; DNS_CHECK_STAMP_DIR="$tmp/checks"; mkdir -p "$
 catalog_download() { cp catalogs/dns-8.8-FULL-CONFIG-CLEAN.conf "$1"; }
 log_msg() { :; }; err_msg() { :; }
 cp catalogs/dns-8.7-RU-NOSOCIAL.conf "$DNS_CATALOG"
-printf "%s\n" "SLOT_1='astracat'" "SLOT_2='bebas_unfiltered'" "SLOT_3='libredns_ads'" "SLOT_4='opendns_standard'" "SLOT_5='opendns_family'" "WATCHDOG_ENABLED='1'" > "$CONFIG_FILE"
+printf "%s\n" "SLOT_1='astracat'" "SLOT_2='bebas_unfiltered'" "SLOT_3='libredns_ads'" "SLOT_4='opendns_standard'" "SLOT_5='opendns_family'" "SLOT_6='magicdns'" "WATCHDOG_ENABLED='1'" > "$CONFIG_FILE"
 # Model installed rev.3 with the former URLs and existing per-server results.
 sed -e 's@^# DNSCATREV=.*@# DNSCATREV=3@' -e 's@^# ENTRIES=.*@# ENTRIES=120@' -e '/^pereval_free[|]/d' -e '/^dagami_luma[|]/d' \
     -e 's@https://unfiltered.dns.bebasid.com/dns-query@https://dns.bebasid.com/unfiltered@' \
@@ -23,10 +23,15 @@ sed -e 's@^# DNSCATREV=.*@# DNSCATREV=3@' -e 's@^# ENTRIES=.*@# ENTRIES=120@' -e
     -e 's@https://dns.opendns.com/dns-query@https://doh.opendns.com/dns-query@' \
     -e 's@https://familyshield.opendns.com/dns-query@https://doh.familyshield.opendns.com/dns-query@' \
     catalogs/dns-8.8-FULL-CONFIG-CLEAN.conf > "$DNS_CATALOG"
+retired="quic_best mafioznik mafioznik_xyz magicdns oszx meatdns mullvad_family mullvad_all"
+for id in $retired; do
+    printf "%s|clean|doh|Old DNS|https://%s.example/dns-query|any|old\n" "$id" "$id" >> "$DNS_CATALOG"
+done
 for f in "$TEST_RESULTS" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
     printf '%s\n' 'bebas_unfiltered|stale' 'libredns_ads|stale' 'opendns_standard|stale' 'opendns_family|stale' 'cloudflare_clean|keep' > "$f"
+    for id in $retired; do printf "%s|stale\n" "$id" >> "$f"; done
 done
-for id in bebas_unfiltered libredns_ads opendns_standard opendns_family cloudflare_clean; do
+for id in bebas_unfiltered libredns_ads opendns_standard opendns_family cloudflare_clean $retired; do
     printf '%s\n' '1796968800' > "$DNS_CHECK_STAMP_DIR/$id"
 done
 cp "$CONFIG_FILE" "$tmp/before"
@@ -41,8 +46,8 @@ awk -F'|' '
   $1=="opendns_family" && $2=="family" && $5=="https://familyshield.opendns.com/dns-query" {family++}
   $1=="18bit_cn" && $2=="adblock" {ads++}
   $1 ~ /^cira_/ && $6=="ca" && $4 ~ /\[CA\]$/ {canada++}
-  $7=="obsolete-endpoint" {old++}
-  END {exit !(luma==1 && standard==1 && family==1 && ads==1 && canada==3 && old==6)}
+  $1 ~ /^(quic_best|mafioznik|mafioznik_xyz|magicdns|oszx|meatdns|mullvad_family|mullvad_all)$/ {old++}
+  END {exit !(luma==1 && standard==1 && family==1 && ads==1 && canada==3 && old==0)}
 ' "$DNS_CATALOG"
 cmp "$CONFIG_FILE" "$tmp/before"
 grep -q '^bebas_unfiltered|clean|[^|]*|[^|]*|https://unfiltered.dns.bebasid.com/dns-query|' "$DNS_CATALOG"
@@ -55,8 +60,9 @@ done
 [ ! -e "$DNS_CHECK_STAMP_DIR/opendns_standard" ]
 [ ! -e "$DNS_CHECK_STAMP_DIR/opendns_family" ]
 [ -e "$DNS_CHECK_STAMP_DIR/cloudflare_clean" ]
+for id in $retired; do [ ! -e "$DNS_CHECK_STAMP_DIR/$id" ]; done
 # Old IDs survive; only the named, audited URL migrations may change.
-awk -F'|' 'NR==FNR {if ($1 !~ /^#/ && NF>=5 && $1!="cznic_odvr" && $1!="cznic_odvr_doh") {url[$1]=$5; count++}; next}
+awk -F'|' 'NR==FNR {if ($1 !~ /^#/ && NF>=5 && $1!="cznic_odvr" &&  $1!="cznic_odvr_doh" && $1 !~ /^(quic_best|mafioznik|mafioznik_xyz|magicdns|oszx|meatdns|mullvad_family|mullvad_all)$/) {url[$1]=$5; count++}; next}
   $1 in url {if ($1!="shecan" && $1!="bebas_unfiltered" && $1!="libredns_ads" && $1!="opendns_standard" && $1!="opendns_family" && $5!=url[$1]) bad=1; seen++}
   END {exit (bad || seen!=count)}' catalogs/dns-8.7-RU-NOSOCIAL.conf "$DNS_CATALOG"
 # The formerly shared Zapret endpoint moves selected slots to the new ID.
