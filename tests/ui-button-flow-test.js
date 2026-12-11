@@ -949,6 +949,7 @@ async function testVersionCheckBackground(){
   if(ctx.state.versionCheck.running||ctx.state.versionCheck.message!=='Тестовая ошибка'||ctx.state.versionCheck.type!=='error')throw Error('resumed check left loading or hid its failure');
   const current=Math.floor(Date.now()/1000);
   ctx.window.dmState={dnscrypt_engine:'dnscrypt-proxy2',hdp_version:'2.1.15',hdp_check_ok:1};
+  ctx.state.versionCheck={running:false,jobStarted:current-7,resultConfirmed:false};
   probe={ok:true,status:'done',result:'ok',started:current-7,finished:current,output:JSON.stringify({
     ok:true,version_engine:'dnscrypt-proxy2',manager_check_ok:1,luci_update_checked:1,catalog_check_ok:1,
     hdp_version:'2.1.15',hdp_check_ok:0,hdp_update_error:'Репозиторий не ответил',

@@ -11027,6 +11027,7 @@ function paintVersionCheckOnDashboard(root){
 function finishVersionCheck(root,result,error){
   var check=state.versionCheck;
   check.running=false;
+  check.resultConfirmed=!error;
   check.type='error';
   if(error)check.message=withRpcError('Результат проверки актуальности не подтверждён.',error);
   else if(!result||!result.ok)check.message=(result&&result.error)||'Проверка актуальности не выполнена.';
@@ -11110,7 +11111,7 @@ function resumeVersionCheck(root){
     }
     var finished=Number(j.finished);
     if((j.status==='done'||j.status==='failed')&&finished>0&&Date.now()/1000-finished<=600&&
-       (!state.versionCheck||!state.versionCheck.jobStarted||state.versionCheck.jobStarted!==Number(j.started))){
+       (!state.versionCheck||!state.versionCheck.resultConfirmed||!state.versionCheck.jobStarted||state.versionCheck.jobStarted!==Number(j.started))){
       state.versionCheck={running:false,jobStarted:Number(j.started)||0};
       finishVersionCheck(root,versionJobResult(j));
     }
