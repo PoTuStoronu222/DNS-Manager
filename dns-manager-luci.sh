@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.82
+# Version: 3.30.83
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.82"
+VERSION="3.30.83"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2297,7 +2297,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.82"
+SELF_VERSION="3.30.83"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6871,7 +6871,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.82
+// DNS Manager LuCI common module version: 3.30.83
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7074,6 +7074,22 @@ function stateBadge(status,pingValue){
   if(s==='RUNNING')return badge('dm-warn','проверяется…',true);
   if(!s)return badge('dm-off','нет данных');
   if(s==='OK')return badge('dm-ok',hasPing(pingValue)?ping(pingValue)+' · доступен':'ответ получен');
+  // A timeout, reset or 403 alone does not establish network filtering.
+  switch(s){
+  case 'HTTP_451': return badge('dm-bad','блокируется · HTTP 451');
+  case 'HTTP_401':
+  case 'HTTP_403': return badge('dm-bad','доступ отклонён · '+s.replace('_',' '));
+  case 'CURL_TIMEOUT': return badge('dm-bad','не отвечает · тайм-аут');
+  case 'CONNECTION_ERROR': return badge('dm-bad','ошибка соединения');
+  case 'CURL_ERROR': return badge('dm-bad','ошибка запроса');
+  case 'TLS_ERROR': return badge('dm-bad','ошибка TLS');
+  case 'DNS_ERROR':
+  case 'BOOTSTRAP_FAIL': return badge('dm-bad','не найден адрес сервера');
+  case 'BAD_DOH_RESPONSE': return badge('dm-bad','неверный ответ DoH');
+  case 'INTERNAL_TEST_QUERY_CREATE_FAIL': return badge('dm-warn','не удалось выполнить проверку');
+  default:
+    if(/^HTTP_[345][0-9]{2}$/.test(s))return badge('dm-bad','ошибка '+s.replace('_',' '));
+  }
   return badge('dm-bad','недоступен');
 }
 function settingName(n){ var m={watchdog:'Проверка DNS',watchdog_autoreplace:'Автозамена DNS',force:'Принудительный DNS',browser_dns:'Подсказка браузерам',encrypted_dns:'Не давать устройствам обходить блокировку',dnsmasq_perf:'Увеличенный кэш DNS',hdp_query_log:'Журнал запросов',dc_cache:'Кэш DNSCrypt',dc_cache_size:'Размер кэша DNSCrypt',dc_cache_ttl:'Время хранения DNSCrypt',dc_force_tcp:'Только TCP',dc_block_ipv6:'Блокировать IPv6-ответы',dc_block_unqualified:'Блокировать короткие имена',dc_block_undelegated:'Блокировать локальные домены',dc_query_log:'Журнал запросов'}; return m[n]||n; }
@@ -11727,7 +11743,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.82
+// DNS Manager LuCI version: 3.30.83
 return view.extend({
   load: DM.load,
   render: DM.render,

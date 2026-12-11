@@ -84,7 +84,27 @@ async function testBadgeWithoutDuration(){
   const ctx={badge:(kind,label)=>({kind,label}),ping:x=>x+' мс'};
   vm.createContext(ctx);vm.runInContext(extract('function hasPing(v){','function settingName(n){'),ctx);
   if(ctx.stateBadge('OK','-1').kind!=='dm-ok')throw Error('answer marked unavailable without timing');
-  if(ctx.stateBadge('BAD_DOH_RESPONSE','-1').kind!=='dm-bad')throw Error('bad answer not marked unavailable');
+  for(const [status,label,kind='dm-bad'] of [
+    ['HTTP_451','блокируется · HTTP 451'],
+    ['HTTP_403','доступ отклонён · HTTP 403'],
+    ['HTTP_401','доступ отклонён · HTTP 401'],
+    ['CURL_TIMEOUT','не отвечает · тайм-аут'],
+    ['CONNECTION_ERROR','ошибка соединения'],
+    ['CURL_ERROR','ошибка запроса'],
+    ['TLS_ERROR','ошибка TLS'],
+    ['DNS_ERROR','не найден адрес сервера'],
+    ['BOOTSTRAP_FAIL','не найден адрес сервера'],
+    ['BAD_DOH_RESPONSE','неверный ответ DoH'],
+    ['HTTP_503','ошибка HTTP 503'],
+    ['HTTP_302','ошибка HTTP 302'],
+    ['INTERNAL_TEST_QUERY_CREATE_FAIL','не удалось выполнить проверку','dm-warn'],
+    ['UNKNOWN','недоступен'],
+    ['HTTP_451_OTHER','недоступен'],
+  ]){
+    const shown=ctx.stateBadge(status,'-1');
+    if(shown.kind!==kind||shown.label!==label)throw Error('wrong DoH result for '+status+': '+JSON.stringify(shown));
+  }
+  if(ctx.stateBadge('RUNNING','-1').kind!=='dm-warn')throw Error('running test rendered as a failure');
   if(ctx.stateBadge('','').kind!=='dm-off')throw Error('untested DNS not marked unknown');
 }
 async function testPollNavigation(){
