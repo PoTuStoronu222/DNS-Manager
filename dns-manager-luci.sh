@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.97
+# Version: 3.30.98
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.97"
+VERSION="3.30.98"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2407,7 +2407,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.97"
+SELF_VERSION="3.30.98"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6028,16 +6028,26 @@ flow_dnsmasq_rows() {
                     if ($j ~ /^[1-9][0-9]*$/ && tag ~ /\[/) key=tag SUBSEP $j SUBSEP $(j+1)
                     j+=2
                 }
-                kind=$j; name=tolower($(j+1)); verb=$(j+2)
+                kind=$j; name=tolower($(j+1)); verb=$(j+2); value=$(j+3)
                 if (kind ~ /^query\[/ && verb=="from") {
                     addr=tolower($(j+3))
-                    if (key!="") delete devices[key]
+                    if (key!="") { delete devices[key]; delete aliases[key]; delete types[key] }
                     if (addr!="" && addr !~ /^(127\.|::ffff:127\.)/ && addr!="::1" && addr!="0:0:0:0:0:0:0:1") {
-                        if (key!="") devices[key]=name
+                        if (key!="") { devices[key]=name; types[key]=kind }
                         print
                     }
-                } else if (key!="" && key in devices && devices[key]==name &&
-                           ((kind=="forwarded" && verb=="to") || (kind ~ /^(cached(-stale)?|config|reply)$/ && verb=="is"))) print
+                } else if (key!="" && key in devices) {
+                    if (devices[key]==name) {
+                        if (kind=="forwarded" && verb=="to") print
+                        else if (kind ~ /^(cached(-stale)?|config|reply)$/ && verb=="is") {
+                            if (value=="<CNAME>") aliases[key]=1
+                            print
+                        }
+                    } else if (key in aliases && verb=="is" && kind ~ /^(cached(-stale)?|reply)$/) {
+                        if ((types[key]=="query[A]" && value ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) ||
+                            (types[key]=="query[AAAA]" && value ~ /:/ && value ~ /^[0-9a-fA-F:.]+$/)) print
+                    }
+                }
                 break
             }
         }
@@ -6981,7 +6991,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.97
+// DNS Manager LuCI common module version: 3.30.98
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -12022,7 +12032,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.97
+// DNS Manager LuCI version: 3.30.98
 return view.extend({
   load: DM.load,
   render: DM.render,

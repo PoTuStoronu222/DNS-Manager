@@ -28,6 +28,10 @@ cat >> "$tmp/dnsmasq.log" <<'LOG'
 dnsmasq[1]: 12 192.168.1.125/62276 forwarded dnsmasq-row-12 to 127.0.0.1#5053
 dnsmasq[1]: 12 192.168.1.125/62276 reply dnsmasq-row-12 is 93.184.216.34
 dnsmasq[1]: 12 192.168.1.125/62276 cached other-domain is 192.0.2.3
+dnsmasq[1]: 12 192.168.1.125/62276 reply dnsmasq-row-12 is <CNAME>
+dnsmasq[1]: 12 192.168.1.125/62276 reply edge.example is 192.0.2.7
+dnsmasq[1]: 12 192.168.1.125/62276 reply edge.example is 2001:db8::8
+dnsmasq[1]: 12 192.168.1.125/62277 reply edge.example is 192.0.2.9
 dnsmasq[2]: 12 192.168.1.125/62276 forwarded dnsmasq-row-12 to 127.0.0.1#5054
 dnsmasq[1]: forwarded dnsmasq-row-12 to 127.0.0.1#5056
 LOG
@@ -51,8 +55,10 @@ check() {
       const values=engine==="dnsmasq"?lines.filter(line=>line.includes("query[")).map(line=>line.match(/query\[A\] (\S+) from 192\.168\.1\.125$/)[1]):lines;
       if(lines.length) assert.deepEqual(values,Array.from({length:engine==="dnsmasq"?12:8},(_,i)=>engine+"-row-"+(i+(engine==="dnsmasq"?1:5))));
       if(engine==="dnsmasq"&&lines.length) {
-        assert.match(lines.at(-2),/forwarded dnsmasq-row-12 to 127\.0\.0\.1#5053$/);
-        assert.match(lines.at(-1),/reply dnsmasq-row-12 is 93\.184\.216\.34$/);
+        assert.match(lines.at(-4),/forwarded dnsmasq-row-12 to 127\.0\.0\.1#5053$/);
+        assert.match(lines.at(-3),/reply dnsmasq-row-12 is 93\.184\.216\.34$/);
+        assert.match(lines.at(-2),/reply dnsmasq-row-12 is <CNAME>$/);
+        assert.match(lines.at(-1),/reply edge\.example is 192\.0\.2\.7$/);
       }
     ' "$1" "$2" "$3"
 }
@@ -61,7 +67,7 @@ enabled=1; check dnscrypt enabled 8
 rm "$tmp/crypt.log"; check dnscrypt enabled 0
 engine=https-dns-proxy enabled=1 native=0; check dnsmasq disabled 0
 [ ! -e "$tmp/calls" ]
-native=1; check dnsmasq enabled 14
+native=1; check dnsmasq enabled 16
 [ "$(wc -l < "$tmp/calls")" -eq 1 ]
 echo 'DNS flow RPC: OK'
 
