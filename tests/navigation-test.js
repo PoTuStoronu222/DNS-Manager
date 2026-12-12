@@ -89,11 +89,11 @@ if(visible||modal.inert||hideCount!==1||backdrop.size||props.size||!nextTrigger.
 reduced=true;modCtx.showDnsModal('reduced',[]);
 if(cls.has('dm-dialog-enter'))throw Error('dialog ignores reduced motion');
 modCtx.hideDnsModal();if(visible||hideCount!==2||callbacks.length)throw Error('reduced-motion close must not wait');
-for(const part of ['--dm-motion-panel:','--dm-motion-control:',':not(#dm-page-title)','dm-load-bars','content-visibility 1.64s allow-discrete']){
+for(const part of ['--dm-motion-panel:','--dm-motion-control:',':not(#dm-page-title)','dm-section-load-track','content-visibility 1.64s allow-discrete']){
   if(!source.includes(part))throw Error('missing motion contract: '+part);
 }
 const motionDuration=(name)=>Number((source.match(new RegExp('--dm-motion-'+name+':([0-9]*\\.[0-9]+)s'))||[])[1]);
-if(!(motionDuration('panel')>=1.60&&motionDuration('panel')<=1.75&&motionDuration('control')<motionDuration('panel')))throw Error('route must settle gently and controls must respond sooner');
+if(!(motionDuration('panel')>=1.27&&motionDuration('panel')<=1.30&&motionDuration('control')<motionDuration('panel')))throw Error('route must settle gently and controls must respond sooner');
 const motionMs=(name)=>Math.round(Number(source.match(new RegExp(name+' ([0-9]*\\.[0-9]+)s'))?.[1])*1000);
 for(const [name,actual] of [['dm-route-switch',modCtx.dmRouteMotionMs],['dm-dialog-in',modCtx.dmDialogEnterMs],
   ['dm-shade-in',modCtx.dmDialogEnterMs],['dm-dialog-out',modCtx.dmDialogExitMs],['dm-shade-out',modCtx.dmDialogExitMs],

@@ -174,8 +174,20 @@ if(map.includes('__dmFlowPreview')||!resultRow.includes("E('a',")||/dm-startup-t
   if(state.catalogCountry!=='de')throw Error('country changed during loading');
 }
 
+{
+  const vm=require('vm');
+  const context={E:(tag,attrs,children)=>({tag,attrs,children})};
+  vm.createContext(context);
+  vm.runInContext(extract('function sectionLoadTrack(){','function renderOverviewLoading(root){'),context);
+  const routes=['doh','slots','devices','network','time','catalog','log'];
+  const labels=routes.map(context.sectionLoadingLabel);
+  if(new Set(labels).size!==routes.length||!labels.every(s=>s.startsWith('Загружаем ')&&s!=='Загружаем данные…'))throw Error('cold navigation must name the section being loaded');
+  const track=context.sectionLoadTrack();
+  if(track.attrs['aria-hidden']!=='true'||track.children.length!==1)throw Error('loading motion is decorative and must be a single line');
+}
+
 const cold=extract('function scheduleBackgroundStatus(root,initial){','function paintVersionCheckOnDashboard');
-if(!primer.includes('dm-startup-spinner')||!primer.includes('Запрашиваю состояние роутера.')||!overview.includes('dm-startup-ready'))throw Error('dashboard cold start must show loading without faking traffic');
+if(!primer.includes('sectionLoadTrack()')||!primer.includes('Запрашиваю состояние роутера.')||!overview.includes('dm-startup-ready'))throw Error('dashboard cold start must show loading without faking traffic');
 if(!cold.includes('},2800)')||!cold.includes('},14000)')||!cold.includes('data-dm-startup-error')||!cold.includes("'Повторить'"))throw Error('cold startup must exit loading with a retry');
 if(cold.includes('callLog('))throw Error('initial dashboard status must not compete with the log RPC');
 
