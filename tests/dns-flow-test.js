@@ -408,6 +408,29 @@ async function run(){
   assert.equal(queued.size,0);
   assert.equal(grid.attrs['data-pulse'],undefined);
   scope.window.matchMedia=media;
+  const summary=nodes['.dm-flow-details summary']={focus(opts){
+    assert.equal(opts.preventScroll,true);scope.document.activeElement=this;
+  }};
+  burstHistory.contains=el=>!!el&&burstHistory.children.includes(el);
+  for(const engine of ['dnscrypt','dnsmasq']){
+    scope.clearDnsFlowHistory(panel);
+    panel.attrs['data-dm-flow-engine']=engine;
+    const clientSample=ip=>{
+      const q='dnsmasq[32]: UDP 5 '+ip+'/4262 query[A] follow.test from '+ip;
+      return {ok:true,flow_engine:engine,query_status:'enabled',dnsmasq_log_enabled:1,dnscrypt_log_enabled:1,
+        dnsmasq_log:q,query_log:engine==='dnscrypt'?line1:q};
+    };
+    scope.paintDnsFlow(panel,clientSample('192.0.2.41'),true);
+    const row=activeHistoryRow();
+    scope.document.activeElement=row;
+    row.attrs.click({currentTarget:row});
+    scope.paintDnsFlow(panel,clientSample('192.0.2.42'),true);
+    assert.equal(panel.__dmDisplayedEvent.client,'192.0.2.41','manual reading remains stable');
+    burstHistory.querySelector('.dm-flow-history-title').children[0].attrs.click();
+    assert.equal(scope.document.activeElement,summary,'auto-selection must release the history focus lock');
+    scope.paintDnsFlow(panel,clientSample('192.0.2.42'),true);
+    assert.equal(panel.__dmDisplayedEvent.client,'192.0.2.42','auto-selection must resume live updates');
+  }
   console.log('DNS flow: OK');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

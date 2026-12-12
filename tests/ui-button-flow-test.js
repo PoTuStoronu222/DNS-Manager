@@ -480,6 +480,7 @@ async function testCustomDnsFeedback(){
 async function testBootstrapForm(){
   let sent=null, redraws=0, focus=0;
   const ctx={state:{busy:false,jobRunning:false},window:{dmState:{}},E:(tag,attrs,children)=>({tag,attrs,children,value:attrs.value||'',checked:Object.prototype.hasOwnProperty.call(attrs,'checked'),disabled:false,focus(){focus++;},addEventListener(k,f){this[k]=f;}}),btn:(label,klass,click,attrs)=>({tag:'button',attrs,label,click,setAttribute(k,v){this.attrs[k]=v;},classList:{toggle(){}}}),card:(title,children)=>({tag:'card',children}),foldSection:(key,summary,content)=>content,renderDoH:()=>{redraws++;},refresh:()=>Promise.resolve(),awaitSettingResult:r=>Promise.resolve(r),withRpcError:(s,e)=>s+e.message,callBootstrap:(m,a,ids,extra)=>{sent=[m,a,ids,extra];return Promise.resolve({ok:true});}};
+  ctx.URL=URL;
   vm.createContext(ctx);vm.runInContext(extract('var bootstrapPresets=[','function renderDoH(root,st){'),ctx);
   function form(st){
     const tree=ctx.renderBootstrap({},st||{});
@@ -495,6 +496,14 @@ async function testBootstrapForm(){
   modes[1].click();choices[0].children[0].checked=true;choices[0].children[0].change();choices[1].children[0].checked=true;choices[1].children[0].change();
   actions[0].value='https://invalid.example';actions[0].input();actions[1].click();
   if(sent||focus!==1||redraws!==0||ctx.state.bootstrapNotice.type!=='error')throw Error('invalid IP did not produce inline error and preserve form');
+  for(const ip of ['999.999.999.999','::::','1::2::3','::','0:0:0:0:0:0:0:1','01.1.1.1','127.0.0.1','224.1.2.3','0.1.2.3','[2001:db8::1]','2001:db8:1','2001:db8::11111']){
+    const priorFocus=focus;
+    actions[0].value='9.9.9.9,'+ip;actions[0].input();actions[1].click();
+    if(sent||focus!==priorFocus+1||redraws||ctx.state.bootstrapNotice.type!=='error'||actions[0].value!=='9.9.9.9,'+ip)throw Error('invalid bootstrap address accepted or draft lost: '+ip);
+  }
+  for(const ip of ['192.0.2.1','2001:DB8::1','2001:db8:1:2:3:4:5:6','fe80::a','1::']){
+    if(!ctx.bootstrapAddressValid(ip))throw Error('valid bootstrap address rejected: '+ip);
+  }
   actions[0].value='9.9.9.9,1.1.1.1';actions[0].input();
   if(f.actions[0].textContent!=='Выбрано 9 из 48 адресов')throw Error('unique address count is incorrect');
   modes[0].click();
@@ -956,6 +965,7 @@ async function testDnscryptCatalogCardActions(){
     E:(tag,attrs,children)=>({tag,attrs,children}),btn:(text,cls,click,attrs)=>({text,click,attrs}),
     refreshDnscryptCatalogLatency:(r,id)=>checks.push(id),saveDnscryptPoolDraft:()=>{},renderCatalog:()=>{}};
   vm.createContext(ctx);vm.runInContext(extract('function dnscryptCatalogBadge(st,id){','function updateDnscryptCatalogProgress(root,j){'),ctx);
+  vm.runInContext(extract('function isUserDnsRecord(', 'function dnscryptCatalogBadge('),ctx);
   vm.runInContext(extract('function dnscryptCatalogCard(d,root,draft,nativeOnly){','function resumeDnscryptCatalogLatency(root){'),ctx);
   const d={id:'server',name:'Server',url:'sdns://abc',category:'clean'};
   let actions=ctx.dnscryptCatalogCard(d,root,draft,false).children[4].children;
@@ -970,6 +980,34 @@ async function testDnscryptCatalogCardActions(){
   if(actions[1].text!=='Убрать из набора')throw Error('selected unavailable server cannot be removed');
   state.busy=true;state.dnscryptCatalogChecking=true;state.dnscryptCatalogId='server';actions=ctx.dnscryptCatalogCard(d,root,draft,false).children[4].children;
   if(actions[0].text!=='Проверяю…'||!actions[0].attrs.disabled)throw Error('checking state missing');
+  Object.assign(state,{busy:false,dnscryptCatalogChecking:false,dnscryptCatalogId:'',pageNotice:{},catalogCountry:'de'});
+  const custom={id:'custom_004',category:'custom',name:'Lab',url:'sdns://fixture'};
+  const remove=()=>ctx.dnscryptCatalogCard(custom,root,draft,true).children[4].children.find(b=>b.text==='Удалить');
+  assert.equal(remove().attrs.disabled,false);
+  draft.items.push(custom);
+  assert.equal(remove().attrs.disabled,true);
+  draft.items.pop();
+  ctx.window.dmState.dnscrypt_servers=[custom.id];
+  assert.equal(remove().attrs.disabled,true);
+  ctx.window.dmState.dnscrypt_servers=[];
+  let confirm, deleted=[], reply={ok:false,error:'Занят'};
+  Object.assign(ctx,{
+    confirmAction:(_title,_fields,cb)=>{confirm=cb;},
+    callDeleteCustomDns:id=>{deleted.push(id);return Promise.resolve(reply);},
+    awaitSettingResult:x=>x,setAction:()=>{},refresh:()=>{}
+  });
+  remove().click();
+  assert.equal(deleted.length,0);
+  confirm();
+  assert.equal(state.pageNotice.catalog.type,'info');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(state.pageNotice.catalog.type,'error');
+  assert.equal(state.pageNotice.catalog.text,'Занят');
+  reply={ok:true};remove().click();confirm();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(deleted,[custom.id,custom.id]);
+  assert.equal(state.pageNotice.catalog.type,'ok');
+  assert.equal(state.catalogCountry,'all');
 }
 async function testDnscryptCatalogProgress(){
   const state={};let renders=0;
@@ -1029,6 +1067,30 @@ async function testTimePresetCards(){
   if(cards.length!==4||cards[2].attrs['aria-pressed']!=='true')throw Error('time preset cards or active state incorrect');
   cards[2].attrs.click();if(calls.length)throw Error('active time preset reapplied');
   cards[1].attrs.click();await delay();if(calls.join()!=='nist_ip'||refreshes!==1||state.busy)throw Error('time preset card did not apply');
+
+  let finish;
+  const doc=ctx.document={activeElement:null};
+  container.contains=el=>cards.includes(el);
+  container.setAttribute=()=>{};
+  container.focus=()=>{doc.activeElement=container;};
+  container.querySelector=selector=>cards.slice().reverse().find(el=>selector.includes('"'+el.attrs['data-dm-ntp-preset']+'"'));
+  const create=ctx.E;ctx.E=(tag,attrs,children)=>{
+    const el=create(tag,attrs,children);
+    el.getAttribute=k=>el.attrs[k];el.disabled=!!el.attrs.disabled;
+    el.focus=()=>{doc.activeElement=el;};
+    return el;
+  };
+  ctx.callNtp=()=>new Promise(r=>{finish=r;});
+  ctx.renderTime(root,st);
+  const preset=()=>container.querySelector('[data-dm-ntp-preset="google_ip"]');
+  preset().focus();preset().attrs.click();
+  assert.equal(doc.activeElement,container,'preserve focus inside time while buttons are disabled');
+  finish({ok:false,error:'fixture'});await delay();
+  assert.equal(doc.activeElement,preset(),'restore the preset for a keyboard retry');
+  preset().attrs.click();
+  const outside={};doc.activeElement=outside;
+  finish({ok:false,error:'fixture'});await delay();
+  assert.equal(doc.activeElement,outside,'do not steal focus after the user moves away');
 }
 async function testCachePresets(){
   let buttons=[],calls=[],resolve;const state={busy:false,jobRunning:false},st={cache_total:777,cache_ttl:42},root={};

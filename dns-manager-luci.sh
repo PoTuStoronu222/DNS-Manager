@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.131
+# Version: 3.30.132
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.131"
+VERSION="3.30.132"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2437,7 +2437,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.131"
+SELF_VERSION="3.30.132"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7302,7 +7302,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.131
+// DNS Manager LuCI common module version: 3.30.132
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7955,6 +7955,7 @@ function injectStyle(root){
   css += '.dm-startup{display:flex;align-items:center;gap:12px;min-height:44px}.dm-startup-note{margin:3px 0 0;font-size:12px;opacity:.82}.dm-startup-spinner{display:block;width:17px;height:17px;flex:none;border:2px solid color-mix(in srgb,var(--dm-catalog-accent) 25%,transparent);border-top-color:var(--dm-catalog-accent);border-radius:50%}.dm-startup-track{height:3px;margin:9px 0 12px;border-radius:20px;overflow:hidden;background:color-mix(in srgb,var(--dm-catalog-accent) 12%,transparent)}.dm-startup-track i{display:block;width:42%;height:100%;border-radius:20px;background:linear-gradient(90deg,transparent,var(--dm-catalog-accent),transparent)}.dm-startup-skeleton i{display:block;width:min(78%,115px);height:8px;margin:4px 0;border-radius:20px;background:color-mix(in srgb,var(--dm-catalog-accent) 16%,transparent)}.dm-startup-skeleton i:nth-child(2){width:min(65%,94px)}.dm-startup-skeleton i:nth-child(3){width:min(52%,80px)}[data-dm-startup-error] .dm-startup-spinner,[data-dm-startup-error] .dm-startup-track,[data-dm-startup-error] .dm-startup-skeleton{display:none}@media(prefers-reduced-motion:no-preference){.dm-startup-spinner{animation:dm-startup-spin 1.15s linear infinite}.dm-startup-track i{animation:dm-startup-slide 1.85s ease-in-out infinite}.dm-startup-ready{animation:dm-startup-reveal .38s var(--dm-motion-ease) both}}@keyframes dm-startup-spin{to{transform:rotate(360deg)}}@keyframes dm-startup-slide{from{transform:translateX(-104%)}to{transform:translateX(242%)}}@keyframes dm-startup-reveal{from{opacity:.68;transform:translateY(3px)}to{opacity:1;transform:none}}';
   css += '@media(prefers-reduced-motion:no-preference){.dm-fold[open]>.dm-fold-content{animation:dm-fold-reveal .38s var(--dm-motion-ease) both}@keyframes dm-fold-reveal{from{opacity:.52;transform:translateY(-3px)}to{opacity:1;transform:none}}}@supports (interpolate-size:allow-keywords) and selector(details::details-content){@media(prefers-reduced-motion:no-preference){.dm-fold{interpolate-size:allow-keywords}.dm-fold::details-content{block-size:0;overflow:clip;opacity:0;transition:block-size .38s var(--dm-motion-ease),opacity .28s ease,content-visibility .38s allow-discrete}.dm-fold[open]::details-content{block-size:auto;opacity:1}.dm-fold[open]>.dm-fold-content{animation:none}}}';
   css += '.dm-catalog-country{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin:9px 0 7px}.dm-catalog-country>label{font-size:12px;font-weight:650}.dm-catalog-country>select{min-width:min(100%,180px);max-width:100%;margin:0;transition:border-color .33s ease,background .33s ease}.dm-catalog-country>select:focus-visible{outline:2px solid var(--dm-catalog-accent);outline-offset:2px}@media(prefers-reduced-motion:reduce){.dm-catalog-country>select{transition:none}}';
+  css += '.dm-crypt-status-tile{grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}.dm-crypt-status-tile>.dm-badge{box-sizing:border-box;max-width:100%;min-width:0;white-space:normal}.dm-crypt-status-tile>.dm-badge>.dm-dot{flex:none}';
   css += '.dm-crypt-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:7px}.dm-crypt-status-tile,.dm-crypt-pool-info{display:grid;justify-items:start;gap:4px;padding:8px 10px;border:1px solid var(--design-line);border-radius:8px;min-width:0;background:color-mix(in srgb,var(--design-line) 18%,transparent)}.dm-crypt-status-new .dm-crypt-status-tile,.dm-crypt-status-new .dm-crypt-pool-info{animation:dm-dns53-enter .44s ease both}.dm-crypt-pool-info{margin-top:8px}.dm-crypt-pool-info>.dm-doh-list{width:100%}.dm-crypt-pool-info .dm-mini{margin:0}.dm-wrap .dm-profile-seg .dm-profile-count{display:inline-block;margin-left:5px;padding:1px 5px;border-radius:4px;font-size:10px;font-weight:650;white-space:nowrap;color:var(--dm-catalog-accent);background:rgba(95,154,224,.13)}.dm-wrap .dm-profile-seg>.cbi-button{transition:background .34s ease,border-color .34s ease,box-shadow .34s ease}@media(prefers-reduced-motion:reduce){.dm-crypt-status-new .dm-crypt-status-tile,.dm-crypt-status-new .dm-crypt-pool-info{animation:none}.dm-wrap .dm-profile-seg>.cbi-button{transition:none}}';
   css += '.dm-dns53-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:10px}.dm-dns53-section{min-width:0;padding:10px;border:1px solid var(--design-line);border-radius:10px;background:color-mix(in srgb,var(--design-line) 22%,transparent)}.dm-dns53-section h4{margin:0 0 7px;font-size:12px}.dm-dns53-listener,.dm-dns53-route{padding:7px 8px;display:flex;align-items:center;gap:8px;min-width:0;border-radius:7px;transition:background .34s ease}.dm-dns53-new .dm-dns53-listener,.dm-dns53-new .dm-dns53-route{animation:dm-dns53-enter .44s ease both}.dm-dns53-listener:hover,.dm-dns53-route:hover{background:color-mix(in srgb,var(--dm-catalog-accent) 9%,transparent)}.dm-dns53-listener{justify-content:space-between;flex-wrap:wrap;overflow-wrap:anywhere}.dm-dns53-chips{display:flex;gap:4px}.dm-dns53-proto,.dm-dns53-targets code{border-radius:5px;padding:2px 6px;background:rgba(95,154,224,.13);color:var(--dm-catalog-accent);overflow-wrap:anywhere}.dm-dns53-route{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1.35fr)}.dm-dns53-route+.dm-dns53-route{border-top:1px solid var(--design-line)}.dm-dns53-scope,.dm-dns53-targets{display:grid;justify-items:start;gap:3px;min-width:0;overflow-wrap:anywhere}.dm-dns53-wire{color:var(--dm-catalog-accent);opacity:.75}.dm-dns53-note{margin:8px 0 0}@keyframes dm-dns53-enter{from{opacity:.6;transform:translateY(3px)}to{opacity:1;transform:none}}@media(max-width:720px){.dm-dns53-layout{grid-template-columns:minmax(0,1fr)}}@media(prefers-reduced-motion:reduce){.dm-dns53-listener,.dm-dns53-route{transition:none}.dm-dns53-new .dm-dns53-listener,.dm-dns53-new .dm-dns53-route{animation:none}}';
   css += '.dm-policy-choice{margin-top:10px}.dm-wrap .dm-profile-seg{display:flex;flex-wrap:wrap;gap:6px}.dm-wrap .dm-profile-seg>.cbi-button{flex:1 0 auto;min-width:0;max-width:100%;margin:0;min-height:36px;padding:5px 10px;white-space:normal;line-height:1.3;justify-content:center}.dm-profile-seg>.dm-policy-draft{border-color:var(--dm-catalog-accent)!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dm-catalog-accent) 24%,transparent)}.dm-policy-pending{color:var(--dm-catalog-accent);margin:6px 0 0}'+
@@ -8627,8 +8628,9 @@ function renderDnsFlowHistory(panel,events,selected,soften){
       E('button',{'type':'button','class':'dm-flow-follow',click:function(){
         var latest=list.__dmLatestEvents, current=defaultDnsFlowEvent(latest);
         stopDnsFlowBurst(panel);panel.__dmSelectedKey='';showDnsFlowEvent(panel,current,false);renderDnsFlowHistory(panel,latest,current);
-        var selected=Array.from((list.__dmHistoryRows||new Map()).values()).find(function(row){return row.getAttribute('aria-pressed')==='true';});
-        if(selected&&selected.focus)selected.focus({preventScroll:true});
+        // Focus inside the history pauses live updates. Return to its stable disclosure instead.
+        var summary=panel.querySelector('.dm-flow-details summary');
+        if(summary)summary.focus({preventScroll:true});
       }},'Автовыбор →')
     ]);
     list.insertBefore(follow,head);
@@ -9157,6 +9159,18 @@ function bootstrapComposeSelection(ids,extra){
   function add(x){var key=x.toLowerCase();if(!seen[key]){seen[key]=true;out.push(key);}}
   return out.join(',');
 }
+// Match bootstrap_normalize_addresses; clientAddressKey has different rules for LAN addresses.
+function bootstrapAddressValid(ip){
+  if(/^(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}$/.test(ip)){
+    var parts=ip.split('.').map(Number);
+    return parts[0]>0&&parts[0]!==127&&parts[0]<224&&parts.every(function(n){return n<=255;});
+  }
+  if(!/^[a-f0-9:]+$/i.test(ip)||ip.indexOf(':')<0)return false;
+  try{
+    var host=new URL('http://['+ip+']/').hostname;
+    return host!=='[::]'&&host!=='[::1]';
+  }catch(e){return false;}
+}
 function renderBootstrap(root,st){
   var selected=String(st.bootstrap_selected||''),saved=bootstrapSplitSelection(selected,st.bootstrap_preset_ids,st.bootstrap_extra,st.bootstrap_metadata_snapshot),draft=state.bootstrapDraft||saved;
   var knownIds=bootstrapPresets.map(function(p){return p.id;});
@@ -9232,8 +9246,8 @@ function renderBootstrap(root,st){
     if(value==='choose'&&!addresses){fail('Выберите набор или укажите свои IP-адреса.',input);return;}
     if(value==='choose'&&addresses.split(',').length>48){fail('Можно выбрать не более 48 разных IP-адресов.',input);return;}
     var extra=bootstrapComposeSelection([],request.addresses);
-    if(value==='choose'&&extra.split(',').some(function(ip){return ip&&!/^(?:[0-9]+(?:[.][0-9]+){3}|[0-9a-f]*:[0-9a-f:]*)$/i.test(ip);})){
-      fail('Укажите только IP-адреса, без имён, URL и квадратных скобок.',input);return;
+    if(value==='choose'&&extra.split(',').some(function(ip){return ip&&!bootstrapAddressValid(ip);})){
+      fail('Укажите корректные IPv4- или IPv6-адреса DNS-серверов без имён, URL и квадратных скобок.',input);return;
     }
     state.busy=true;state.busySetting='bootstrap';
     state.bootstrapNotice={type:'info',text:'Применяю Bootstrap DNS и проверяю выбранные DNS…'};renderDoH(root,window.dmState||{});
@@ -10674,7 +10688,12 @@ function ntpActualPreset(servers){
   return 'other';
 }
 function renderTime(root,st){
-  var e=root.querySelector('#dm-time');if(!e)return;e.innerHTML='';
+  var e=root.querySelector('#dm-time');if(!e)return;
+  var focus=typeof document!=='undefined'&&document.activeElement;
+  var focusedPreset=focus&&focus.getAttribute&&focus.getAttribute('data-dm-ntp-preset');
+  if(focusedPreset&&e.contains(focus))e.__dmTimeFocus=focusedPreset;
+  else if(focus!==e)e.__dmTimeFocus=null;
+  e.innerHTML='';
   var preset=String(st.ntp_preset||'');
   var servers=String(st.ntp_servers||'').trim();
   preset=ntpActualPreset(servers);
@@ -10702,7 +10721,7 @@ function renderTime(root,st){
     var locked=state.busySetting==='ntp', saving=pendingSettingChoice('ntp',x[0]);
     var addresses=ntpPresetServers(x[0]).split(', '), addressNodes=[x[2]+' · '];
     addresses.forEach(function(ip,i){if(i)addressNodes.push(' ');addressNodes.push(E('span',{'style':'white-space:nowrap'},ip+(i<addresses.length-1?',':'')));});
-    var attrs={'type':'button','class':'dm-toggle-card'+(active?' is-on':'')+(saving?' dm-setting-saving':''),'aria-busy':saving?'true':null,'aria-pressed':active?'true':'false','click':function(){
+    var attrs={'type':'button','data-dm-ntp-preset':x[0],'class':'dm-toggle-card'+(active?' is-on':'')+(saving?' dm-setting-saving':''),'aria-busy':saving?'true':null,'aria-pressed':active?'true':'false','click':function(){
       if(state.busySetting==='ntp'||active)return;
       state.busy=true;state.busySetting='ntp';state.busySettingValue=x[0];state.pageNotice.time='Применяю набор серверов времени…';state.timeNoticeType='info';
       renderTime(root,window.dmState||{});
@@ -10726,12 +10745,23 @@ function renderTime(root,st){
       E('span',{'class':'dm-toggle-side'},[badge(active?'dm-ok':'dm-muted',active?'применён':'применить')])
     ])]));
   });
-  if(state.pageNotice.time)body.unshift(E('div',{'class':'dm-inline-msg '+(state.timeNoticeType||'info')},state.pageNotice.time));
+  if(state.pageNotice.time)body.unshift(E('div',{'class':'dm-inline-msg '+(state.timeNoticeType||'info'),'role':'status'},state.pageNotice.time));
   e.appendChild(card('Серверы точного времени',body));
+  if(e.__dmTimeFocus){
+    var target=e.querySelector('[data-dm-ntp-preset="'+e.__dmTimeFocus+'"]');
+    if(target&&!target.disabled){
+      e.__dmTimeFocus=null;
+      target.focus({preventScroll:true});
+    }else if(target&&focus!==e){
+      e.setAttribute('tabindex','-1');
+      e.focus({preventScroll:true});
+    }
+  }
 }
 
 function saveCustomDns(nameInput,urlInput,root,protocol){
   if(state.busy||!nameInput||!urlInput)return;
+  if(state.pageNotice.catalog&&state.pageNotice.catalog.type)state.pageNotice.catalog='';
   var name=String(nameInput.value||'').trim();
   var url=String(urlInput.value||'').trim(),crypt=protocol==='dnscrypt';
   if(crypt)state.customDnscryptDraft={name:name,url:url};else state.customDnsDraft={name:name,url:url};
@@ -10796,9 +10826,11 @@ function isUserDnsRecord(d){
 }
 function deleteCustomDns(d,root){
   if(state.busy||state.jobRunning||!isUserDnsRecord(d))return;
+  function notice(type,text){state.pageNotice.catalog={type:type,text:text};}
   confirmAction('Удалить пользовательский DNS?',[['Название',d.name||d.id],[/^sdns:\/\//.test(String(d.url||''))?'Штамп DNSCrypt':'URL DoH',d.url||'—'],['Важно','Удалится только эта пользовательская запись. Встроенные DNS не затрагиваются.']],function(){
+    if(state.busy||state.jobRunning)return;
     state.busy=true;
-    state.pageNotice.catalog='Удаляю пользовательский DNS…';
+    notice('info','Удаляю пользовательский DNS…');
     renderCatalog(root);
     callDeleteCustomDns(d.id).then(awaitSettingResult).then(function(r){
       state.busy=false;
@@ -10806,18 +10838,18 @@ function deleteCustomDns(d,root){
         ['customDnsNotice','customDnscryptNotice'].forEach(function(key){
           if(state[key]&&state[key].id===d.id)state[key]=null;
         });
-        state.category='custom';state.offset=0;window.dmCatalog=null;state.catalogLoaded=false;
-        state.pageNotice.catalog='Пользовательский DNS «'+(d.name||d.id)+'» удалён.';
+        state.category='custom';state.catalogCountry='all';state.offset=0;window.dmCatalog=null;state.catalogLoaded=false;
+        notice('ok','Пользовательский DNS «'+(d.name||d.id)+'» удалён.');
         setAction(true,'Пользовательский DNS удалён.');
         refresh(root,true);
       }else{
         var msg=(r&&r.error)||'Не удалось удалить пользовательский DNS.';
-        state.pageNotice.catalog=msg;setAction(false,msg);renderCatalog(root);
+        notice('error',msg);setAction(false,msg);renderCatalog(root);
       }
     }).catch(function(err){
       state.busy=false;
       var msg=withRpcError('Не удалось удалить пользовательский DNS.',err);
-      state.pageNotice.catalog=msg;setAction(false,msg);renderCatalog(root);
+      notice('error',msg);setAction(false,msg);renderCatalog(root);
     });
   },'Удалить');
 }
@@ -10948,6 +10980,14 @@ function dnscryptCatalogCard(d,root,draft,nativeOnly){
   var latency=dnscryptCatalogLatency(window.dmState||{},d.id);
   var actions=[btn(checking?'Проверяю…':'Проверить','cbi-button-neutral',function(){refreshDnscryptCatalogLatency(root,d.id);},{disabled:!!state.busy||!!state.jobRunning,busy:checking})];
   if(chosen||(!checking&&latency!==null&&latency>=0))actions.push(btn(chosen?'Убрать из набора':'Добавить в набор','cbi-button-neutral'+(chosen?' active':''),function(){if(chosen)draft.items.splice(index,1);else draft.items.push({id:d.id,name:catalogDisplayName(d)});saveDnscryptPoolDraft(draft);renderCatalog(root);},{disabled:!!state.busy||!!state.jobRunning||(!chosen&&(draft.items.length>=6||(nativeOnly&&!/^sdns:\/\//.test(String(d.url||'')))))}));
+  if(isUserDnsRecord(d)){
+    var active=(window.dmState||{}).dnscrypt_servers;
+    var inUse=Array.isArray(active)&&active.indexOf(d.id)!==-1;
+    actions.push(btn('Удалить','cbi-button-negative',function(){deleteCustomDns(d,root);},{
+      disabled:!!state.busy||!!state.jobRunning||chosen||inUse,
+      title:chosen?'Сначала уберите сервер из набора DNSCrypt.':inUse?'Сначала примените набор без этого сервера.':''
+    }));
+  }
   return E('div',{'class':'dm-card dm-catalog-item'},[E('h4',{},catalogDisplayName(d)),E('div',{'class':'dm-meta'},catName(d.category)),E('div',{'class':'dm-catalog-address'},(/^sdns:\/\//.test(String(d.url||''))?'Протокол DNSCrypt':String(d.url||'').replace(/^https?:\/\//,''))),E('div',{'class':'dm-catalog-status'},[checking?badge('dm-muted','проверяю…',true):dnscryptCatalogBadge(window.dmState||{},d.id)]),E('div',{'class':'dm-catalog-controls'},actions)]);
 }
 function resumeDnscryptCatalogLatency(root){
@@ -11027,6 +11067,11 @@ function customDnscryptForm(root){
 }
 function renderCatalog(root,arrival){
   var e=root.querySelector('#dm-catalog');if(!e)return;e.innerHTML='';
+  var notice=state.pageNotice.catalog;
+  function catalogNotice(fallback){
+    if(!notice)return null;
+    return E('div',{'class':'dm-inline-msg '+(notice.type||fallback)},notice.type?notice.text:notice);
+  }
   if((window.dmState||{}).dnscrypt_engine==='dnscrypt-proxy2'){
     var data=window.dmCatalog||{}, controls=E('div',{'class':'dm-seg'});
     if(catalogFilterCheckActive())e.classList.add('dm-catalog-checking');else e.classList.remove('dm-catalog-checking');
@@ -11049,7 +11094,7 @@ function renderCatalog(root,arrival){
     var shown=E('div',{'class':'dm-mini dm-catalog-summary'},'На странице: '+(data.servers||[]).length+' DNS · всего: '+(data.server_total||0)+' DNS. Варианты провайдера раскрываются нажатием.');
     e.appendChild(E('div',{'class':'dm-hint dm-catalog-pool'},[E('div',{},[E('strong',{},'Общий набор DNSCrypt'),E('div',{'class':'dm-mini'},'Выбрано серверов: '+draft.items.length+' из 6')]),E('a',{'class':'cbi-button cbi-button-neutral','href':L.url('admin/services/dns-manager/slots')},'Открыть набор')]));
     var grid=E('div',arrival?{'class':'dm-catalog','data-dm-catalog-arrival':''}:{'class':'dm-catalog'},rows);
-    e.appendChild(card('Каталог DNS',[E('div',{'class':'dm-hint'},nativeOnly&&state.catalogProtocol==='doh'?'Выбран режим только DNSCrypt: DoH можно просматривать, но добавить в набор нельзя.':'Выберите протокол и категорию. Проверка не меняет текущие DNS.'),protocols,controls,catalogCountryControls(root,data),state.catalogLoading?catalogLoadingHint():shown,state.pageNotice.catalog?E('div',{'class':'dm-inline-msg error'},state.pageNotice.catalog):null,grid,E('div',{'class':'dm-page'},[btn('←','cbi-button-neutral',function(){if(!state.catalogLoading&&state.offset>0){state.offset=Math.max(0,state.offset-state.limit);loadCatalog(root);}},{disabled:!!state.catalogLoading||state.offset<=0,'aria-label':'Предыдущая страница'}),E('span',{'class':'dm-mini'},(Math.floor(state.offset/state.limit)+1)+' / '+Math.max(1,Math.ceil((data.total||0)/state.limit))),btn('→','cbi-button-neutral',function(){if(!state.catalogLoading&&state.offset+state.limit<(data.total||0)){state.offset+=state.limit;loadCatalog(root);}},{disabled:!!state.catalogLoading||state.offset+state.limit>=(data.total||0),'aria-label':'Следующая страница'})])].filter(Boolean)));
+    e.appendChild(card('Каталог DNS',[E('div',{'class':'dm-hint'},nativeOnly&&state.catalogProtocol==='doh'?'Выбран режим только DNSCrypt: DoH можно просматривать, но добавить в набор нельзя.':'Выберите протокол и категорию. Проверка не меняет текущие DNS.'),protocols,controls,catalogCountryControls(root,data),state.catalogLoading?catalogLoadingHint():shown,catalogNotice('error'),grid,E('div',{'class':'dm-page'},[btn('←','cbi-button-neutral',function(){if(!state.catalogLoading&&state.offset>0){state.offset=Math.max(0,state.offset-state.limit);loadCatalog(root);}},{disabled:!!state.catalogLoading||state.offset<=0,'aria-label':'Предыдущая страница'}),E('span',{'class':'dm-mini'},(Math.floor(state.offset/state.limit)+1)+' / '+Math.max(1,Math.ceil((data.total||0)/state.limit))),btn('→','cbi-button-neutral',function(){if(!state.catalogLoading&&state.offset+state.limit<(data.total||0)){state.offset+=state.limit;loadCatalog(root);}},{disabled:!!state.catalogLoading||state.offset+state.limit>=(data.total||0),'aria-label':'Следующая страница'})])].filter(Boolean)));
     return;
   }
   var ageCard=renderTestAgeCommon(root,window.dmState||{});
@@ -11073,7 +11118,7 @@ function renderCatalog(root,arrival){
 
   ch.push(ageCard);
   ch.push(body);
-  if(state.pageNotice.catalog)ch.push(E('div',{'class':'dm-inline-msg '+(state.fullTest&&state.fullTest.status==='FAILED'?'error':'info')},state.pageNotice.catalog));
+  if(notice)ch.push(catalogNotice(state.fullTest&&state.fullTest.status==='FAILED'?'error':'info'));
   e.appendChild(card('Каталог DNS',ch));
   if(window.dmCatalog)renderCatalogBody(root,window.dmCatalog,arrival);
 }
@@ -12929,6 +12974,7 @@ function catalogCountryControls(root,data){
 }
 function loadCatalog(root,restoreCountryFocus){
   if(state.catalogLoading)return Promise.resolve();
+  if(!state.busy&&state.pageNotice.catalog&&state.pageNotice.catalog.type)state.pageNotice.catalog='';
   var original=restoreCountryFocus&&root.querySelector('#dm-catalog-country');
   var hadFocus=original&&document.activeElement===original;
   function restoreFocus(){
@@ -13285,7 +13331,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.131
+// DNS Manager LuCI version: 3.30.132
 return view.extend({
   load: DM.load,
   render: DM.render,
