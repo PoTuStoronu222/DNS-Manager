@@ -298,7 +298,7 @@ async function testReopenNamedJobs(){
     callJob:async id=>{lookups.push(id);return job;},awaitSettingResult:()=>{throw Error('terminal job was polled again');},
     setSettingFeedback:(key,msg,type)=>feedback.push([key,msg,type]),render:()=>{renders++;},
     refresh:()=>{refreshes++;return Promise.resolve();}};
-  vm.createContext(ctx);vm.runInContext(extract('function recentCompletedJob(','function resumeCatalogTest(root){'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function skipSeenFeedbackJob(','function resumeCatalogTest(root){'),ctx);
   await ctx.resumeSetting({});
   assert.deepEqual(feedback.at(-1),['force','Steer уже обрабатывает DNS','error']);
   assert.equal(ctx.state.pageNotice.doh,undefined);
@@ -312,11 +312,14 @@ async function testReopenNamedJobs(){
   route='time';await ctx.resumeAction({});
   assert.equal(ctx.state.pageNotice.time,'Операция выполнена.');
   assert.equal(ctx.state.timeNoticeType,'ok');
+  ctx.state.pageNotice.time='';
+  await ctx.resumeAction({});
+  assert.equal(ctx.state.pageNotice.time,'','a completed action must not appear again after returning');
   job={...job,name:'set_cache',finished:String(Math.floor(Date.now()/1000)-301)};
   route='network';await ctx.resumeAction({});
   assert.equal(renders,4);
   assert.equal(refreshes,0);
-  assert.deepEqual(lookups,['setting','setting','action','action','action']);
+  assert.deepEqual(lookups,['setting','setting','action','action','action','action']);
 }
 async function testReopenDnscryptPool(){
   let routed=false, resumed, lookups=0, root={};
@@ -417,8 +420,9 @@ async function testProfileStatus(){
 async function testSlotDraft(){
   const ctx={state:{busy:false,pageNotice:{}},window:{dmState:{}},slotLabel:x=>'DNS '+x,renderSlots:()=>{},refresh:()=>Promise.resolve(),setAction:()=>{},withRpcError:(s,e)=>s+e.message,awaitSettingResult:r=>Promise.resolve(r),callSlotDomains:()=>Promise.resolve({ok:false,error:'bad domain'})};
   vm.createContext(ctx);vm.runInContext(extract('function saveSlotDomains(slot,input,root){','function refreshDeviceDnsPanels(root){'),ctx);
+  vm.runInContext(extract('function localOperationFeedback(','function setSettingFeedback('),ctx);
   ctx.saveSlotDomains('1',{value:'bad domain'},{});await delay();
-  if(ctx.state.slotDomainDrafts['1']!=='bad domain'||ctx.state.pageNotice.slots!=='bad domain')throw Error('domain draft or error lost');
+  if(ctx.state.slotDomainDrafts['1']!=='bad domain'||ctx.state.slotDomainNotice.text!=='bad domain'||ctx.state.slotDomainNotice.type!=='error'||ctx.state.slotDomainNotice.id!=='1')throw Error('domain draft or error lost');
   ctx.callSlotDomains=()=>Promise.resolve({ok:true});ctx.saveSlotDomains('1',{value:'example.com'},{});await delay();
   if(Object.prototype.hasOwnProperty.call(ctx.state.slotDomainDrafts,'1'))throw Error('saved domain draft was not cleared');
 }
@@ -426,8 +430,9 @@ async function testDeviceSave(){
   let renders=[];
   const ctx={state:{busy:false,jobRunning:false,pageNotice:{}},window:{dmState:{},dmLanDevices:{}},renderDeviceDns:()=>renders.push(ctx.state.busy),setAction:()=>{},withRpcError:(s,e)=>s+e.message,awaitSettingResult:r=>Promise.resolve(r),callSetDeviceDns:()=>Promise.resolve({ok:true}),callLanDevices:()=>Promise.resolve({ok:true,devices:[]})};
   vm.createContext(ctx);vm.runInContext(extract('function refreshDeviceDnsPanels(root){','function slotOptionsForCatalog(cat){'),ctx);
+  vm.runInContext(extract('function localOperationFeedback(','function setSettingFeedback('),ctx);
   ctx.saveDeviceDns('aa:bb:cc:dd:ee:ff',{querySelectorAll:()=>[{checked:true,value:'1',getAttribute:()=> '1'}]},{});await delay();
-  if(renders[0]!==true||ctx.state.busy||!ctx.state.pageNotice.slots.includes('сохранены'))throw Error('device save state missing');
+  if(renders[0]!==true||ctx.state.busy||ctx.state.deviceBindingNotice.type!=='ok'||!ctx.state.deviceBindingNotice.text.includes('сохранена'))throw Error('device save state missing');
 }
 async function testCatalogError(){
   let resolveFirst,rendered=[];
@@ -479,9 +484,9 @@ async function testCustomDnsFeedback(){
 }
 async function testBootstrapForm(){
   let sent=null, redraws=0, focus=0;
-  const ctx={state:{busy:false,jobRunning:false},window:{dmState:{}},E:(tag,attrs,children)=>({tag,attrs,children,value:attrs.value||'',checked:Object.prototype.hasOwnProperty.call(attrs,'checked'),disabled:false,focus(){focus++;},addEventListener(k,f){this[k]=f;}}),btn:(label,klass,click,attrs)=>({tag:'button',attrs,label,click,setAttribute(k,v){this.attrs[k]=v;},classList:{toggle(){}}}),card:(title,children)=>({tag:'card',children}),foldSection:(key,summary,content)=>content,renderDoH:()=>{redraws++;},refresh:()=>Promise.resolve(),awaitSettingResult:r=>Promise.resolve(r),withRpcError:(s,e)=>s+e.message,callBootstrap:(m,a,ids,extra)=>{sent=[m,a,ids,extra];return Promise.resolve({ok:true});}};
+  const ctx={state:{busy:false,jobRunning:false},window:{dmState:{}},E:(tag,attrs,children)=>({tag,attrs,children,value:attrs.value||'',checked:Object.prototype.hasOwnProperty.call(attrs,'checked'),disabled:false,focus(){focus++;},replaceChildren(...v){this.children=v;},addEventListener(k,f){this[k]=f;}}),btn:(label,klass,click,attrs)=>({tag:'button',attrs,label,click,setAttribute(k,v){this.attrs[k]=v;},classList:{toggle(){}}}),card:(title,children)=>({tag:'card',children}),foldSection:(key,summary,content)=>content,renderDoH:()=>{redraws++;},refresh:()=>Promise.resolve(),awaitSettingResult:r=>Promise.resolve(r),withRpcError:(s,e)=>s+e.message,callBootstrap:(m,a,ids,extra)=>{sent=[m,a,ids,extra];return Promise.resolve({ok:true});}};
   ctx.URL=URL;
-  vm.createContext(ctx);vm.runInContext(extract('var bootstrapPresets=[','function renderDoH(root,st){'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function managedFeedback(','function localOperationFeedback(')+extract('var bootstrapPresets=[','function renderDoH(root,st){'),ctx);
   function form(st){
     const tree=ctx.renderBootstrap({},st||{});
     function find(n,p){if(!n||typeof n!=='object')return;if(p(n))return n;for(const c of Array.isArray(n.children)?n.children:[]){const node=find(c,p);if(node)return node;}}
@@ -568,7 +573,7 @@ async function testLogScroll(){
   vm.createContext(ctx);
   vm.runInContext(extract('function clientAddressKey(addr){','function flowLogEvent(engine,line){'),ctx);
   vm.runInContext(extract('function animateReading(node){','function internetStatusBadge(){'),ctx);
-  vm.runInContext(extract('function journalQueryRow(raw){','function render(root,st){'),ctx);
+  vm.runInContext(extract('function managedFeedback(','function localOperationFeedback(')+extract('function journalQueryRow(raw){','function render(root,st){'),ctx);
   let row=ctx.journalQueryRow(dc('01','cached.example','PASS','-  ·  кэш DNSCrypt  ·  запросов: 14'));
   assert.equal(row.source,'Кэш DNSCrypt');assert.equal(row.count,14);assert.equal(row.client,'');
   assert.equal(ctx.journalQueryRow(dc('02','plain.example','PASS','-')).source,'Источник не указан');
@@ -1467,5 +1472,32 @@ async function testUpdatedPageReload(){
     if(mode==='passive')assert.ok(notices.every(m=>!m.includes('Обновите страницу')));
   }
 }
+function testOperationFeedbackLifetime(){
+  const timers=[],completed=[];
+  const ctx={state:{},E:(tag,attrs,children)=>({tag,attrs,children}),dnsMotionReduced:()=>false,window:{
+    setTimeout(fn,ms){timers.push({fn,ms});return timers.length-1;},
+    clearTimeout(id){timers[id].cleared=true;}
+  }};
+  vm.createContext(ctx);
+  vm.runInContext(extract('function managedFeedback(','function localOperationFeedback('),ctx);
+  const draw=(text,type)=>ctx.managedFeedback('operation-example',text,type,()=>completed.push(text));
+  assert.equal(draw('Применяю…','info').children[0].attrs.role,'status');
+  assert.equal(timers.length,0);
+  assert.match(draw('Сохранено','ok').attrs.class,/dm-feedback-arrival/);
+  assert.equal(timers[0].ms,5500);
+  assert.doesNotMatch(draw('Сохранено','ok').attrs.class,/dm-feedback-arrival/);
+  assert.equal(timers.length,1,'ordinary repaint cannot reset expiry');
+  const err=draw('Не сохранено','error');
+  assert.equal(err.children[0].attrs.role,'alert');
+  assert.equal(err.children[1].attrs['aria-label'],'Закрыть уведомление');
+  assert.equal(timers.length,1,'errors do not expire on a timer');
+  assert.equal(timers[0].cleared,true);
+  timers[0].fn();assert.equal(completed.length,0,'an older timer cannot dismiss a new result');
+  err.children[1].attrs.click();assert.deepEqual(completed,['Не сохранено']);
+  assert.equal(draw('Не сохранено','error'),null,'a dismissed error does not reappear on repaint');
+  draw('Применяю…','info');draw('Сохранено','ok');timers[1].fn();
+  assert.deepEqual(completed,['Не сохранено','Сохранено']);
+}
+testOperationFeedbackLifetime();
 testCustomCatalogFormsMatchEngine();
 Promise.all([testUpdatedPageReload(),testReopenNamedJobs(),testReopenDnscryptPool(),testDomainDiagnosticStaleResult(),testRecentJobUsesSingleRequest(),testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testCanceledOverviewStatus(),testBackgroundStartsAfterStatus(),testAdditionalRouteCache(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testJournalReadModes(),testLogAutoRefresh(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});

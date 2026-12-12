@@ -818,8 +818,8 @@ ok "Watchdog uses a 2-minute check interval and 5-minute recovery cooldown by de
 ok "LuCI version and updater sources target the paired test branch"
 grep -Fq 'return m ~ /^[[:xdigit:]][[:xdigit:]]:[[:xdigit:]][[:xdigit:]]:[[:xdigit:]][[:xdigit:]]:[[:xdigit:]][[:xdigit:]]:[[:xdigit:]][[:xdigit:]]:[[:xdigit:]][[:xdigit:]]$/' dns-manager-luci.sh || fail "LAN inventory merge rejects valid six-octet MAC addresses"
 grep -Fq 'NF >= 2 && $2 ~ /^[1-6](,[1-6])*$/ &&' dns-manager-luci.sh || fail "saved LAN device assignments do not require valid DNS slot lists"
-grep -Fq "state.lanDevicesMessage='Обновляю список устройств LAN… Пожалуйста, подождите.'" dns-manager-luci.sh || fail "LAN refresh does not display a waiting message"
-grep -Fq "state.lanDevicesLoading?'Обновляю список…':'Обновить список устройств'" dns-manager-luci.sh || fail "LAN refresh button has no loading state"
+grep -Fq "state.lanDevicesMessage='Обновляю список устройств LAN…'" dns-manager-luci.sh || fail "LAN refresh does not display a waiting message"
+grep -Fq "busy?'Обновляю список…':'Обновить список устройств'" dns-manager-luci.sh || fail "LAN refresh button has no loading state"
 grep -Fq "'Список обновлён. Найдено устройств: '+count+'.'" dns-manager-luci.sh || fail "LAN refresh does not report the result count"
 grep -Fq "'Список обновлён, но устройства LAN не обнаружены. Проверьте DHCP-аренды и таблицу соседей роутера.'" dns-manager-luci.sh || fail "empty LAN scan has no explanatory result"
 grep -Fq 'dmd_ensure_profile() {' dns-manager-luci.sh || fail "shared dnsmasq profile builder missing"
@@ -890,7 +890,7 @@ grep -q 'state.lastAction' "$tmp/render_action_status.js" || fail "action strip 
 if grep -q 'last_job_status\|last_job_result\|last_job_message' "$tmp/render_action_status.js"; then
     fail "action strip still promotes persistent job history to a global banner"
 fi
-grep -q 'if(state.activeTab!==nextTab)state.lastAction=null;' "$tmp/common.js" || fail "tab navigation does not clear stale action strip"
+grep -Fq "state.lastActionRoute==='dashboard'" "$tmp/render_action_status.js" || fail "another tab can leak its action result onto the dashboard"
 ok "global action banner does not persist across pages"
 ok "LuCI RPC dispatch contract"
 # Every asynchronous DNS test must record the PID of the process it started.
