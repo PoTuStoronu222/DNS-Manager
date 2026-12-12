@@ -16,7 +16,15 @@ uci() {
       *) return 1;;
     esac
 }
-logread() { printf '%s\n' called >> "$tmp/calls"; cat "$tmp/dnsmasq.log"; }
+logread() {
+    printf '%s\n' called >> "$tmp/calls"
+    # OpenWrt logd applies -l to the ring before logread evaluates -e.
+    if [ "${3:-}" = -l ]; then
+        tail -n "$4" "$tmp/dnsmasq.log" | grep -E "$2" || :
+    else
+        grep -E "$2" "$tmp/dnsmasq.log" || :
+    fi
+}
 . "$tmp/helpers"
 i=1
 while [ "$i" -le 12 ]; do
@@ -42,6 +50,12 @@ for addr in ::1 127.0.0.1 ::ffff:127.0.0.1; do
         printf 'dnsmasq[1]: %s %s/37047 query[AAAA] ya.ru from %s\n' "$i" "$addr" "$addr" >> "$tmp/dnsmasq.log"
         i=$((i+1))
     done
+done
+# Unrelated daemon entries must not evict client rows still in the ring.
+i=0
+while [ "$i" -lt 250 ]; do
+    printf 'daemon.info firewall: unrelated event %s\n' "$i" >> "$tmp/dnsmasq.log"
+    i=$((i+1))
 done
 check() {
     flow_log_json | node -e '
