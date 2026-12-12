@@ -62,20 +62,27 @@ const mBegin=source.indexOf('var dmModalGeneration=0;');
 const mEnd=source.indexOf('function confirmAction(',mBegin);
 if(mBegin<0||mEnd<0)throw Error('DNS Manager modal motion missing');
 const cls=new Set();let visible=false,hideCount=0,reduced=false,callbacks=[];
-const modal={inert:false,getClientRects:()=>visible?[{}]:[],classList:{
+const backdrop=new Set(),props=new Map();
+const overlay={id:'modal_overlay',classList:{add:(...cs)=>cs.forEach(c=>backdrop.add(c)),remove:(...cs)=>cs.forEach(c=>backdrop.delete(c))},style:{
+  setProperty:(k,v)=>props.set(k,v),removeProperty:k=>props.delete(k)
+}};
+const modal={parentElement:overlay,inert:false,getClientRects:()=>visible?[{}]:[],classList:{
   contains:c=>cls.has(c),add:(...cs)=>cs.forEach(c=>cls.add(c)),remove:(...cs)=>cs.forEach(c=>cls.delete(c))
 }};
-const modCtx={document:{querySelector:s=>s.endsWith('.dm-animated-dialog')&&!cls.has('dm-animated-dialog')?null:modal},
-  window:{matchMedia:()=>({matches:reduced}),setTimeout:fn=>callbacks.push(fn)},
+const modCtx={document:{querySelector:s=>s==='#modal_overlay'?overlay:s.endsWith('.dm-animated-dialog')&&!cls.has('dm-animated-dialog')?null:modal},
+  window:{matchMedia:()=>({matches:reduced}),getComputedStyle:()=>({opacity:'.4'}),setTimeout:fn=>callbacks.push(fn)},
   ui:{showModal:()=>{visible=true;},hideModal:()=>{visible=false;hideCount++;}}
 };
 vm.createContext(modCtx);vm.runInContext(source.slice(mBegin,mEnd),modCtx);
 modCtx.showDnsModal('test',[]);if(!cls.has('dm-dialog-enter')||modal.inert)throw Error('dialog entrance did not start');
-modCtx.hideDnsModal();modCtx.hideDnsModal();if(!modal.inert||!cls.has('dm-dialog-leave')||hideCount)throw Error('dialog dismissal did not prevent repeat clicks');
+if(!backdrop.has('dm-backdrop-enter'))throw Error('dialog and backdrop must enter together');
+modCtx.hideDnsModal();modCtx.hideDnsModal();
+if(backdrop.has('dm-backdrop-enter')||!backdrop.has('dm-backdrop-leave')||props.get('--dm-backdrop-opacity')!=='.4')throw Error('early close must continue from the current shade opacity');
+if(!modal.inert||!cls.has('dm-dialog-leave')||hideCount)throw Error('dialog dismissal did not prevent repeat clicks');
 modCtx.showDnsModal('fresh',[]);for(const cb of callbacks.splice(0))cb();
 if(!visible||modal.inert||hideCount)throw Error('old dismissal closed a new dialog');
 modCtx.hideDnsModal();for(const cb of callbacks.splice(0))cb();
-if(visible||modal.inert||hideCount!==1)throw Error('dialog did not close at animation end');
+if(visible||modal.inert||hideCount!==1||backdrop.size||props.size)throw Error('dialog did not close at animation end');
 reduced=true;modCtx.showDnsModal('reduced',[]);
 if(cls.has('dm-dialog-enter'))throw Error('dialog ignores reduced motion');
 modCtx.hideDnsModal();if(visible||hideCount!==2||callbacks.length)throw Error('reduced-motion close must not wait');

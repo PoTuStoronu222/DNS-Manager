@@ -1066,9 +1066,9 @@ async function testDnscryptCatalogToggle(){
   if(!card.attrs.disabled||calls.length!==2)throw Error('catalog toggle active during a job');
 }
 async function testTimePresetCards(){
-  let cards=[],calls=[],refreshes=0;
-  const state={busy:false,jobRunning:false,pageNotice:{}},st={ntp_servers:'162.159.200.1 162.159.200.123'},container={innerHTML:'',appendChild:()=>{}},root={querySelector:()=>container};
-  const ctx={state,window:{dmState:st},E:(tag,attrs,children)=>{let el={tag,attrs:attrs||{},children};if(tag==='button'&&attrs.class.includes('dm-toggle-card'))cards.push(el);return el;},row:()=>({}),card:()=>({}),badge:(kind,text)=>({kind,text}),callNtp:id=>{calls.push(id);return Promise.resolve({ok:true});},awaitSettingResult:r=>r,refresh:()=>{refreshes++;},withRpcError:s=>s};
+  let cards=[],calls=[],refreshes=0,body;
+  const state={busy:false,jobRunning:false,pageNotice:{}},st={ntp_servers:'162.159.200.1 162.159.200.123'},container={innerHTML:'',appendChild:()=>{},querySelector:()=>null},root={querySelector:()=>container};
+  const ctx={state,window:{dmState:st},E:(tag,attrs,children)=>{let el={tag,attrs:attrs||{},children};if(tag==='button'&&attrs.class.includes('dm-toggle-card'))cards.push(el);return el;},row:()=>({}),card:(title,items)=>{body=items;return {};},badge:(kind,text)=>({kind,text}),callNtp:id=>{calls.push(id);return Promise.resolve({ok:true});},awaitSettingResult:r=>r,refresh:()=>{refreshes++;},withRpcError:s=>s};
   vm.createContext(ctx);vm.runInContext(extract('function pendingSettingChoice(', 'function setSettingFeedback('),ctx);vm.runInContext(extract('function ntpPresetName(p){','function saveCustomDns('),ctx);ctx.renderTime(root,st);
   if(cards.length!==4||cards[2].attrs['aria-pressed']!=='true')throw Error('time preset cards or active state incorrect');
   cards[2].attrs.click();if(calls.length)throw Error('active time preset reapplied');
@@ -1093,6 +1093,9 @@ async function testTimePresetCards(){
   assert.equal(doc.activeElement,container,'preserve focus inside time while buttons are disabled');
   finish({ok:false,error:'fixture'});await delay();
   assert.equal(doc.activeElement,preset(),'restore the preset for a keyboard retry');
+  const googleRow=body.find(node=>Array.isArray(node.children)&&node.children[0]===preset());
+  assert.equal(googleRow.children[1].attrs['data-dm-feedback'],'time-preset','feedback must follow the pressed button without displacing it');
+  assert.equal(body.at(-2).children,'Текущие серверы времени','new server lines must not push the presets down');
   preset().attrs.click();
   const outside={};doc.activeElement=outside;
   finish({ok:false,error:'fixture'});await delay();
