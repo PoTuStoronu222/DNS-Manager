@@ -69,6 +69,13 @@ if(label.textContent!=='Нет данных'||badgeNode.className.includes('dm-o
     check(calls===2&&c.systemReadings({})[1].value==='3072 kB','RAM must update from same RPC without overlap');
     c.document.hidden=true;await c.pollSystem({querySelector:()=>null});
     check(calls===2,'hidden tab still polls runtime');
+    c.document.hidden=false;
+    const good=c.callRuntime, clock={textContent:'stale'};
+    c.callRuntime=()=>Promise.reject(Error('offline'));
+    await c.pollSystem({querySelector:sel=>sel==='#dm-runtime-uptime'?clock:null});
+    check(clock.textContent==='—'&&c.systemReadings({load1:4,memory_total_kb:1000,memory_available_kb:20}).every(x=>x.value==='—'),'offline readings must not look live');
+    c.callRuntime=good;await c.pollSystem({querySelector:()=>null});
+    check(c.systemReadings({})[0].value==='29%','runtime recovery failed');
   })().catch(e=>{console.error(e);process.exitCode=1;});
 }
 {
@@ -162,3 +169,17 @@ const cold=extract('function scheduleBackgroundStatus(root,initial){','function 
 if(!primer.includes('dm-startup-spinner')||!primer.includes('только схему')||!overview.includes('dm-startup-ready'))throw Error('dashboard cold start must show loading without faking traffic');
 if(!cold.includes('},2800)')||!cold.includes('},14000)')||!cold.includes('data-dm-startup-error')||!cold.includes("'Повторить'"))throw Error('cold startup must exit loading with a retry');
 if(cold.includes('callLog('))throw Error('initial dashboard status must not compete with the log RPC');
+
+{
+  let now=0,tick,resume,reads=0,logs=0;
+  const c={document:{hidden:false,addEventListener:(k,fn)=>{resume=fn;}},Date:{now:()=>now},
+    stopAutoStatus:()=>{},rootAlive:()=>true,currentRoute:()=>'dashboard',tickLocalUptime:()=>{},
+    pollSystem:()=>reads++,pollDnsFlow:()=>logs++,pollConnectivity:()=>{},setInterval:fn=>{tick=fn;}};
+  vm.createContext(c);vm.runInContext(extract('function startAutoStatus(root){','function startPageBackgroundTasks('),c);
+  c.startAutoStatus({});now=100;resume();resume();tick();
+  if(reads!==1||logs!==1)throw Error('visibility events caused a burst');
+  c.document.hidden=true;now=8000;tick();resume();
+  if(reads!==1||logs!==1)throw Error('hidden dashboard polled');
+  c.document.hidden=false;resume();tick();
+  if(reads!==2||logs!==2)throw Error('visible dashboard failed to resume just once');
+}

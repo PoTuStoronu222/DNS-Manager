@@ -367,3 +367,30 @@ enabled=0; check_journal all dnscrypt enabled 0 1
 enabled=1 dc_enabled=0; check_journal all dnsmasq enabled 1 0
 dc_enabled=1 engine=https-dns-proxy; check_journal all dnsmasq enabled 1 0
 echo 'Unified journal: ordering, search, grouping and independent opt-ins OK'
+
+# The Events request must not read either DNS query source. The upstream stream
+# can fill the combined cap without hiding a client from the Devices view.
+engine=dnscrypt-proxy2 enabled=1 native=1 dc_enabled=1
+i=0
+: > "$tmp/crypt.log"
+while [ "$i" -lt 200 ]; do
+    printf '[2026-12-12 00:01:%02d]\t127.0.0.1\tresolver-%d.example\tA\tPASS\t9ms\tcs-berlin\tcached:0\n' "$((i%60))" "$i" >> "$tmp/crypt.log"
+    i=$((i+1))
+done
+printf 'Sat Dec 12 00:00:08 2026 daemon.info dnsmasq[5]: query[A] visible-client.example from 192.0.2.41\nSat Dec 12 00:00:10 2026 daemon.info dnsmasq[5]: query[A] local-probe.example from ::1\n' > "$tmp/dnsmasq.log"
+log_json 160 '' 1 all | node -e '
+ const x=JSON.parse(require("fs").readFileSync(0,"utf8"));
+ if(x.query_log.includes("visible-client")||x.query_log.split("\n").length!==160)process.exit(1);'
+log_json 160 '' 1 devices | node -e '
+ const x=JSON.parse(require("fs").readFileSync(0,"utf8"));
+ if(x.query_engine!=="dnsmasq"||x.query_log.split("\n").length!==1||!x.query_log.includes("visible-client"))process.exit(1);'
+rm "$tmp/lan-journal-reads"
+tail(){
+    case "$*" in *"$tmp/crypt.log"*) printf 'read disabled query source\n' >> "$tmp/engine-journal-reads";; esac
+    command tail "$@"
+}
+log_json 160 '' 1 events | node -e '
+ const x=JSON.parse(require("fs").readFileSync(0,"utf8"));
+ if(x.query_view!=="events"||x.query_log!==""||x.log_engine!=="dnscrypt")process.exit(1);'
+[ ! -e "$tmp/lan-journal-reads" ] && [ ! -e "$tmp/engine-journal-reads" ]
+echo 'Journal RPC: events-only skips both query sources; device filter precedes the merged cap OK'

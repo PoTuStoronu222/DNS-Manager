@@ -5,8 +5,9 @@ assert.doesNotMatch(src,/dm-flow-observations|dm-flow-sources|Две незав�
 assert.match(src, /@keyframes dm-path-x\{0%\{transform:translateX/);
 assert.match(src, /@keyframes dm-path-y\{0%\{transform:translateY/);
 assert.match(src, /queue=fresh\.slice\(0,3\)\.reverse\(\)/);
-let reads = 0, hidden = false, route = 'dashboard', result, waiter;
+let refreshes=0, reads = 0, hidden = false, route = 'dashboard', result, waiter;
 const scope = {
+  scheduleBackgroundStatus:()=>{refreshes++;},
   E: (tag, attrs, children) => {
     // Native LuCI turns array members that are not Nodes into text, including null.
     if (attrs && attrs.class==='dm-dns-flow') assert.ok(children.every(v=>v!=null),'map passes null to LuCI; it becomes visible text');
@@ -181,6 +182,9 @@ async function run(){
   const beforeReenable=reads;
   await scope.applyDnsFlowOverview(root,{},fixture(line2));
   await scope.applyDnsFlowOverview(root,panel,{...fixture(''),flow_engine:'dnsmasq'});
+  await scope.applyDnsFlowOverview(root,panel,{...fixture(''),flow_engine:'dnsmasq'});
+  assert.equal(refreshes,1,'an engine switch must trigger exactly one full status request');
+  assert.match(nodes['.dm-flow-mode'].textContent,/Движок изменился/);
   await scope.applyDnsFlowOverview(root,panel,{...fixture(''),query_status:'disabled'});
   assert.equal(reads,beforeReenable,'stale panel, different engine and disabled state cannot start detailed polling');
   assert.match(sample.textContent,/Счётчики DNS недоступны/);
@@ -197,6 +201,9 @@ async function run(){
   assert.match(sample.textContent,/two\.test/);
   await scope.applyDnsFlowOverview(root,panel,{...activity(45,34),flow_engine:'dnscrypt',query_status:'disabled'});
   assert.match(sample.textContent,/two\.test/,'an outdated aggregate result must not overwrite live details');
+  result={...fixture(''),flow_engine:'dnsmasq'};
+  await scope.pollDnsFlow(root);await scope.pollDnsFlow(root);
+  assert.equal(refreshes,2,'a fresh mismatch in live mode must also recover just once');
   panel.attrs['data-dm-flow-engine']='dnsmasq';
   const client='Thu Dec 10 09:53:47 2026 daemon.info dnsmasq[1]: 196 192.168.1.125/62276 query[A] example.org from 192.168.1.125';
   const probe='Thu Dec 10 09:53:51 2026 daemon.info dnsmasq[1]: 198 127.0.0.1/37047 query[A] ya.ru from 127.0.0.1';

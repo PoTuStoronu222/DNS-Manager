@@ -182,6 +182,15 @@ async function testCachedReadOnly(){
   vm.createContext(ctx);vm.runInContext(extract('function render(root,st){','function routeStatusCall(){'),ctx);
   ctx.render(root,{ok:true});
   if(controls.some(x=>!x.disabled)||!messages.includes('Обновляю данные…'))throw Error('cached state was not marked read-only');
+  let retries=0;
+  ctx.state.statusError='offline';
+  root.querySelector=()=>({querySelector:()=>({appendChild:b=>controls.push(b)})});
+  ctx.btn=(label,cls,click,attrs)=>({click,attrs});
+  ctx.scheduleBackgroundStatus=()=>{retries++;};
+  ctx.render(root,{ok:true});
+  const retry=controls.at(-1);
+  if(retry.disabled||!retry.attrs['data-dm-status-retry'])throw Error('retry is locked with cached settings');
+  retry.click();if(retries!==1||ctx.state.statusError)throw Error('cache retry did not issue status request');
 }
 async function testInitialStatusDuringJob(){
   let route='dashboard',timer,delayMs,drawn=[],requests=0,mapReads=0;
@@ -649,8 +658,13 @@ async function testLogScroll(){
   assert.equal(ui.view.body.children[0].children.at(-1).textContent,'—');
   assert.match(ui.view.body.children[2].children.at(-1).textContent,/ мс/);
   assert.equal(ui.resultFilter.hidden,false);
-  select(ui.sourceFilter,'arrival');assert.equal(ui.view.body.children.length,2);
-  select(ui.sourceFilter,'storm');assert.equal(ui.view.body.children.length,1);
+  select(ui.sourceFilter,'arrival');assert.equal(ctx.journalLogView(),'devices');
+  ctx.journalAcceptLog({log_engine:'dnscrypt',query_engine:'dnsmasq',query_log:mixed,query_status:'enabled'},'',true,'devices');ctx.renderLog(root);
+  assert.equal(ui.view.body.children.length,2);assert.equal(ui.sourceFilter.hidden,false);
+  assert.equal(ui.view.labels.length,5);
+  select(ui.sourceFilter,'storm');assert.equal(ctx.journalLogView(),'all');
+  ctx.journalAcceptLog({log:'[2026-12-11 13:06:01] Service started',log_engine:'dnscrypt',query_engine:'mixed',query_log:mixedLog,query_status:'enabled'},'',true,'all');ctx.renderLog(root);
+  assert.equal(ui.view.body.children.length,1);
   select(ui.sourceFilter,'');assert.equal(ui.view.body.children.length,3);
   ui.mask.click();assert.equal(ui.raw.textContent,'');
   assert.equal(ui.view.body.children[0].children[1].children.at(-1).textContent,'Клиент скрыт');
@@ -665,7 +679,7 @@ async function testLogScroll(){
   ui.queries.click();assert.match(ui.raw.textContent,/latest.example/);
   searchInput.value=' Example.COM ';searchInput.on.keydown({key:'Enter',preventDefault:()=>{}});assert.equal(ctx.state.querySearch,'Example.COM');
   ui.group.click();assert.equal(ctx.state.queryGroup,false);
-  ui.reload.click();assert.equal(refreshes,3);
+  ui.reload.click();assert.equal(refreshes,5);
   ctx.state.queryLog='';ctx.state.queryStatus='disabled';ctx.state.queryLogSearch='Example.COM';ctx.state.queryLogGrouped=false;ctx.renderLog(root);
   assert.match(ui.message.textContent,/выключен/);assert.equal(ui.raw.textContent,'');
   ctx.state.queryStatus='unsupported';ctx.renderLog(root);assert.match(ui.message.textContent,/недоступно/);
@@ -686,9 +700,46 @@ async function testLogScroll(){
   assert.equal(localKV.get('dns-manager.journal.hide-clients'),'1');
   delete ctx.state.journalHideClients;ctx.renderLog(root);assert.equal(ui.mask.attrs['aria-pressed'],'true');
   ui.events.click();assert.equal(ui.rowFilters.hidden,true);assert.match(ui.raw.textContent,/Service started/);
+  const eventLines=Array.from({length:3},(_,s)=>[s===0?'Журнал DNS Manager:':s===1?'Фоновая проверка и события DNS Manager:':'События HTTPS DNS Proxy:',...Array.from({length:160},(_,i)=>'event '+s+'/'+i)].join('\n')).join('\n');
+  ctx.state.logText=eventLines;ctx.renderLog(root);
+  assert.equal(ui.view.body.children.length,123);assert.equal(ui.more.hidden,false);
+  ui.more.click();assert.equal(ui.view.body.children.length,243);
+  assert.equal(ui.raw.textContent,eventLines);
   ui.queries.click();assert.equal(ui.raw.textContent,'');
   ui.mask.click();assert.equal(ui.mask.attrs['aria-pressed'],'false');assert.match(ui.raw.textContent,/192[.]0[.]2[.]43/);
   assert.equal(ui.view.body.children[1].children[1].children.at(-1).textContent,'192.0.2.43');
+}
+async function testJournalReadModes(){
+  let calls=[], deferred=[];
+  const root={},state={logEngine:'dnscrypt',pageNotice:{},queryLog:'before'};
+  const ctx={state,window:{dmCurrentRoot:root},rootAlive:r=>r===root,currentRoute:()=> 'log',
+    stripAnsi:String,renderLog:()=>{},withRpcError:(title,e)=>title+' '+e.message,
+    callLog:(...args)=>{calls.push(args);return new Promise(resolve=>deferred.push(resolve));}};
+  vm.createContext(ctx);
+  vm.runInContext(extract('function journalLogView(){','function journalAppendRow('),ctx);
+  vm.runInContext(extract('function showLog(root,fromAuto){','var logAutoTimer=null;'),ctx);
+  const settle=()=>delay();
+  const response=(query,log='event')=>({ok:true,query_log:query,log,log_engine:'dnscrypt',query_engine:'mixed',query_status:'enabled'});
+  const request=ctx.showLog(root,true);await settle();
+  assert.deepEqual(calls[0],[160,'','1','all']);
+  state.querySearch='first.example';await ctx.showLog(root);
+  state.querySearch='latest.example';await ctx.showLog(root);
+  deferred.shift()(response('stale unrelated snapshot'));await settle();
+  assert.equal(state.queryLog,'before');
+  assert.deepEqual(calls[1],[160,'latest.example','1','all']);
+  assert.equal(calls.length,2);
+  deferred.shift()(response('matching'));await request;
+  assert.equal(state.queryLog,'matching');
+  state.logTab='events';
+  const events=ctx.showLog(root);await settle();
+  assert.deepEqual(calls[2],[160,'','1','events']);
+  deferred.shift()(response('','new event'));await events;
+  assert.equal(state.logText,'new event');assert.equal(state.queryLog,'matching');
+  state.logTab='queries';state.journalOperator='arrival';
+  const devices=ctx.showLog(root);await settle();
+  assert.deepEqual(calls[3],[160,'latest.example','1','devices']);
+  deferred.shift()(response('device result'));await devices;
+  assert.equal(state.queryLog,'device result');
 }
 async function testLogAutoRefresh(){
   let tick,cleared=0,refreshes=0,renders=0,interval=0;
@@ -711,6 +762,10 @@ async function testHeaderCheckKind(){
   const ctx={state:{},E:(tag,attrs,children)=>({children}),dateText:t=>t?String(t):'—',shortVal:x=>x||'—'};
   vm.createContext(ctx);vm.runInContext(extract('function renderHeader(root,st){','function setActiveTab(root,name){'),ctx);
   function text(st){ctx.renderHeader({querySelector:()=>header},st);return children.map(x=>x.children).join(' ');}
+  ctx.state.statusFromCache=true;header.innerHTML='cached error';
+  ctx.renderHeader({querySelector:()=>header},{});
+  if(header.innerHTML!=='cached error')throw Error('watchdog removed a cached status error');
+  ctx.state.statusFromCache=false;
   if(!text({last_full_test:100,last_full_test_scope:'all'}).includes('Проверка всего каталога: 100'))throw Error('full check label missing');
   if(!text({last_full_test:100,last_full_test_scope:'clean'}).includes('Проверка категории: 100 · Без фильтрации'))throw Error('category check label missing');
   if(!text({last_full_test:100,watchdog_last_check:200,watchdog_last_category:'clean'}).includes('Автопроверка слотов: 200 · Без фильтрации'))throw Error('automatic check label missing');
@@ -1350,4 +1405,4 @@ async function testUpdatedPageReload(){
   }
 }
 testCustomCatalogFormsMatchEngine();
-Promise.all([testUpdatedPageReload(),testReopenNamedJobs(),testReopenDnscryptPool(),testDomainDiagnosticStaleResult(),testRecentJobUsesSingleRequest(),testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testCanceledOverviewStatus(),testBackgroundStartsAfterStatus(),testAdditionalRouteCache(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testLogAutoRefresh(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});
+Promise.all([testUpdatedPageReload(),testReopenNamedJobs(),testReopenDnscryptPool(),testDomainDiagnosticStaleResult(),testRecentJobUsesSingleRequest(),testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testCanceledOverviewStatus(),testBackgroundStartsAfterStatus(),testAdditionalRouteCache(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testJournalReadModes(),testLogAutoRefresh(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});
