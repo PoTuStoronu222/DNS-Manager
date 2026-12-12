@@ -8322,6 +8322,11 @@ function mergeDnsFlowEvents(lan,resolver){
     return a.order===b.order?0:a.order>b.order?-1:1;
   });
 }
+function defaultDnsFlowEvent(events){
+  // Do not let a newer resolver entry without a client replace the last
+  // observed device. History still keeps both sources in timestamp order.
+  return events.find(function(event){return event.origin==='dnsmasq'&&event.client;})||events[0];
+}
 function flowLogEvent(engine,line){
   if(engine==='dnscrypt'){
     // Legacy TSV has no reliable cache flag. The backend adds it for native LTSV.
@@ -8522,7 +8527,7 @@ function paintDnsFlowClient(panel,event){
   var name=addr&&!crypt&&currentClientName(addr);
   var title=panel.querySelector('.dm-flow-client strong'), detail=panel.querySelector('.dm-flow-client span');
   var headline=name||addr||(crypt?'Клиент не указан':'Устройства');
-  var sub=name?addr+' · имя сейчас':event&&crypt?(addr?'Источник по журналу DNSCrypt':'Запись от DNSCrypt'):'Локальная сеть';
+  var sub=name?addr+' · имя сейчас':event&&crypt?(addr?'Источник по журналу DNSCrypt':((panel.__dmFlowMask&1)&&!(panel.__dmFlowLAN||[]).length?'Нет записей от устройств':'Запись от DNSCrypt')):'Локальная сеть';
   if(title&&title.textContent!==headline)title.textContent=headline;
   if(detail&&detail.textContent!==sub)detail.textContent=sub;
 }
@@ -8548,7 +8553,10 @@ function showDnsFlowEvent(panel,event,animate,inBurst){
   grid.removeAttribute('data-pulse');
   grid.removeAttribute('data-configured-pulse');
   if(!event){sample.removeAttribute('title');return;}
-  label('.dm-flow-sample',(panel.__dmSelectedKey?'Выбранный запрос: ':inBurst?'Запрос в потоке: ':'Последний запрос: ')+event.name+' · '+flowTypeLabel(event.type)+' · '+route.note);
+  var observedDevice=event.origin==='dnsmasq'&&event.client;
+  var title=panel.__dmSelectedKey?'Выбранный запрос: ':inBurst?'Запрос в потоке: ':observedDevice?'Последний запрос от устройства: ':'Последний запрос: ';
+  label('.dm-flow-sample',title+event.name+' · '+flowTypeLabel(event.type)+' · '+route.note+(observedDevice&&event.time?' · '+event.time:''));
+
   attr(sample,'title','Тип записи: '+event.type+(route.raw?' · Код ответа: '+route.raw:''));
   if(animate&&route.edges&&window.requestAnimationFrame&&!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)){
     // Restart the short pulse on a painted frame, without forcing a layout.
@@ -8600,10 +8608,11 @@ function renderDnsFlowHistory(panel,events,selected,soften){
   if(panel.__dmSelectedKey&&!follow){
     follow=E('div',{'class':'dm-flow-history-title'},[
       E('button',{'type':'button','class':'dm-flow-follow',click:function(){
-        var latest=list.__dmLatestEvents;
-        stopDnsFlowBurst(panel);panel.__dmSelectedKey='';showDnsFlowEvent(panel,latest[0],false);renderDnsFlowHistory(panel,latest,latest[0]);
-        var first=list.querySelector('.dm-flow-logrow');if(first)first.focus({preventScroll:true});
-      }},'К свежим →')
+        var latest=list.__dmLatestEvents, current=defaultDnsFlowEvent(latest);
+        stopDnsFlowBurst(panel);panel.__dmSelectedKey='';showDnsFlowEvent(panel,current,false);renderDnsFlowHistory(panel,latest,current);
+        var selected=Array.from((list.__dmHistoryRows||new Map()).values()).find(function(row){return row.getAttribute('aria-pressed')==='true';});
+        if(selected&&selected.focus)selected.focus({preventScroll:true});
+      }},'Автовыбор →')
     ]);
     list.insertBefore(follow,head);
   }else if(!panel.__dmSelectedKey&&follow)follow.remove();
@@ -8713,7 +8722,7 @@ function paintDnsFlow(panel,r){
   port=/^[1-9][0-9]{0,4}$/.test(port)&&Number(port)<=65535?port:'';
   if(prev===rows&&prevMask===mask&&panel.__dmCryptPort===port){paintDnsFlowClient(panel,panel.__dmDisplayedEvent);paintDnsFlowRowClients(panel);return;}
   var lan=flowLogEvents('dnsmasq',lanRows), resolver=flowLogEvents('dnscrypt',cryptRows);
-  var events=mergeDnsFlowEvents(lan,resolver), latest=events[0];
+  var events=mergeDnsFlowEvents(lan,resolver), latest=defaultDnsFlowEvent(events);
   var mayAnimate=prev!=null&&mask===prevMask;
   var fresh=mayAnimate?mergeDnsFlowEvents(
     newDnsFlowEvents(panel.__dmFlowLAN||[],lan),newDnsFlowEvents(panel.__dmFlowCrypt||[],resolver)):[];
@@ -8723,10 +8732,11 @@ function paintDnsFlow(panel,r){
   var chosen=panel.__dmSelectedKey&&events.find(function(event){return event.key===panel.__dmSelectedKey;});
   if(!chosen)panel.__dmSelectedKey='';
   var event=chosen||latest;
-  var playing=mayAnimate&&!chosen&&fresh[0]===latest&&playDnsFlowBurst(panel,fresh,latest);
+  var recent=fresh.indexOf(latest);
+  var playing=mayAnimate&&!chosen&&recent>=0&&playDnsFlowBurst(panel,fresh.slice(recent),latest);
   if(!playing){
     stopDnsFlowBurst(panel);
-    showDnsFlowEvent(panel,event,mayAnimate&&!chosen&&(fresh[0]===latest||signature!==panel.__dmLastSignature));
+    showDnsFlowEvent(panel,event,mayAnimate&&!chosen&&(recent>=0||signature!==panel.__dmLastSignature));
   }
   panel.__dmLastSignature=signature;
   renderDnsFlowHistory(panel,events,playing?panel.__dmDisplayedEvent:event,mayAnimate);

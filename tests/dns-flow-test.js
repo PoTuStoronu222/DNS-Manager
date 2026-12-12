@@ -288,6 +288,13 @@ async function run(){
   assert.equal(grid.attrs['data-path'],'1c');
   assert.match(sample.textContent,/кэша dnsmasq/);
   assert.doesNotMatch(sample.textContent,/quad9/);
+  const newerResolver=log('49','later.test','cloudflare');
+  const laterSnapshot={...sources,query_log:sources.query_log+'\n'+newerResolver};
+  scope.paintDnsFlow(panel,laterSnapshot);
+  assert.match(sample.textContent,/Последний запрос от устройства: example[.]org.*12:28:48/);
+  assert.equal(panel.__dmDisplayedEvent.client,'192.168.1.125');
+  assert.equal(list.children.find(row=>row.__dmFlowEvent).__dmFlowEvent.name,'later.test');
+  assert.equal(grid.attrs['data-pulse'],undefined,'a new resolver row does not replay the older device event');
   const sameDomain=list.children.filter(row=>row.__dmFlowEvent?.name==='example.org');
   assert.deepEqual(sameDomain.map(row=>row.__dmFlowEvent.origin),['dnsmasq','dnscrypt']);
   sameDomain[1].attrs.click({currentTarget:sameDomain[1]});
