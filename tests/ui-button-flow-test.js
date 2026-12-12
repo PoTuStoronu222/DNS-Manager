@@ -567,6 +567,7 @@ async function testLogScroll(){
     card:(name,children)=>node('card',{},children)};
   vm.createContext(ctx);
   vm.runInContext(extract('function clientAddressKey(addr){','function flowLogEvent(engine,line){'),ctx);
+  vm.runInContext(extract('function animateReading(node){','function internetStatusBadge(){'),ctx);
   vm.runInContext(extract('function journalQueryRow(raw){','function render(root,st){'),ctx);
   let row=ctx.journalQueryRow(dc('01','cached.example','PASS','-  ·  кэш DNSCrypt  ·  запросов: 14'));
   assert.equal(row.source,'Кэш DNSCrypt');assert.equal(row.count,14);assert.equal(row.client,'');

@@ -21,16 +21,16 @@ if(!primer.includes('buildDnsFlow({__dmFlowPreview:true},false)')||!overview.inc
 const connectivity=extract('function pollConnectivity(root){','function startAutoStatus(root){');
 if((connectivity.match(/renderInternetStatus\(root\)/g)||[]).length!==2)throw Error('connectivity check does not mark its start and finish');
 if(!src.includes('.dm-system-card .dm-system-meter-track i,.dm-system-internet .dm-badge{transition:none}'))throw Error('system meters ignore reduced motion');
-const internet=extract('function systemText(node,value){','function systemNetworkBadge(');
-let badgeClass='', classWrites=0, motion=0;
-const label={textContent:'',isConnected:true,animate:()=>{motion++;return {cancel:()=>{}};}},badgeNode={attrs:{},querySelector:()=>label,
+const internet=extract('function animateReading(node){','function systemNetworkBadge(');
+let badgeClass='', classWrites=0, motion=0, cancels=0;
+const label={textContent:'',isConnected:true,animate:()=>{motion++;return {cancel:()=>{cancels++;}};}},badgeNode={attrs:{},querySelector:()=>label,
   get className(){return badgeClass;},set className(value){classWrites++;badgeClass=value;},
   setAttribute(n,v){this.attrs[n]=v;},removeAttribute(n){delete this.attrs[n];}};
 const internetCtx={state:{internetPollBusy:true,internetCheck:{reachable:true,latency:'8.123'}},
   window:{matchMedia:()=>({matches:true})}};
 const root={querySelector:s=>{if(s!=='#dm-runtime-internet .dm-badge')throw Error('badge replaced');return badgeNode;}};
 vm.createContext(internetCtx);
-vm.runInContext(internet,internetCtx);
+vm.runInContext(extract('function dnsMotionReduced(){','function showDnsModal(')+internet,internetCtx);
 internetCtx.renderInternetStatus(root);
 if(!badgeNode.className.includes('dm-ok')||label.textContent!=='Связь есть · 8.1 мс'||badgeNode.attrs['aria-busy']!=='true')throw Error('polling hid the last network reading');
 internetCtx.renderInternetStatus(root);
@@ -41,11 +41,13 @@ internetCtx.renderInternetStatus(root);
 if(!badgeNode.className.includes('dm-ok')||label.textContent!=='Связь есть · 9 мс'||badgeNode.attrs['aria-busy']||motion!==0)throw Error('network value or motion did not update');
 if(classWrites!==1)throw Error('polling restarted the status indicator');
 internetCtx.window.matchMedia=()=>({matches:false});
-for(const [check,notice] of [[{reachable:false},'Связь не подтверждена'],[{error:true},'Не удалось проверить']]){
+for(const [i,[check,notice]] of [[{reachable:false},'Связь не подтверждена'],[{error:true},'Не удалось проверить']].entries()){
   internetCtx.state.internetCheck=check;
   internetCtx.renderInternetStatus(root);
-  if(badgeNode.className.includes('dm-ok')||label.textContent!==notice||motion!==0)throw Error('failed check looks online or ignores motion settings');
+  if(badgeNode.className.includes('dm-ok')||label.textContent!==notice||motion!==i+1||cancels!==i)throw Error('failed check looks online or did not use one finite fade per change');
 }
+internetCtx.renderInternetStatus(root);
+if(motion!==2)throw Error('unchanged failure restarted its fade');
 if(!src.includes('.dm-badge.dm-ok .dm-dot:after{content:none;animation:none}'))throw Error('internet pulse ignores reduced motion');
 internetCtx.state.internetCheck=null;
 internetCtx.renderInternetStatus(root);
