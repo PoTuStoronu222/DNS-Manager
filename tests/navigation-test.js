@@ -79,18 +79,21 @@ if(!backdrop.has('dm-backdrop-enter'))throw Error('dialog and backdrop must ente
 modCtx.hideDnsModal();modCtx.hideDnsModal();
 if(backdrop.has('dm-backdrop-enter')||!backdrop.has('dm-backdrop-leave')||props.get('--dm-backdrop-opacity')!=='.4')throw Error('early close must continue from the current shade opacity');
 if(!modal.inert||!cls.has('dm-dialog-leave')||hideCount)throw Error('dialog dismissal did not prevent repeat clicks');
+const nextTrigger={isConnected:true,disabled:false,focus(){this.restored=true;}};
+overlay.contains=()=>false;
+modCtx.document.activeElement=nextTrigger;
 modCtx.showDnsModal('fresh',[]);for(const cb of callbacks.splice(0))cb();
 if(!visible||modal.inert||hideCount)throw Error('old dismissal closed a new dialog');
 modCtx.hideDnsModal();for(const cb of callbacks.splice(0))cb();
-if(visible||modal.inert||hideCount!==1||backdrop.size||props.size)throw Error('dialog did not close at animation end');
+if(visible||modal.inert||hideCount!==1||backdrop.size||props.size||!nextTrigger.restored)throw Error('dialog did not close at animation end');
 reduced=true;modCtx.showDnsModal('reduced',[]);
 if(cls.has('dm-dialog-enter'))throw Error('dialog ignores reduced motion');
 modCtx.hideDnsModal();if(visible||hideCount!==2||callbacks.length)throw Error('reduced-motion close must not wait');
-for(const part of ['--dm-motion-panel:','--dm-motion-control:',':not(#dm-page-title)','dm-load-bars','content-visibility .64s allow-discrete']){
+for(const part of ['--dm-motion-panel:','--dm-motion-control:',':not(#dm-page-title)','dm-load-bars','content-visibility 1.64s allow-discrete']){
   if(!source.includes(part))throw Error('missing motion contract: '+part);
 }
-const motionDuration=(name)=>Number((source.match(new RegExp('--dm-motion-'+name+':(\\.[0-9]+)s'))||[])[1]);
-if(!(motionDuration('panel')>=.60&&motionDuration('panel')<=.75&&motionDuration('control')<motionDuration('panel')))throw Error('route must settle gently and controls must respond sooner');
+const motionDuration=(name)=>Number((source.match(new RegExp('--dm-motion-'+name+':([0-9]*\\.[0-9]+)s'))||[])[1]);
+if(!(motionDuration('panel')>=1.60&&motionDuration('panel')<=1.75&&motionDuration('control')<motionDuration('panel')))throw Error('route must settle gently and controls must respond sooner');
 const motionMs=(name)=>Math.round(Number(source.match(new RegExp(name+' ([0-9]*\\.[0-9]+)s'))?.[1])*1000);
 for(const [name,actual] of [['dm-route-switch',modCtx.dmRouteMotionMs],['dm-dialog-in',modCtx.dmDialogEnterMs],
   ['dm-shade-in',modCtx.dmDialogEnterMs],['dm-dialog-out',modCtx.dmDialogExitMs],['dm-shade-out',modCtx.dmDialogExitMs],

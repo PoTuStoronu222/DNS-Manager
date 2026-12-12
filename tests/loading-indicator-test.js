@@ -128,7 +128,14 @@ if(map.includes('__dmFlowPreview')||!resultRow.includes("E('a',")||/dm-startup-t
 {
   const vm=require('vm'), steps={};
   vm.createContext(steps);
-  vm.runInContext(extract('function versionStepProgress','function buildVersionsCard'),steps);
+  steps.Date={now:()=>65000};
+  vm.runInContext(extract('function versionProgressParts','function buildVersionsCard'),steps);
+  const phase=steps.versionProgressParts({running:true,phase:'luci',started:3000});
+  if(phase.phase!=='Сверяю LuCI на GitHub'||phase.elapsed!=='1 мин 2 с')throw Error('clock must not be part of the phase text');
+  if(steps.versionProgressParts({running:false}).elapsed)throw Error('finished check must not show a progress clock');
+  const paint=extract('function repaintVersionsCard','function renderOverviewLoading');
+  if(!paint.includes("['.dm-version-phase','.dm-version-clock']")||/\[data-dm-version-rows\].*dm-versions-scan/.test(paint))
+    throw Error('version progress and scan strip should survive readbacks');
   const get=(phase,step,enabled=true)=>steps.versionStepProgress({running:true,phase},step,enabled);
   if(get('native','manager').label!=='Ожидает проверки')throw Error('manager must be shown as queued');
   if(get('manager','manager').busy!==true)throw Error('manager must be shown as active');

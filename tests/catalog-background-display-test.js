@@ -28,7 +28,7 @@ function progressTest(){
   if(!labels['[data-progress-count]'].textContent.includes('без результата: 1'))throw Error('skipped servers missing');
   ctx.state.catalogCollecting=false;
   ctx.paintCatalogProgress(root,{done:20,total:22,ok:8,fail:12});
-  if(fill.style.width!=='91%'||stop.disabled||renders!==0||!labels['[data-progress-phase]'].hidden)throw Error('poll rebuilt progress or did not unlock stop');
+  if(fill.style.width!=='91%'||stop.disabled||renders!==0||labels['[data-progress-phase]'].hidden||labels['[data-progress-phase]'].textContent)throw Error('poll rebuilt progress, moved the phase slot, or did not unlock stop');
   if(ctx.catalogProgressView({done:20,total:22},false,'stopped').pct!==91)throw Error('cancellation displays false completion');
   const failed=ctx.catalogProgressCard({done:20,total:22,detail:'Cold error'},false,'failed');
   if(failed.children.at(-1).children!=='Cold error')throw Error('catalog failure detail hidden');
