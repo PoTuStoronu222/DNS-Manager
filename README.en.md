@@ -118,7 +118,7 @@ For `.ru`, `.su`, `.рф`, `.by`, `.kz`, and selected domains used by Russian se
 
 ## Logs and diagnostics
 
-**Log → DNS queries** shows incoming dnsmasq queries and DNSCrypt records in one timeline when both logs are enabled. These records are independent: the app does not match resolver replies to devices by domain or timestamp. For device visibility, enable **Device and cache log** under **Network → DNSCrypt settings**, or **Query log** when using HTTPS DNS Proxy. Names come from the router’s current DHCP and IPv4/IPv6 neighbor data; unknown or ambiguous names fall back to IP addresses. Queries that bypass dnsmasq cannot be attributed to a device.
+**Log → DNS queries** shows incoming dnsmasq queries and DNSCrypt records in one timeline when both logs are enabled. These records are independent: the app does not match resolver replies to devices by domain or timestamp. For either engine, use **Network → DNS log → Log DNS queries**. The Overview map uses both sources without a source selector. Names come from the router’s current DHCP and IPv4/IPv6 neighbor data; unknown or ambiguous names fall back to IP addresses. Queries that bypass dnsmasq cannot be attributed to a device.
 
 ![Filtering the LuCI query log by operator, resolver, and cached replies](docs/readme/luci-journal-en.gif)
 

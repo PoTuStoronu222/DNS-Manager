@@ -1039,18 +1039,27 @@ async function testDnscryptAutoCatalogNetworkControls(){
   const code=extract('function dnsPortCard(st,animate){','function ntpPresetName(p){');
   function render(st,state){
     const toggles=[],cards=[],buttons=[],network={innerHTML:'',appendChild:x=>cards.push(x)};
-    const ctx={root:{querySelector:()=>network},state,yes:v=>!!v,E:(tag,attrs,children)=>({tag,attrs,children}),card:(title,children)=>({title,children}),badge:(kind,label)=>({kind,label}),settingToggle:(root,title,desc,enabled,key,disabled,reason)=>{toggles.push({title,disabled,reason});return {title};},settingFeedback:()=>null,btn:(label,cls,click,attrs)=>{const b={label,attrs};buttons.push(b);return b;},dateText:()=>''};
+    const ctx={root:{querySelector:()=>network},state,yes:v=>!!v,E:(tag,attrs,children)=>({tag,attrs,children}),card:(title,children)=>({title,children}),badge:(kind,label)=>({kind,label}),settingToggle:(root,title,desc,enabled,key,disabled,reason,status)=>{toggles.push({title,enabled,key,disabled,reason,status});return {title};},settingFeedback:()=>null,btn:(label,cls,click,attrs)=>{const b={label,attrs};buttons.push(b);return b;},watchdogCard:()=>null,cacheCard:()=>null,dateText:()=>''};
     vm.createContext(ctx);vm.runInContext(extract('function pendingSettingChoice(', 'function setSettingFeedback('),ctx);vm.runInContext(code,ctx);ctx.renderNetwork(ctx.root,st);return {toggles,buttons};
   }
   const base={dnscrypt_engine:'dnscrypt-proxy2',dnscrypt_servers:[],dc_cache:1,dc_cache_size:4096,dc_cache_ttl:0};
   const automatic=render({...base,dnscrypt_auto_catalog:1},{busy:false,jobRunning:false});
-  for(const title of ['Кэш DNSCrypt','Только TCP','Не возвращать IPv6-адреса (AAAA)','Блокировать короткие имена','Блокировать локальные домены','Журнал запросов DNSCrypt']){
+  for(const title of ['Кэш DNSCrypt','Только TCP','Не возвращать IPv6-адреса (AAAA)','Блокировать короткие имена','Блокировать локальные домены','Записывать DNS-запросы']){
     const toggle=automatic.toggles.find(x=>x.title===title);if(!toggle||toggle.disabled)throw Error('DNSCrypt network control disabled with automatic catalog: '+title);
   }
   if(!automatic.buttons.some(x=>x.label.includes('10 000')&&!x.attrs.disabled))throw Error('cache size choices disabled with automatic catalog');
   const noPool=render(base,{busy:false,jobRunning:false});
-  if(!noPool.toggles.some(x=>x.title==='Журнал устройств и кэша'&&!x.disabled))throw Error('LAN journal must be available without a DNSCrypt pool');
-  for(const title of ['Кэш DNSCrypt','Только TCP','Не возвращать IPv6-адреса (AAAA)','Журнал запросов DNSCrypt']){
+  const autoLog=automatic.toggles.filter(x=>x.title==='Записывать DNS-запросы');
+  assert.equal(autoLog.length,1);assert.equal(autoLog[0].key,'dc_journal');
+  const on=render({...base,dnscrypt_auto_catalog:1,dc_query_log:1,hdp_query_log:1},{busy:false,jobRunning:false});
+  assert.equal(on.toggles.find(x=>x.key==='dc_journal').enabled,true);
+  const partial=render({...base,dnscrypt_auto_catalog:1,hdp_query_log:1},{busy:false,jobRunning:false});
+  assert.equal(partial.toggles.find(x=>x.key==='dc_journal').status,'частично');
+  assert.equal(partial.toggles.find(x=>x.key==='dc_journal').enabled,false);
+  assert.ok(noPool.toggles.some(x=>x.key==='hdp_query_log'&&!x.disabled),'LAN recording remains available without a DNSCrypt pool');
+  const doh=render({dnscrypt_engine:'https-dns-proxy',hdp_query_log:1},{busy:false,jobRunning:false});
+  assert.equal(doh.toggles.find(x=>x.key==='hdp_query_log').enabled,true);
+  for(const title of ['Кэш DNSCrypt','Только TCP','Не возвращать IPv6-адреса (AAAA)']){
     const toggle=noPool.toggles.find(x=>x.title===title);if(!toggle||!toggle.disabled)throw Error('DNSCrypt network control enabled without a server pool: '+title);
   }
 }

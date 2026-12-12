@@ -97,9 +97,39 @@ dnscrypt_tuning_apply() (
     return 1
 )
 
+# Caller owns the existing Manager mutation lock. Preserve each previous UCI value
+# if a reload or the second engine's update fails.
+dnscrypt_shared_query_log() {
+    local target="$1" old_flag old_native old_owner old_dc
+    DNSCRYPT_FORCE_ERROR='Не удалось изменить журнал DNS; прежние настройки сохранены.'
+    engine_selected || { DNSCRYPT_FORCE_ERROR='Выбран другой DNS-движок.'; return 1; }
+    [ -z "$(uci -q changes dhcp)$(uci -q changes dns-manager)" ] ||
+        { DNSCRYPT_FORCE_ERROR='Сначала примените несохранённые сетевые настройки.'; return 1; }
+    old_flag="$(uci -q get dns-manager.global.hdp_query_log 2>/dev/null || :)"
+    old_native="$(uci -q get 'dhcp.@dnsmasq[0].logqueries' 2>/dev/null || :)"
+    old_owner="$(uci -q get dns-manager.global.hdp_query_previous 2>/dev/null || :)"
+    old_dc="$(uci -q get dns-manager.global.dc_query_log 2>/dev/null || :)"
+    DNSCRYPT_FORCE_ERROR='В настройках журнала найдено нестандартное значение.'
+    case "$old_flag" in ''|0|1) ;; *) return 1;; esac
+    case "$old_native" in ''|0|1) ;; *) return 1;; esac
+    case "$old_owner" in ''|0|absent) ;; *) return 1;; esac
+    case "$old_dc" in ''|0|1) ;; *) return 1;; esac
+    if "$LEGACY" query_setting_locked "$$" "$target" >/dev/null 2>&1; then
+        [ "${old_dc:-0}" != "$target" ] || return 0
+        if dnscrypt_tuning_apply dc_query_log "$target" >/dev/null 2>&1; then return 0; fi
+    fi
+    if ! "$LEGACY" query_setting_locked "$$" restore "$old_flag" "$old_native" "$old_owner" >/dev/null 2>&1 ||
+       [ "$(uci -q get dns-manager.global.dc_query_log 2>/dev/null || :)" != "$old_dc" ]; then
+        DNSCRYPT_FORCE_ERROR='Не удалось подтвердить откат обоих источников журнала. Проверьте состояние в настройках.'
+    else
+        DNSCRYPT_FORCE_ERROR='Не удалось изменить журнал DNS. Прежние параметры журналирования восстановлены.'
+    fi
+    return 1
+}
+
 dnscrypt_setting_valid() {
     case "$1:$2" in
-        watchdog:0|watchdog:1|force:0|force:1|browser_dns:0|browser_dns:1|hdp_query_log:0|hdp_query_log:1|dc_cache:0|dc_cache:1|dc_force_tcp:0|dc_force_tcp:1|dc_block_ipv6:0|dc_block_ipv6:1|dc_block_unqualified:0|dc_block_unqualified:1|dc_block_undelegated:0|dc_block_undelegated:1|dc_query_log:0|dc_query_log:1|dc_log_upgrade:1|dc_cache_size:1000|dc_cache_size:4096|dc_cache_size:10000|dc_cache_ttl:0|dc_cache_ttl:300|dc_cache_ttl:900|dc_cache_ttl:1800) return 0;;
+        watchdog:0|watchdog:1|force:0|force:1|browser_dns:0|browser_dns:1|hdp_query_log:0|hdp_query_log:1|dc_journal:0|dc_journal:1|dc_cache:0|dc_cache:1|dc_force_tcp:0|dc_force_tcp:1|dc_block_ipv6:0|dc_block_ipv6:1|dc_block_unqualified:0|dc_block_unqualified:1|dc_block_undelegated:0|dc_block_undelegated:1|dc_query_log:0|dc_query_log:1|dc_log_upgrade:1|dc_cache_size:1000|dc_cache_size:4096|dc_cache_size:10000|dc_cache_ttl:0|dc_cache_ttl:300|dc_cache_ttl:900|dc_cache_ttl:1800) return 0;;
         *) return 1;;
     esac
 }
@@ -116,7 +146,9 @@ dnscrypt_set_setting() {
     fi
     load_manager_functions && load_config && acquire_mutation_lock || { error 'Не удалось применить настройку DNS'; return; }
     rc=0
-    if [ "$name" = dc_log_upgrade ]; then
+    if [ "$name" = dc_journal ]; then
+        dnscrypt_shared_query_log "$enabled" || rc=$?
+    elif [ "$name" = dc_log_upgrade ]; then
         if ! engine_selected || [ "$(uci -q get dns-manager.global.dc_query_log 2>/dev/null || :)" != 1 ] ||
            ! sh "$HELPERS/dns-manager-dnscrypt-pool-apply.sh" --upgrade-log 5053 "$BOOTSTRAP_DNS" >/dev/null 2>&1; then
             DNSCRYPT_FORCE_ERROR='Не удалось обновить формат журнала. Проверьте, включён ли журнал и работает ли DNSCrypt.'

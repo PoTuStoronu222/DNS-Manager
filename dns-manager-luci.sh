@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.126
+# Version: 3.30.127
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.126"
+VERSION="3.30.127"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -1069,7 +1069,7 @@ printf 'Service did not become ready: %s\n' "$target" >&2
 exit 1
 EOF_DNSCRYPT_ASSET_8
     fetch_installer_source "$_dc_stage/backend-dnscrypt.sh" "$SOURCE_BASE/libexec/backend-dnscrypt.sh"
-    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "74cad6a57e16faa9b7b63e26205818f48f41a3166d1883dd6458a883f7aa6046" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
+    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "49aca8a7fac03e403bc42169f9aa8881b56eb96bceae2057510145db3e626875" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
     cat > "$_dc_stage/dns-manager-device-detach.sh" <<'EOF_DNSCRYPT_ASSET_10'
 #!/bin/sh
 # Detach the Manager-owned per-device redirect before stopping its listeners.
@@ -2437,7 +2437,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.126"
+SELF_VERSION="3.30.127"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6834,6 +6834,37 @@ hdp_query_setting() (
     fi
 )
 
+# Internal CLI only: the DNSCrypt settings worker must be our live parent and
+# already own the shared mutation lock. Never expose this as an RPC method.
+query_setting_locked() {
+    local caller="$1" action="$2" parent flag native owner key prior
+    parent="$(awk '/^PPid:/ { print $2; exit }' "/proc/$$/status")"
+    [ -n "$parent" ] && [ "$parent" = "$caller" ] || return 1
+    load_manager >/dev/null 2>&1 || return 1
+    [ "$(cat "$MUTATION_LOCK_DIR/pid" 2>/dev/null)" = "$caller" ] || return 1
+    case "$action" in
+        0|1) hdp_query_setting "$action"; return;;
+        restore) flag="$3"; native="$4"; owner="$5";;
+        *) return 1;;
+    esac
+    case "$flag" in ''|0|1) ;; *) return 1;; esac
+    case "$native" in ''|0|1) ;; *) return 1;; esac
+    case "$owner" in ''|0|absent) ;; *) return 1;; esac
+    key='dhcp.@dnsmasq[0].logqueries'
+    prior="$(uci -q get "$key" 2>/dev/null || :)"
+    query_restore_value "$key" "$native" &&
+        query_restore_value dns-manager.global.hdp_query_log "$flag" &&
+        query_restore_value dns-manager.global.hdp_query_previous "$owner" || return 1
+    uci commit dhcp && uci commit dns-manager || return 1
+    [ "$prior" = "$native" ] || /etc/init.d/dnsmasq reload >/dev/null 2>&1
+}
+query_restore_value() {
+    if [ -n "$2" ]; then uci set "$1=$2"
+    elif uci -q get "$1" >/dev/null 2>&1; then uci -q delete "$1"
+    fi
+}
+
+
 run_action() {
     _profile="$(jget profile)"
     if [ "${DNSMGR_ACTION_WORKER:-0}" != 1 ]; then
@@ -7171,6 +7202,7 @@ test_json() { case "${RPC_METHOD:-}" in test_all) job_start_test_all;; test_page
 
 case "${1:-}" in
     hdp_query_cleanup) hdp_query_setting 0;;
+    query_setting_locked) query_setting_locked "$2" "$3" "${4:-}" "${5:-}" "${6:-}";;
     worker) background_worker "$2";;
     mutation_worker) mutation_worker "$2" "$3" "$4";;
     test_worker) test_worker "$2" "$3";;
@@ -7255,7 +7287,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.126
+// DNS Manager LuCI common module version: 3.30.127
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7511,7 +7543,7 @@ function stateBadge(status,pingValue){
   }
   return badge('dm-bad','недоступен');
 }
-function settingName(n){ var m={watchdog:'Проверка DNS',watchdog_autoreplace:'Автозамена DNS',force:'Принудительный DNS',browser_dns:'Подсказка браузерам',encrypted_dns:'Блокировка внешнего DNS на 853',dnsmasq_perf:'Увеличенный кэш DNS',hdp_query_log:'Журнал запросов',dc_cache:'Кэш DNSCrypt',dc_cache_size:'Размер кэша DNSCrypt',dc_cache_ttl:'Время хранения DNSCrypt',dc_force_tcp:'Только TCP',dc_block_ipv6:'Не возвращать IPv6-адреса (AAAA)',dc_block_unqualified:'Блокировать короткие имена',dc_block_undelegated:'Блокировать локальные домены',dc_query_log:'Журнал запросов',dc_log_upgrade:'Формат журнала DNSCrypt'}; return m[n]||n; }
+function settingName(n){ var m={watchdog:'Проверка DNS',watchdog_autoreplace:'Автозамена DNS',force:'Принудительный DNS',browser_dns:'Подсказка браузерам',encrypted_dns:'Блокировка внешнего DNS на 853',dnsmasq_perf:'Увеличенный кэш DNS',hdp_query_log:'Журнал запросов',dc_cache:'Кэш DNSCrypt',dc_cache_size:'Размер кэша DNSCrypt',dc_cache_ttl:'Время хранения DNSCrypt',dc_force_tcp:'Только TCP',dc_block_ipv6:'Не возвращать IPv6-адреса (AAAA)',dc_block_unqualified:'Блокировать короткие имена',dc_block_undelegated:'Блокировать локальные домены',dc_query_log:'Журнал запросов',dc_journal:'Журнал DNS',dc_log_upgrade:'Формат журнала DNSCrypt'}; return m[n]||n; }
 function versionState(v,available,latest,checked,okWord,pending,error,errorLabel){
   if(pending)return badge('dm-warn',(v?shortVal(v)+' · ':'')+'проверяется…',true);
   if(error)return E('span',{'class':'dm-version-error'},[badge(errorLabel?'dm-warn':'dm-bad',errorLabel||'ошибка'),E('span',{'class':'dm-version-error-text'},String(error).slice(0,180))]);
@@ -7548,7 +7580,6 @@ function injectStyle(root){
   '.dm-dashboard .dm-dns-flow{--path-ink:#223344;--path-muted:#526678;--path-panel:#f3f6f7;--path-node:#fff;--path-line:#ced9df;--path-pulse:#116e59;--path-cache:#2d58a6;--path-pattern:rgba(80,113,130,.18);container-type:inline-size;margin-top:18px;padding-top:14px;border-top:1px solid var(--design-line);min-width:0}'+
   'html[data-darkmode="true"] .dm-dashboard .dm-dns-flow{--path-ink:#edf5ee;--path-muted:#9caca8;--path-panel:#151a1b;--path-node:#1d2525;--path-line:#3b4c49;--path-pulse:#c2f35b;--path-cache:#79dafa;--path-pattern:rgba(166,198,181,.16)}'+
   '.dm-flow-head,.dm-flow-result,.dm-flow-legend,.dm-flow-history-title{display:flex;align-items:center;justify-content:space-between;gap:7px 12px;flex-wrap:wrap}'+
-  '.dm-flow-controls{display:flex;align-items:center;flex-wrap:wrap;gap:7px}.dm-flow-sources{font-size:12px;color:var(--path-muted)}.dm-flow-sources[hidden]{display:none}.dm-flow-source{max-width:100%;min-height:30px;padding:4px 8px;border:1px solid var(--path-line);border-radius:7px;background:var(--path-node);color:var(--path-ink);font:inherit;font-weight:650}.dm-flow-source:focus-visible{outline:2px solid var(--path-pulse);outline-offset:2px}'+
   '.dm-flow-mode{font-size:11px;padding:3px 8px;border:1px solid var(--design-line);border-radius:20px}'+
   '.dm-flow-grid{--dm-flow-motion:dm-path-x;display:grid;grid-template-columns:1fr minmax(20px,.27fr) 1.15fr minmax(20px,.27fr) 1fr minmax(20px,.27fr) 1.3fr;grid-template-areas:"client w1 router w2 engine w3 upstream" ". . wc cache cache . ." ". . wd wd wd wd wd";grid-template-rows:auto auto auto;align-items:center;min-width:0;margin:12px 0 8px;padding:clamp(12px,2.4vw,25px);border:1px solid var(--path-line);border-radius:12px;background:radial-gradient(var(--path-pattern) .75px,transparent 1px) 0 0/14px 14px,var(--path-panel);color:var(--path-ink)}'+
   '@media(prefers-reduced-motion:no-preference){.dm-flow-node{transition:border-color .58s cubic-bezier(.27,.57,.33,1),background-color .58s cubic-bezier(.27,.57,.33,1)}.dm-flow-wire{transition:color .58s ease}.dm-flow-log-new{animation:dm-flow-row-in .54s cubic-bezier(.27,.57,.33,1) both}@keyframes dm-flow-row-in{from{opacity:.66}to{opacity:1}}}'+
@@ -8277,6 +8308,20 @@ function flowDnsmasqLine(line){
   var time=(line.slice(0,m.index).match(/\b(\d\d:\d\d:\d\d)\b/)||[])[1]||'';
   return {key:key,kind:m[4]?'query':m[6],type:m[5],name:m[7],verb:m[8],value:m[9],time:time};
 }
+function flowTimeKey(line){
+  var iso=/^\[?(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d)/.exec(line);
+  if(iso)return iso[1]+' '+iso[2];
+  var sys=/^\w{3}\s+(\w{3})\s+(\d\d?)\s+(\d\d:\d\d:\d\d)\s+(\d{4})\b/.exec(line);
+  if(!sys)return '';
+  var month='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ').indexOf(sys[1])+1;
+  return month?sys[4]+'-'+('0'+month).slice(-2)+'-'+('0'+sys[2]).slice(-2)+' '+sys[3]:'';
+}
+function mergeDnsFlowEvents(lan,resolver){
+  // Router timestamps order independent observations, never pair them.
+  return lan.concat(resolver).sort(function(a,b){
+    return a.order===b.order?0:a.order>b.order?-1:1;
+  });
+}
 function flowLogEvent(engine,line){
   if(engine==='dnscrypt'){
     // Legacy TSV has no reliable cache flag. The backend adds it for native LTSV.
@@ -8286,13 +8331,13 @@ function flowLogEvent(engine,line){
     var server=(f[6]||'').replace(/^"(.*)"$/,'$1');
     var cached=f[7]==='cached:1';
     var named=!cached&&server&&server!=='-'&&!/^(SYNTH|CLOAK|PARSE_ERROR|DROP|REJECT|NOT_READY)$/.test(f[4]);
-    return {key:line,cryptCached:cached,name:f[2].replace(/^"(.*)"$/,'$1'),type:f[3],source:cached?'Ответ из кэша DNSCrypt':'DNSCrypt · '+flowCryptLabel(f[4]),code:f[4],
+    return {key:line,origin:'dnscrypt',order:flowTimeKey(line),cryptCached:cached,name:f[2].replace(/^"(.*)"$/,'$1'),type:f[3],source:cached?'Ответ из кэша DNSCrypt':'DNSCrypt · '+flowCryptLabel(f[4]),code:f[4],
       time:f[0].slice(12,20),client:flowLocalAddress(f[1])?'':f[1],duration:/^\d+ms$/.test(f[5])?f[5].replace('ms',' мс'):'',
       server:named?server:'',edges:(flowLocalAddress(f[1])?'2':'')+(named?'3':'')+(cached?'k':'')};
   }
   var q=flowDnsmasqLine(line);
   return q&&q.kind==='query'&&q.verb==='from'&&!flowLocalAddress(q.value)?{
-    key:line,name:q.name,type:q.type,time:q.time,client:q.value,source:'Принят dnsmasq',server:'',edges:'1',sent:[],result:''
+    key:line,origin:'dnsmasq',order:flowTimeKey(line),name:q.name,type:q.type,time:q.time,client:q.value,source:'Принят dnsmasq',server:'',edges:'1',sent:[],result:''
   }:null;
 }
 function flowLogEvents(engine,rows){
@@ -8412,19 +8457,7 @@ function buildDnsFlow(st,crypt){
   function wire(n){return E('span',{'class':'dm-flow-wire dm-flow-wire-'+n,'aria-hidden':'true'},[E('i')]);}
   var preview=!!st.__dmFlowPreview, on=yes(st.hdp_query_log)||(crypt&&yes(st.dc_query_log));
   var flow=E('div',{'class':'dm-dns-flow','data-dm-flow-engine':crypt?'dnscrypt':'dnsmasq','data-dm-flow-enabled':on?'1':'0','data-dm-preview':preview?'':null},[
-    E('div',{'class':'dm-flow-head'},[E('strong',{},'Карта DNS-запросов'),E('div',{'class':'dm-flow-controls'},[
-      crypt?E('span',{'class':'dm-flow-sources','hidden':''},[
-        E('select',{'class':'dm-flow-source','aria-label':'Что показать на карте DNS',change:function(ev){selectDnsFlowSource(flow,ev.target.value);}},[
-          E('option',{'value':'dnsmasq'},'Устройства'),
-          E('option',{'value':'dnscrypt'},'Резолверы')
-        ])
-      ]):null,
-      E('span',{'class':'dm-flow-mode'},preview?'Проверяю состояние':on?'Журнал включён':'Активность без журнала')
-    ].filter(Boolean))]),
-    crypt&&yes(st.dc_query_log)&&st.dc_query_log_format==='tsv'?E('div',{'class':'dm-inline-msg'},[
-      'Старый формат журнала не отмечает ответы из кэша DNSCrypt. ',
-      E('a',{'href':L.url('admin/services/dns-manager/network')},'Обновить формат в настройках →')
-    ]):null,
+    E('div',{'class':'dm-flow-head'},[E('strong',{},'Карта DNS-запросов'),E('span',{'class':'dm-flow-mode'},preview?'Проверяю состояние':on?'Журнал включён':'Активность без журнала')]),
     E('div',{'class':'dm-flow-grid','aria-label':on?'Маршрут выбранного DNS-запроса':'Схема DNS и активность роутера'},[
       node('client','01 · КЛИЕНТ','Устройства','Локальная сеть'), wire(1),
       node('router','02 · РОУТЕР','DNS роутера','dnsmasq'+(st.lan?' · '+st.lan:'')),wire(2),
@@ -8434,7 +8467,7 @@ function buildDnsFlow(st,crypt){
       wire('d')
     ]),
     E('div',{'class':'dm-flow-legend'},[
-      E('span',{'class':'dm-flow-legend-note'},preview?'Схема DNS · данные ещё загружаются':on?'Сплошная линия: видно в журнале · пунктир: настроенный путь, не подтверждение ответа':'Общие счётчики dnsmasq, включая фоновые запросы роутера'),
+      E('span',{'class':'dm-flow-legend-note'},preview?'Схема DNS · данные ещё загружаются':on?'Сплошная: видно в журнале · пунктир: настроено':'Общие счётчики dnsmasq, включая фоновые запросы роутера'),
       E('span',{},'Обновление раз в 5 сек')
     ]),
     E('div',{'class':'dm-flow-result'},[
@@ -8485,11 +8518,11 @@ function playDnsFlowBurst(panel,fresh,latest){
   return true;
 }
 function paintDnsFlowClient(panel,event){
-  var addr=event&&event.client, crypt=panel.__dmActiveSource==='dnscrypt';
+  var addr=event&&event.client, crypt=event&&event.origin==='dnscrypt';
   var name=addr&&!crypt&&currentClientName(addr);
   var title=panel.querySelector('.dm-flow-client strong'), detail=panel.querySelector('.dm-flow-client span');
-  var headline=name||addr||'Устройства';
-  var sub=name?addr+' · имя сейчас':event&&crypt?(addr?'Источник по журналу DNSCrypt':'Устройство не видно в журнале DNSCrypt'):'Локальная сеть';
+  var headline=name||addr||(crypt?'Клиент не указан':'Устройства');
+  var sub=name?addr+' · имя сейчас':event&&crypt?(addr?'Источник по журналу DNSCrypt':'Запись от DNSCrypt'):'Локальная сеть';
   if(title&&title.textContent!==headline)title.textContent=headline;
   if(detail&&detail.textContent!==sub)detail.textContent=sub;
 }
@@ -8535,7 +8568,7 @@ function flowResultTone(event){
   return event.server?'external':null;
 }
 function flowRowClient(panel,event){
-  if(panel.__dmActiveSource!=='dnsmasq'||!event||!event.client)return '';
+  if(!event||event.origin!=='dnsmasq'||!event.client)return '';
   var name=currentClientName(event.client);
   return name?name+' · '+event.client:event.client;
 }
@@ -8582,7 +8615,7 @@ function renderDnsFlowHistory(panel,events,selected,soften){
   }
   events.forEach(function(event){
     var route=flowRoute(event,panel.__dmFlowPorts||{},panel.__dmCryptPort),recent=groups[groups.length-1];
-    var signature=JSON.stringify([event.name.toLowerCase(),event.type,event.client||'',route.note,route.edges,route.raw,(event.answers||[]).slice().sort()]);
+    var signature=JSON.stringify([event.origin,event.name.toLowerCase(),event.type,event.client||'',route.note,route.edges,route.raw,(event.answers||[]).slice().sort()]);
     var at=seconds(event.time);
     // Group presentation only. Keep the original events for playback and selection.
     if(recent&&recent.signature===signature&&at>=0&&recent.at>=at&&recent.at-at<=(event.client?3:0))recent.events.push(event);
@@ -8634,7 +8667,7 @@ function renderDnsFlowHistory(panel,events,selected,soften){
   list.__dmHistoryRows=next;
 }
 function clearDnsFlowHistory(panel){
-  stopDnsFlowBurst(panel);panel.__dmFlowEvents=[];panel.__dmFlowRows=null; panel.__dmLastSignature=''; panel.__dmSelectedKey='';
+  stopDnsFlowBurst(panel);panel.__dmFlowLAN=[];panel.__dmFlowCrypt=[];panel.__dmFlowRows=null;panel.__dmFlowMask=0;panel.__dmLastSignature='';panel.__dmSelectedKey='';
   var list=panel.querySelector('.dm-flow-history');list.innerHTML='';list.__dmHistoryRows=null;list.__dmLatestEvents=[];showDnsFlowEvent(panel,null,false);
 }
 function setDnsFlowJournal(panel,on){
@@ -8647,7 +8680,7 @@ function setDnsFlowJournal(panel,on){
   panel.setAttribute('data-dm-flow-enabled',enabled);
   if(details)details.hidden=!on;
   panel.querySelector('.dm-flow-mode').textContent=on?'Журнал включён':'Активность без журнала';
-  panel.querySelector('.dm-flow-legend-note').textContent=on?'Сплошная линия: видно в журнале · пунктир: настроенный путь, не подтверждение ответа':'Общие счётчики dnsmasq, включая фоновые запросы роутера';
+  panel.querySelector('.dm-flow-legend-note').textContent=on?'Сплошная: видно в журнале · пунктир: настроено':'Общие счётчики dnsmasq, включая фоновые запросы роутера';
   var grid=panel.querySelector('.dm-flow-grid');
   grid.__dmActivityTicket=(grid.__dmActivityTicket||0)+1;
   grid.removeAttribute('data-flow-activity');
@@ -8658,100 +8691,46 @@ function setDnsFlowJournal(panel,on){
   if(refocus)link.focus();
   return true;
 }
-function selectDnsFlowSource(panel,source){
-  if(panel.__dmPreferredSource===source)return;
-  panel.__dmPreferredSource=source;
-  stopDnsFlowBurst(panel);panel.__dmFlowEvents=[];panel.__dmFlowRows=null; panel.__dmLastSignature=''; panel.__dmSelectedKey='';
-  if(panel.__dmFlowSnapshot){
-    var oldSource=panel.__dmActiveSource;
-    paintDnsFlow(panel,panel.__dmFlowSnapshot,true);
-    var grid=panel.querySelector('.dm-flow-grid');
-    // A source change highlights the map, not the wires: cached rows are not new traffic.
-    if(panel.__dmActiveSource!==oldSource&&grid&&grid.animate&&window.matchMedia&&window.matchMedia('(prefers-reduced-motion: no-preference)').matches){
-      if(panel.__dmSourceMotion)panel.__dmSourceMotion.cancel();
-      panel.__dmSourceMotion=grid.animate([{opacity:.7},{opacity:1}],{duration:210,easing:'ease-out'});
-    }
-  }
-}
-function syncDnsFlowSourceControl(panel,show,source){
-  var sources=panel.querySelector('.dm-flow-sources'), select=panel.querySelector('.dm-flow-source');
-  if(!sources||!select)return;
-  var refocus=!show&&!sources.hidden&&document.activeElement===select;
-  if(source&&select.value!==source)select.value=source;
-  sources.hidden=!show;
-  if(refocus){
-    var link=panel.querySelector('.dm-flow-result a');
-    if(link&&link.focus)link.focus({preventScroll:true});
-  }
-}
-function dnsFlowSource(panel,r,lanRows,cryptRows){
-  if(r.flow_engine!=='dnscrypt')return 'dnsmasq';
-  var lan=r.dnsmasq_log_enabled===1, crypt=r.dnscrypt_log_enabled!==0;
-  var source=(lan&&(!crypt||panel.__dmPreferredSource!=='dnscrypt'))?'dnsmasq':'dnscrypt';
-  if(lan&&crypt&&!panel.__dmPreferredSource){
-    if(panel.__dmSelectedKey&&panel.__dmActiveSource)source=panel.__dmActiveSource;
-    else if(!lanRows.split('\n').some(function(row){return !!flowLogEvent('dnsmasq',row);})&&
-       cryptRows.split('\n').some(function(row){return !!flowLogEvent('dnscrypt',row);}))source='dnscrypt';
-  }
-  syncDnsFlowSourceControl(panel,lan&&crypt,source);
-  var note=panel.querySelector('.dm-flow-legend-note');
-  note.textContent=source==='dnsmasq'?'Устройства и локальные ответы · внешний резолвер не подтверждён':
-    lan?'Резолверы и кэш DNSCrypt · без привязки к устройству':'Устройства не видны · включите их журнал в настройках';
-  var link=panel.querySelector('.dm-flow-result a');
-  link.setAttribute('href',L.url('admin/services/dns-manager/log'));
-  link.textContent='Открыть журнал →';
-  return source;
-}
-function paintDnsFlow(panel,r,manual){
+function paintDnsFlow(panel,r){
   var sample=panel.querySelector('.dm-flow-sample'), list=panel.querySelector('.dm-flow-history');
-  // Do not move rows under the pointer or tear down the focused control while it is in use.
-  // Leave the previous response intact; the next poll paints the newest snapshot on release.
   var hovered=window.matchMedia&&window.matchMedia('(hover: hover)').matches&&list.matches(':hover');
-  var held=panel.__dmFlowRows!=null&&(hovered||list.contains(document.activeElement));
+  var prev=panel.__dmFlowRows, held=prev!=null&&(hovered||list.contains(document.activeElement));
   if(!r||r.ok!==true||r.flow_engine!==panel.getAttribute('data-dm-flow-engine')){
     if(held)return;
-    panel.__dmFlowSnapshot=null;
-    syncDnsFlowSourceControl(panel,false);
     clearDnsFlowHistory(panel);list.appendChild(E('p',{'class':'dm-mini'},'История пока недоступна.'));
     sample.textContent='Данные журнала недоступны · показана схема настроек';return;
   }
-  if(r.query_status!=='enabled'){
-    panel.__dmFlowSnapshot=null;
-    syncDnsFlowSourceControl(panel,false);
-    setDnsFlowJournal(panel,false);return;
-  }
-  panel.__dmFlowSnapshot=r;
-  // Do not keep showing private rows from a source after its journal is disabled.
-  var oldSource=panel.__dmActiveSource;
-  var stillEnabled=oldSource==='dnsmasq'?r.flow_engine==='dnsmasq'||r.dnsmasq_log_enabled===1:r.dnscrypt_log_enabled!==0;
-  if(held&&!manual&&stillEnabled)return;
-  var queryRows=stripAnsi(r.query_log||''), lanRows=r.flow_engine==='dnscrypt'?stripAnsi(r.dnsmasq_log||''):queryRows;
-  var source=dnsFlowSource(panel,r,lanRows,queryRows);
-  var rows=source==='dnsmasq'?lanRows:queryRows;
-  var prev=oldSource===source?panel.__dmFlowRows:null;
-  if(oldSource!==source)panel.__dmSelectedKey='';
+  if(r.query_status!=='enabled'){setDnsFlowJournal(panel,false);return;}
+  var crypt=r.flow_engine==='dnscrypt';
+  var mask=(crypt?(r.dnsmasq_log_enabled===1?1:0)|(r.dnscrypt_log_enabled===0?0:2):1);
+  var prevMask=panel.__dmFlowMask||0;
+  // Refresh immediately if logging was turned off, even during interaction.
+  if(held&&(prevMask&mask)===prevMask)return;
+  var lanRows=(mask&1)?stripAnsi((crypt?r.dnsmasq_log:r.query_log)||''):'';
+  var cryptRows=(mask&2)?stripAnsi(r.query_log||''):'';
+  var rows=JSON.stringify([lanRows,cryptRows]);
   var port=String(r.dnscrypt_listen_port||'');
   port=/^[1-9][0-9]{0,4}$/.test(port)&&Number(port)<=65535?port:'';
-  if(prev===rows&&panel.__dmCryptPort===port){paintDnsFlowClient(panel,panel.__dmDisplayedEvent);paintDnsFlowRowClients(panel);return;}
-  panel.__dmActiveSource=source;
-  panel.__dmCryptPort=port;
-  panel.__dmFlowRows=rows;
-  var events=flowLogEvents(source,rows), latest=events[0];
-  var fresh=prev==null?[]:newDnsFlowEvents(panel.__dmFlowEvents||[],events);
-  panel.__dmFlowEvents=events;
+  if(prev===rows&&prevMask===mask&&panel.__dmCryptPort===port){paintDnsFlowClient(panel,panel.__dmDisplayedEvent);paintDnsFlowRowClients(panel);return;}
+  var lan=flowLogEvents('dnsmasq',lanRows), resolver=flowLogEvents('dnscrypt',cryptRows);
+  var events=mergeDnsFlowEvents(lan,resolver), latest=events[0];
+  var mayAnimate=prev!=null&&mask===prevMask;
+  var fresh=mayAnimate?mergeDnsFlowEvents(
+    newDnsFlowEvents(panel.__dmFlowLAN||[],lan),newDnsFlowEvents(panel.__dmFlowCrypt||[],resolver)):[];
+  panel.__dmFlowLAN=lan;panel.__dmFlowCrypt=resolver;panel.__dmFlowMask=mask;
+  panel.__dmFlowRows=rows;panel.__dmCryptPort=port;
   var signature=latest?JSON.stringify(latest):'';
   var chosen=panel.__dmSelectedKey&&events.find(function(event){return event.key===panel.__dmSelectedKey;});
   if(!chosen)panel.__dmSelectedKey='';
   var event=chosen||latest;
-  // Keep the highlighted row in sync with the route playing on the map.
-  var playing=!manual&&!chosen&&playDnsFlowBurst(panel,fresh,latest);
+  var playing=mayAnimate&&!chosen&&fresh[0]===latest&&playDnsFlowBurst(panel,fresh,latest);
   if(!playing){
     stopDnsFlowBurst(panel);
-    showDnsFlowEvent(panel,event,!manual&&prev!=null&&!chosen&&(fresh.length>0||signature!==panel.__dmLastSignature));
+    showDnsFlowEvent(panel,event,mayAnimate&&!chosen&&(fresh[0]===latest||signature!==panel.__dmLastSignature));
   }
   panel.__dmLastSignature=signature;
-  renderDnsFlowHistory(panel,events,playing?panel.__dmDisplayedEvent:event,!manual&&prev!=null);
-  if(!event)sample.textContent=source==='dnsmasq'?'Жду запросы от устройств':'В журнале пока нет записей';
+  renderDnsFlowHistory(panel,events,playing?panel.__dmDisplayedEvent:event,mayAnimate);
+  if(!event)sample.textContent='В журнале пока нет записей';
 }
 function paintDnsFlowActivity(panel,r){
   var grid=panel.querySelector('.dm-flow-grid'), sample=panel.querySelector('.dm-flow-sample');
@@ -8797,7 +8776,7 @@ function pollDnsFlow(root){
   return request.then(function(r){
     if(!current())return;
     paintDnsFlow(panel,r);
-    if(panel.__dmActiveSource==='dnsmasq'&&panel.__dmDisplayedEvent&&panel.__dmDisplayedEvent.client){
+    if((panel.__dmFlowLAN||[]).length){
       var hints=refreshLocalClientHints();
       if(hints)hints.then(function(){if(current()){paintDnsFlowClient(panel,panel.__dmDisplayedEvent);paintDnsFlowRowClients(panel);}});
     }
@@ -10553,7 +10532,25 @@ function domainDiagnosticCard(){
   var pathSignature=JSON.stringify([st.dns53_listeners,st.dns53_redirects]);
   var dns53=dnsPortCard(st,state.dns53VisualSignature!==pathSignature);
   if(dns53){e.appendChild(dns53);state.dns53VisualSignature=pathSignature;}
-  if(st.dnscrypt_engine!=='dnscrypt-proxy2')e.appendChild(card('Журнал DNS',[settingToggle(root,'Журнал запросов','Записывает запросы, прошедшие через dnsmasq, в системный журнал роутера. Настройки системного журнала определяют, где и как долго хранятся записи. Другие приложения могут вести свой журнал.',yes(st.hdp_query_log),'hdp_query_log',false)]));
+  var journalCrypt=st.dnscrypt_engine==='dnscrypt-proxy2';
+  var journalLAN=yes(st.hdp_query_log), journalResolver=journalCrypt&&yes(st.dc_query_log);
+  var journalHasPool=journalCrypt&&(Number(st.dnscrypt_auto_catalog)===1||!!(st.dnscrypt_servers||[]).length);
+  var journalBoth=journalHasPool||journalResolver;
+  var journalPartial=journalBoth&&journalLAN!==journalResolver;
+  var journalLocked=journalResolver&&!journalHasPool;
+  e.appendChild(card('Журнал DNS',[settingToggle(root,'Записывать DNS-запросы',
+    journalBoth?'Устройства, резолверы и кэш в одном журнале. Изменение может ненадолго перезапустить DNS.':
+      'Запросы устройств сохраняются в системном журнале роутера.',
+    journalLAN&&(!journalBoth||journalResolver),journalBoth?'dc_journal':'hdp_query_log',
+    journalLocked,journalLocked?'Сначала настройте набор DNS-серверов.':journalPartial?'Нажмите, чтобы включить оба источника.':'',
+    journalPartial?'частично':'',journalPartial?'dm-warn':''),
+      journalResolver&&st.dc_query_log_format==='tsv'?E('div',{'class':'dm-inline-msg'},[
+        E('p',{'class':'dm-mini'},'Старый формат не показывает ответы из кэша DNSCrypt. Смена формата перезапустит DNSCrypt.'),
+        btn('Обновить формат журнала','cbi-button',function(){setSetting('dc_log_upgrade',1,root);},{disabled:!yes(st.dnscrypt_running)||!!state.busy||!!state.jobRunning,busy:state.busySetting==='dc_log_upgrade'})
+      ]):null,
+      settingFeedback('','dc_log_upgrade')
+  ].filter(Boolean)));
+
   if(st.dnscrypt_engine==='dnscrypt-proxy2'){
     var noPool=Number(st.dnscrypt_auto_catalog)!==1&&!(st.dnscrypt_servers||[]).length;
     var why=noPool?'Сначала настройте набор DNS-серверов.':'';
@@ -10576,14 +10573,7 @@ function domainDiagnosticCard(){
       settingToggle(root,'Только TCP','Использовать TCP для связи с DNS-серверами. Может увеличить задержку; шифрование работает и через UDP.',yes(st.dc_force_tcp),'dc_force_tcp',noPool,why),
       settingToggle(root,'Не возвращать IPv6-адреса (AAAA)','Возвращать пустой ответ на запросы адресов IPv6 (AAAA). Может мешать работе некоторых устройств.',yes(st.dc_block_ipv6),'dc_block_ipv6',noPool,why),
       settingToggle(root,'Блокировать короткие имена','Отвечать на запросы A и AAAA для имён без домена, не передавая их DNS-серверам.',yes(st.dc_block_unqualified),'dc_block_unqualified',noPool,why),
-      settingToggle(root,'Блокировать локальные домены','Отвечать на запросы локальных зон, не передавая их DNS-серверам.',yes(st.dc_block_undelegated),'dc_block_undelegated',noPool,why),
-      settingToggle(root,'Журнал устройств и кэша','Показывает запросы устройств на карте и в журнале, а также локальные ответы dnsmasq. Записи идут в системный журнал роутера и хранятся по его настройкам.',yes(st.hdp_query_log),'hdp_query_log',false),
-      settingToggle(root,'Журнал запросов DNSCrypt','Записывает запрошенные домены во временную память роутера. Последние запросы смотрите во вкладке «Журнал». Записи удаляются после перезагрузки.',yes(st.dc_query_log),'dc_query_log',noPool,why),
-      yes(st.dc_query_log)&&st.dc_query_log_format==='tsv'?E('div',{'class':'dm-inline-msg'},[
-        E('p',{'class':'dm-mini'},'Чтобы карта показывала попадания в кэш, обновите формат журнала. DNSCrypt перезапустится, кэш заполнится заново. Серверы и настройки останутся прежними.'),
-        btn('Обновить формат журнала','cbi-button',function(){setSetting('dc_log_upgrade',1,root);},{disabled:!yes(st.dnscrypt_running)||!!state.busy||!!state.jobRunning,busy:state.busySetting==='dc_log_upgrade'})
-      ]):null,
-      settingFeedback('','dc_log_upgrade')
+      settingToggle(root,'Блокировать локальные домены','Отвечать на запросы локальных зон, не передавая их DNS-серверам.',yes(st.dc_block_undelegated),'dc_block_undelegated',noPool,why)
     ].filter(Boolean)));
   }
   var browserEnabled=yes(st.browser_dns), browserLoaded=yes(st.browser_dns_loaded);
@@ -11411,7 +11401,6 @@ function renderLog(root,fromAuto){
   // Cached route rendering disables all controls. The journal preserves its DOM,
   // so unlock those same nodes once a fresh snapshot is available.
   if(!state.statusFromCache)[ui.queries,ui.events,ui.reload,ui.auto,ui.search,ui.find,ui.group,ui.pending,ui.resultFilter,ui.sourceFilter,ui.resolverFilter,ui.mask].forEach(function(el){el.disabled=false;});
-  var crypt=(state.logEngine||state.queryEngine)==='dnscrypt';
   toggle(ui.queries,tab==='queries');toggle(ui.events,!queries);toggle(ui.auto,!!state.logAuto);toggle(ui.group,grouped);toggle(ui.mask,masked);
   ui.maskHint.hidden=!masked;
   ui.filter.hidden=!queries;
@@ -11454,7 +11443,7 @@ function renderLog(root,fromAuto){
   }
   ui.hint.textContent=queries?'Поиск по последним 10 000 записям каждого источника, до 160 строк. '+(arrivalOnly?'Устройства по входящим записям dnsmasq. Имена из текущего списка роутера; если имени нет, показан IP. Резолвер не указан, журнал не измеряет время ответа. ':(state.queryEngine==='mixed'?'Запросы устройств и записи DNSCrypt показаны в одной ленте, без привязки друг к другу. ':'Выберите оператора или кэш; ID резолвера раскрывается в строке. '))+(grouped?'Повторы сгруппированы.':'Без группировки.')+' Фильтры действуют на загруженные строки; сырые строки не меняются.':'События разделены по источникам.';
   ui.pending.hidden=true;
-  var empty=!queries?'Событий пока нет.':state.queryStatus==='disabled'?(crypt?'Показ запросов выключен. Включите один из журналов в настройках сети.':'Показ запросов выключен. Включите журнал в настройках сети.'):
+  var empty=!queries?'Событий пока нет.':state.queryStatus==='disabled'?'Показ запросов выключен. Включите журнал в настройках сети.':
     state.queryStatus==='unsupported'?'Состояние журнала запросов недоступно.':state.querySearch?'Запросов по этому домену нет.':'Запросов пока нет.';
   var present=!!(state.logLoaded&&currentFilter&&body);
   var view=ui.view, atEnd=!view||view.node.scrollHeight-view.node.clientHeight-view.node.scrollTop<30;
@@ -12304,6 +12293,7 @@ function setSetting(name,en,root){
     if(r&&r.ok){
       if(window.dmState){
         if(name==='dc_log_upgrade')window.dmState.dc_query_log_format='ltsv';
+        else if(name==='dc_journal'){window.dmState.hdp_query_log=String(en);window.dmState.dc_query_log=String(en);}
         else window.dmState[name]=String(en);
       }
       setSettingFeedback(name,name==='dc_log_upgrade'?'Формат журнала обновлён. Карта отметит новые ответы из кэша.':
@@ -12368,7 +12358,7 @@ function resumeSetting(root){
   return callJob('setting').then(function(j){
     if(!rootAlive(root)||currentRoute()!==route||!j||!j.ok||state.busy||state.jobRunning)return;
     var name=String(j.name||''), running=j.status==='running';
-    if(['force','encrypted_dns','browser_dns','watchdog','watchdog_autoreplace','dnsmasq_perf','hdp_query_log','dc_cache','dc_cache_size','dc_cache_ttl','dc_force_tcp','dc_block_ipv6','dc_block_unqualified','dc_block_undelegated','dc_query_log','dc_log_upgrade'].indexOf(name)<0)return;
+    if(['force','encrypted_dns','browser_dns','watchdog','watchdog_autoreplace','dnsmasq_perf','hdp_query_log','dc_cache','dc_cache_size','dc_cache_ttl','dc_force_tcp','dc_block_ipv6','dc_block_unqualified','dc_block_undelegated','dc_query_log','dc_journal','dc_log_upgrade'].indexOf(name)<0)return;
     if(!running&&!recentCompletedJob(j))return;
     function feedback(message,type){
       if(route==='doh'&&name==='force')state.pageNotice.doh=message;
@@ -13138,7 +13128,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.126
+// DNS Manager LuCI version: 3.30.127
 return view.extend({
   load: DM.load,
   render: DM.render,
