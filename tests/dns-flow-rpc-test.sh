@@ -83,6 +83,34 @@ engine=https-dns-proxy enabled=1 native=0; check dnsmasq disabled 0
 [ ! -e "$tmp/calls" ]
 native=1; check dnsmasq enabled 16
 [ "$(wc -l < "$tmp/calls")" -eq 1 ]
+# A large answer and later loopback traffic must not erase the actual arrival.
+cp "$tmp/dnsmasq.log" "$tmp/before-burst"
+cat > "$tmp/dnsmasq.log" <<'LOG'
+dnsmasq[5]: UDP 71 192.0.2.41/52002 query[A] udp.example from 192.0.2.41
+dnsmasq[5]: TCP 71 192.0.2.41/52002 query[A] dns-burst.example from 192.0.2.41
+dnsmasq[5]: UDP 71 192.0.2.41/52002 forwarded dns-burst.example to 192.0.2.99
+dnsmasq[5]: 72 192.0.2.42/52003 query[A] second.example from 192.0.2.42
+LOG
+i=0
+while [ "$i" -lt 65 ]; do
+    printf 'dnsmasq[5]: TCP 71 192.0.2.41/52002 reply dns-burst.example is 198.51.100.%s\n' "$i" >> "$tmp/dnsmasq.log"
+    i=$((i+1))
+done
+i=0
+while [ "$i" -lt 300 ]; do
+    printf 'dnsmasq[5]: %s 127.0.0.1/52003 query[A] local.example from 127.0.0.1\n' "$((100+i))" >> "$tmp/dnsmasq.log"
+    i=$((i+1))
+done
+flow_dnsmasq_rows > "$tmp/burst-out"
+grep -Fq 'query[A] udp.example from 192.0.2.41' "$tmp/burst-out"
+grep -Fq 'query[A] dns-burst.example from 192.0.2.41' "$tmp/burst-out"
+grep -Fq 'query[A] second.example from 192.0.2.42' "$tmp/burst-out"
+grep -Fq 'reply dns-burst.example is 198.51.100.64' "$tmp/burst-out"
+! grep -q '192.0.2.99\|local.example' "$tmp/burst-out"
+[ "$(wc -l < "$tmp/burst-out")" -eq 48 ]
+# Restore state and the expected count of separate poll reads for existing tests.
+mv "$tmp/before-burst" "$tmp/dnsmasq.log"
+printf '%s\n' called > "$tmp/calls"
 echo 'DNS flow RPC: OK'
 
 awk '/^dns_flow_metrics_json\(\) \{/,/^}/' dns-manager-luci.sh > "$tmp/metrics"

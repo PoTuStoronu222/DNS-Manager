@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.129
+# Version: 3.30.130
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.129"
+VERSION="3.30.130"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2437,7 +2437,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.129"
+SELF_VERSION="3.30.130"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6231,41 +6231,52 @@ job_json() {
 # Reuse the journal's read ACL without collecting status or manager events on
 # every dashboard refresh. Never read query records when logging is disabled.
 flow_dnsmasq_rows() {
-    # Old logs without transaction IDs show arrival, never a guessed route.
-    # logread -l limits the entire logd ring before -e filters it. Take the
-    # last DNS records after filtering so unrelated services do not hide clients.
-    logread -e dnsmasq 2>/dev/null | tail -n 240 | awk '
+    # Filter out other daemons before limiting work. Keep client arrivals
+    # ahead of their extra records: a large answer must not erase its query.
+    logread -e dnsmasq 2>/dev/null | tail -n 1024 | awk '
+        function remember(owner) { rows[NR]=substr($0,1,512); owners[NR]=owner }
         {
             for (i=1;i<=NF;i++) if ($i ~ /^dnsmasq(\[[0-9]+\])?:$/) {
-                tag=$i; j=i+1; key=""
+                tag=$i; j=i+1; key=""; proto=""
+                if ($j=="UDP" || $j=="TCP") { proto=$j; j++ }
                 if ($j ~ /^-?[0-9]+$/ && $(j+1) ~ /\/[0-9]+$/) {
-                    if ($j ~ /^[1-9][0-9]*$/ && tag ~ /\[/) key=tag SUBSEP $j SUBSEP $(j+1)
+                    if ($j ~ /^[1-9][0-9]*$/ && tag ~ /\[/) key=tag SUBSEP proto SUBSEP $j SUBSEP $(j+1)
                     j+=2
                 }
                 kind=$j; name=tolower($(j+1)); verb=$(j+2); value=$(j+3)
                 if (kind ~ /^query\[/ && verb=="from") {
-                    addr=tolower($(j+3))
-                    if (key!="") { delete devices[key]; delete aliases[key]; delete types[key] }
+                    addr=tolower(value)
+                    if (key!="") { delete devices[key]; delete aliases[key]; delete types[key]; delete current[key] }
                     if (addr!="" && addr !~ /^(127\.|::ffff:127\.)/ && addr!="::1" && addr!="0:0:0:0:0:0:0:1") {
-                        if (key!="") { devices[key]=name; types[key]=kind }
-                        print
+                        if (key!="") { devices[key]=name; types[key]=kind; current[key]=NR }
+                        recent[++num]=NR
+                        remember(NR)
                     }
                 } else if (key!="" && key in devices) {
                     if (devices[key]==name) {
-                        if (kind=="forwarded" && verb=="to") print
+                        if (kind=="forwarded" && verb=="to") remember(current[key])
                         else if (kind ~ /^(cached(-stale)?|config|reply)$/ && verb=="is") {
                             if (value=="<CNAME>") aliases[key]=1
-                            print
+                            remember(current[key])
                         }
                     } else if (key in aliases && verb=="is" && kind ~ /^(cached(-stale)?|reply)$/) {
                         if ((types[key]=="query[A]" && value ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) ||
-                            (types[key]=="query[AAAA]" && value ~ /:/ && value ~ /^[0-9a-fA-F:.]+$/)) print
+                            (types[key]=="query[AAAA]" && value ~ /:/ && value ~ /^[0-9a-fA-F:.]+$/)) remember(current[key])
                     }
                 }
                 break
             }
         }
-    ' | tail -n 48 | cut -c1-512
+        END {
+            # Reserve up to half of the 48-line payload for actual queries.
+            for (i=num; i>0 && kept<24; i--) { keep[recent[i]]=1; kept++ }
+            for (i=NR; i>0 && kept<48; i--) {
+                if (!(i in rows) || i in keep) continue
+                if (owners[i]==i || owners[i] in keep) { keep[i]=1; kept++ }
+            }
+            for (i=1; i<=NR; i++) if (i in keep) print rows[i]
+        }
+    ' | cut -c1-512
 }
 
 # Normalize native LTSV with the explicit cache flag. Keep old TSV available
@@ -7289,7 +7300,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.129
+// DNS Manager LuCI common module version: 3.30.130
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -8304,11 +8315,11 @@ function refreshLocalClientHints(){
   return state.localClientHintsPending;
 }
 function flowDnsmasqLine(line){
-  var m=line.match(/\b(dnsmasq(?:\[\d+\])?):\s+(?:(-?\d+)\s+(\S+\/\d+)\s+)?(?:(query\[([^\]]+)\])|(forwarded|cached(?:-stale)?|reply|config))\s+(\S+)\s+(from|to|is)\s+(\S+)/);
+  var m=line.match(/\b(dnsmasq(?:\[\d+\])?):\s+(?:(?:(UDP|TCP)\s+)?(-?\d+)\s+(\S+\/\d+)\s+)?(?:(query\[([^\]]+)\])|(forwarded|cached(?:-stale)?|reply|config))\s+(\S+)\s+(from|to|is)\s+(\S+)/);
   if(!m)return null;
-  var key=m[2]&&m[2]!=='0'&&m[2][0]!=='-'&&m[1].indexOf('[')>=0?m[1]+' '+m[2]+' '+m[3]:'';
+  var key=m[3]&&m[3]!=='0'&&m[3][0]!=='-'&&m[1].indexOf('[')>=0?m[1]+' '+(m[2]?m[2]+' ':'')+m[3]+' '+m[4]:'';
   var time=(line.slice(0,m.index).match(/\b(\d\d:\d\d:\d\d)\b/)||[])[1]||'';
-  return {key:key,kind:m[4]?'query':m[6],type:m[5],name:m[7],verb:m[8],value:m[9],time:time};
+  return {key:key,kind:m[5]?'query':m[7],type:m[6],name:m[8],verb:m[9],value:m[10],time:time};
 }
 function flowTimeKey(line){
   var iso=/^\[?(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d)/.exec(line);
@@ -13179,7 +13190,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.129
+// DNS Manager LuCI version: 3.30.130
 return view.extend({
   load: DM.load,
   render: DM.render,

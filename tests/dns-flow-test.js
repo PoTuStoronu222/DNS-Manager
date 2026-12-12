@@ -69,6 +69,22 @@ for (const addr of ['::1','127.0.0.1','::ffff:127.0.0.1']) {
   assert.equal(scope.flowLogEvent('dnsmasq',`dnsmasq[32]: 201 ${addr}/37047 query[AAAA] ya.ru from ${addr}`),null);
 }
 assert.equal(scope.flowLogEvent('dnsmasq','dnsmasq[32]: forwarded dom.test to 127.0.0.1#5053'),null);
+// dnsmasq's --log-queries=proto places the transport before the serial.
+const protoRows=[
+  'dnsmasq[32]: TCP 5 192.0.2.1/4262 query[A] proto.test from 192.0.2.1',
+  'dnsmasq[32]: UDP 5 192.0.2.1/4262 forwarded proto.test to 192.0.2.99',
+  'dnsmasq[32]: TCP 5 192.0.2.1/4262 forwarded proto.test to 127.0.0.1#5053',
+  'dnsmasq[32]: UDP 5 192.0.2.1/4262 reply proto.test is 192.0.2.98',
+  'dnsmasq[32]: TCP 5 192.0.2.1/4262 reply proto.test is 192.0.2.7',
+  'dnsmasq[32]: UDP 6 2001:db8::23/4262 query[AAAA] other.test from 2001:db8::23'
+];
+const parsedProto=scope.flowLogEvents('dnsmasq',protoRows.join('\n'));
+assert.equal(parsedProto.length,2);
+assert.equal(parsedProto.find(e=>e.name==='other.test').client,'2001:db8::23');
+const protoResult=parsedProto.find(e=>e.name==='proto.test');
+assert.equal(protoResult.client,'192.0.2.1');
+assert.deepEqual(Array.from(protoResult.sent),['127.0.0.1#5053']);
+assert.equal(protoResult.result,'192.0.2.7');
 assert.equal(scope.buildDnsFlow({dc_query_log:0},true).attrs['data-dm-flow-enabled'],'0');
 assert.equal(scope.buildDnsFlow({hdp_query_log:1},false).attrs['data-dm-flow-engine'],'dnsmasq');
 const detailsOf=flow=>flow.children.find(x=>x&&x.tag==='details');
