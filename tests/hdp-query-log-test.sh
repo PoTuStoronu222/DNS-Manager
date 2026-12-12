@@ -101,4 +101,15 @@ if dnscrypt_shared_query_log 1; then echo 'ignored failed dnsmasq reload'; exit 
 touch "$tmp/pending"
 if dnscrypt_shared_query_log 1; then echo 'accepted uncommitted UCI changes'; exit 1; fi
 [ "$(wc -l < "$tmp/crypt-calls")" -eq "$calls" ]
-echo 'OK: one journal setting, device and resolver flags, private lock, setting rollback and external logging'
+rm "$tmp/pending"
+hdp_query_setting 1
+calls="$(wc -l < "$tmp/crypt-calls")"
+dnscrypt_shared_query_log 0
+[ "$(wc -l < "$tmp/crypt-calls")" -eq "$calls" ]
+! uci get "$key"; ! uci get dns-manager.global.hdp_query_log
+uci set dns-manager.global.dc_query_log=1
+dnscrypt_shared_query_log 0
+[ "$(wc -l < "$tmp/crypt-calls")" -eq "$((calls+1))" ]
+[ "$(uci get dns-manager.global.dc_query_log)" = 0 ]
+! uci get "$key"; ! uci get dns-manager.global.hdp_query_log
+echo 'OK: one journal setting, device and resolver flags, private lock, setting rollback, external logging, and direct off from either mixed state'

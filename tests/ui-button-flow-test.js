@@ -1038,9 +1038,9 @@ async function testBrowserDnsControls(){
 async function testDnscryptAutoCatalogNetworkControls(){
   const code=extract('function dnsPortCard(st,animate){','function ntpPresetName(p){');
   function render(st,state){
-    const toggles=[],cards=[],buttons=[],network={innerHTML:'',appendChild:x=>cards.push(x)};
-    const ctx={root:{querySelector:()=>network},state,yes:v=>!!v,E:(tag,attrs,children)=>({tag,attrs,children}),card:(title,children)=>({title,children}),badge:(kind,label)=>({kind,label}),settingToggle:(root,title,desc,enabled,key,disabled,reason,status)=>{toggles.push({title,enabled,key,disabled,reason,status});return {title};},settingFeedback:()=>null,btn:(label,cls,click,attrs)=>{const b={label,attrs};buttons.push(b);return b;},watchdogCard:()=>null,cacheCard:()=>null,dateText:()=>''};
-    vm.createContext(ctx);vm.runInContext(extract('function pendingSettingChoice(', 'function setSettingFeedback('),ctx);vm.runInContext(code,ctx);ctx.renderNetwork(ctx.root,st);return {toggles,buttons};
+    const toggles=[],cards=[],buttons=[],calls=[],network={innerHTML:'',appendChild:x=>cards.push(x)};
+    const ctx={root:{querySelector:()=>network},state,yes:v=>!!v,E:(tag,attrs,children)=>({tag,attrs,children}),card:(title,children)=>({title,children}),badge:(kind,label)=>({kind,label}),setSetting:(key,value)=>calls.push([key,value]),settingFeedback:()=>null,btn:(label,cls,click,attrs)=>{const b={label,attrs};buttons.push(b);return b;},watchdogCard:()=>null,cacheCard:()=>null,dateText:()=>''};
+    vm.createContext(ctx);vm.runInContext(extract('function pendingSettingChoice(', 'function setSettingFeedback(')+extract('function settingToggle(', 'function watchdogCard('),ctx);const toggle=ctx.settingToggle;ctx.settingToggle=(...args)=>{const [,title,,enabled,key,disabled,reason,status,,mixed]=args;const element=toggle(...args);toggles.push({title,enabled,key,disabled,reason,status,mixed,button:element.children[0]});return element;};vm.runInContext(code,ctx);ctx.renderNetwork(ctx.root,st);return {toggles,buttons,calls};
   }
   const base={dnscrypt_engine:'dnscrypt-proxy2',dnscrypt_servers:[],dc_cache:1,dc_cache_size:4096,dc_cache_ttl:0};
   const automatic=render({...base,dnscrypt_auto_catalog:1},{busy:false,jobRunning:false});
@@ -1053,9 +1053,18 @@ async function testDnscryptAutoCatalogNetworkControls(){
   assert.equal(autoLog.length,1);assert.equal(autoLog[0].key,'dc_journal');
   const on=render({...base,dnscrypt_auto_catalog:1,dc_query_log:1,hdp_query_log:1},{busy:false,jobRunning:false});
   assert.equal(on.toggles.find(x=>x.key==='dc_journal').enabled,true);
-  const partial=render({...base,dnscrypt_auto_catalog:1,hdp_query_log:1},{busy:false,jobRunning:false});
-  assert.equal(partial.toggles.find(x=>x.key==='dc_journal').status,'частично');
-  assert.equal(partial.toggles.find(x=>x.key==='dc_journal').enabled,false);
+  for(const [hdp_query_log,dc_query_log] of [[1,0],[0,1]]){
+    const partial=render({...base,dnscrypt_auto_catalog:1,hdp_query_log,dc_query_log},{busy:false,jobRunning:false});
+    const control=partial.toggles.find(x=>x.key==='dc_journal');
+    assert.equal(control.status,'частично');
+    assert.equal(control.button.attrs['aria-pressed'],'mixed');
+    assert.match(control.reason,/выключить журнал/);
+    assert.deepEqual(partial.calls,[],'rendering old settings must not change anything');
+    control.button.attrs.click();
+    assert.deepEqual(partial.calls,[['dc_journal',0]],'one click stops recording, never enables the second source');
+  }
+  autoLog[0].button.attrs.click();
+  assert.deepEqual(automatic.calls,[['dc_journal',1]]);
   assert.ok(noPool.toggles.some(x=>x.key==='hdp_query_log'&&!x.disabled),'LAN recording remains available without a DNSCrypt pool');
   const doh=render({dnscrypt_engine:'https-dns-proxy',hdp_query_log:1},{busy:false,jobRunning:false});
   assert.equal(doh.toggles.find(x=>x.key==='hdp_query_log').enabled,true);

@@ -10277,10 +10277,10 @@ function watchdogSlotResult(st,slot,id){
   return badge(kind,'Авто: '+label);
 }
 
-function settingToggle(root,title,desc,enabled,key,disabled,disabledReason,statusText,statusClass){
+function settingToggle(root,title,desc,enabled,key,disabled,disabledReason,statusText,statusClass,mixed){
   var saving=state.busySetting===key;
   var locked=!!state.busy||!!state.jobRunning||!!disabled;
-  var attrs={'type':'button','class':'dm-toggle-card'+(enabled?' is-on':'')+(saving?' dm-setting-saving':''),'aria-busy':saving?'true':null,'aria-pressed':enabled?'true':'false','click':function(){if(!locked)setSetting(key,enabled?0:1,root);}};
+  var attrs={'type':'button','class':'dm-toggle-card'+(enabled&&!mixed?' is-on':'')+(saving?' dm-setting-saving':''),'aria-busy':saving?'true':null,'aria-pressed':mixed?'mixed':enabled?'true':'false','click':function(){if(!locked)setSetting(key,enabled||mixed?0:1,root);}};
   if(locked)attrs.disabled=true;
   var status=saving?'изменение':(statusText||(enabled?'включено':'выключено'));
   var action=saving?'Применяется…':(disabledReason|| (enabled?'Нажмите, чтобы выключить':'Нажмите, чтобы включить'));
@@ -10542,8 +10542,8 @@ function domainDiagnosticCard(){
     journalBoth?'Устройства, резолверы и кэш в одном журнале. Изменение может ненадолго перезапустить DNS.':
       'Запросы устройств сохраняются в системном журнале роутера.',
     journalLAN&&(!journalBoth||journalResolver),journalBoth?'dc_journal':'hdp_query_log',
-    journalLocked,journalLocked?'Сначала настройте набор DNS-серверов.':journalPartial?'Нажмите, чтобы включить оба источника.':'',
-    journalPartial?'частично':'',journalPartial?'dm-warn':''),
+    journalLocked,journalLocked?'Сначала настройте набор DNS-серверов.':journalPartial?'Нажмите, чтобы выключить журнал.':'',
+    journalPartial?'частично':'',journalPartial?'dm-warn':'',journalPartial),
       journalResolver&&st.dc_query_log_format==='tsv'?E('div',{'class':'dm-inline-msg'},[
         E('p',{'class':'dm-mini'},'Старый формат не показывает ответы из кэша DNSCrypt. Смена формата перезапустит DNSCrypt.'),
         btn('Обновить формат журнала','cbi-button',function(){setSetting('dc_log_upgrade',1,root);},{disabled:!yes(st.dnscrypt_running)||!!state.busy||!!state.jobRunning,busy:state.busySetting==='dc_log_upgrade'})
