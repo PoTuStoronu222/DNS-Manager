@@ -199,6 +199,45 @@ async function testInitialStatusDuringJob(){
   ctx.scheduleBackgroundStatus(root,false);timer();await delay();if(drawn.length)throw Error('background refresh interrupted an active action');
   ctx.window.dmSoftSwitch=true;route='dashboard';ctx.scheduleBackgroundStatus(root,true);if(delayMs!==0)throw Error('page status not requested immediately');const before=requests;route='time';timer();await delay();if(requests!==before)throw Error('left page still fetched status');
 }
+async function testCanceledOverviewStatus(){
+  for(const mode of ['recovers','hidden','left','twice','server-error']){
+    const assert=require('node:assert/strict'),timers=new Map(), listeners=new Set();
+    let route='dashboard', requests=0, rendered=0, errors=0, key=0;
+    const root={querySelector:()=>null,contains:()=>false};
+    const window={dmCurrentRoot:root,dmState:{ok:true},setTimeout:(fn,ms)=>{const id=++key;timers.set(id,{fn,ms});return id;},clearTimeout:id=>timers.delete(id)};
+    const document={hidden:false,activeElement:null,addEventListener:(name,fn)=>listeners.add(fn),removeEventListener:(name,fn)=>listeners.delete(fn)};
+    const ctx={window,document,state:{},rootAlive:()=>true,currentRoute:()=>route,
+      ensureStatusPromise:()=>{
+        requests++;
+        if(mode==='server-error')return Promise.reject(new Error('Access denied'));
+        return requests===1||mode==='twice'?Promise.reject(new Error('XHR request aborted by browser')):Promise.resolve({ok:true});
+      },
+      rpcErrorText:e=>e.message,withRpcError:(title,e)=>title+' '+e.message,
+      applyStatusToCurrentRoot:()=>{rendered++;},render:()=>{errors++;},startPageBackgroundTasks:()=>{}};
+    vm.createContext(ctx);
+    vm.runInContext(extract('function scheduleBackgroundStatus(root,initial){','function checkUpdate(root,force){'),ctx);
+    async function tick(ms){
+      const entry=Array.from(timers).find(([,v])=>v.ms===ms);
+      assert.ok(entry,'timer '+ms);
+      timers.delete(entry[0]);entry[1].fn();await delay();
+    }
+    ctx.scheduleBackgroundStatus(root,false);await tick(0);
+    if(mode==='server-error'){assert.match(ctx.state.statusError,/Access denied/);assert.equal(errors,1);assert.equal(timers.size,0);continue;}
+    assert.equal(errors,0,'first cancellation must not misreport an engine failure');
+    if(mode==='left')route='network';
+    if(mode==='hidden')document.hidden=true;
+    await tick(900);
+    if(mode==='left'){assert.equal(requests,1);assert.equal(timers.size,0);continue;}
+    if(mode==='hidden'){
+      assert.equal(requests,1);assert.equal(listeners.size,1);
+      document.hidden=false;for(const listener of listeners)listener();
+      assert.equal(listeners.size,0);
+    }
+    await tick(0);assert.equal(requests,2);assert.equal(timers.size,0,'no retry loop');
+    if(mode==='twice'){assert.equal(errors,1);assert.match(ctx.state.statusError,/повторной попытки/);}
+    else assert.equal(rendered,1);
+  }
+}
 async function testBackgroundStartsAfterStatus(){
   let resolveStatus, runTimer, started=0, rendered=0;
   const root={contains:()=>false};
@@ -1311,4 +1350,4 @@ async function testUpdatedPageReload(){
   }
 }
 testCustomCatalogFormsMatchEngine();
-Promise.all([testUpdatedPageReload(),testReopenNamedJobs(),testReopenDnscryptPool(),testDomainDiagnosticStaleResult(),testRecentJobUsesSingleRequest(),testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testBackgroundStartsAfterStatus(),testAdditionalRouteCache(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testLogAutoRefresh(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});
+Promise.all([testUpdatedPageReload(),testReopenNamedJobs(),testReopenDnscryptPool(),testDomainDiagnosticStaleResult(),testRecentJobUsesSingleRequest(),testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testCanceledOverviewStatus(),testBackgroundStartsAfterStatus(),testAdditionalRouteCache(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testLogAutoRefresh(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});

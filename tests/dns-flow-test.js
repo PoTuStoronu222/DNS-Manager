@@ -191,6 +191,21 @@ async function run(){
   await scope.pollDnsFlow(root);
   assert.match(sample.textContent,/example\.org/);
   assert.equal(grid.attrs['data-pulse'],'1','new LAN request still pulses after newer local probes');
+  const visibleSample=sample.textContent;
+  const visibleRecord=panel.__dmDisplayedEvent;
+  panel.__dmFlowPollAt=0; // prolonged gap must not erase the last confirmed row.
+  waiter=Promise.reject(new Error('XHR request aborted by browser'));
+  await scope.pollDnsFlow(root);
+  assert.equal(sample.textContent,visibleSample);
+  assert.equal(panel.__dmDisplayedEvent,visibleRecord);
+  assert.equal(nodes['.dm-flow-mode'].textContent,'Журнал · данные не обновились');
+  waiter=null;await scope.pollDnsFlow(root);
+  assert.equal(nodes['.dm-flow-mode'].textContent,'Журнал включён');
+  assert.equal(panel.__dmDisplayedEvent,visibleRecord,'same payload recovers without clearing client');
+  scope.paintDnsFlow(panel,{...fixture(''),flow_engine:'dnscrypt'});
+  assert.equal(panel.__dmDisplayedEvent,null,'wrong engine never presents previous data as current');
+  await scope.pollDnsFlow(root);
+  assert.match(sample.textContent,/example\.org/,'identical valid data must repopulate after incompatible response');
   const tail='dnsmasq[1]: 196 192.168.1.125/62276 ';
   const hop=tail+'forwarded example.org to 127.0.0.1#5053';
   const direct=tail+'forwarded example.org to 1.1.1.1';

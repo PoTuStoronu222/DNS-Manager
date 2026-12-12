@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.128
+# Version: 3.30.129
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.128"
+VERSION="3.30.129"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2437,7 +2437,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.128"
+SELF_VERSION="3.30.129"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7289,7 +7289,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.128
+// DNS Manager LuCI common module version: 3.30.129
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -8702,16 +8702,24 @@ function setDnsFlowJournal(panel,on){
   if(refocus)link.focus();
   return true;
 }
-function paintDnsFlow(panel,r){
+function paintDnsFlow(panel,r,suppressBurst){
   var sample=panel.querySelector('.dm-flow-sample'), list=panel.querySelector('.dm-flow-history');
   var hovered=window.matchMedia&&window.matchMedia('(hover: hover)').matches&&list.matches(':hover');
   var prev=panel.__dmFlowRows, held=prev!=null&&(hovered||list.contains(document.activeElement));
-  if(!r||r.ok!==true||r.flow_engine!==panel.getAttribute('data-dm-flow-engine')){
-    if(held)return;
-    clearDnsFlowHistory(panel);list.appendChild(E('p',{'class':'dm-mini'},'История пока недоступна.'));
-    sample.textContent='Данные журнала недоступны · показана схема настроек';return;
+  var mode=panel.querySelector('.dm-flow-mode');
+  if(!r||r.ok!==true){
+    // A disconnected browser has no new evidence; don't clear the last confirmed sample.
+    mode.textContent=prev!=null?'Журнал · данные не обновились':'Журнал недоступен';
+    if(prev!=null)return;
+    sample.textContent='Не удалось прочитать журнал · повторю при обновлении';return;
+  }
+  if(r.flow_engine!==panel.getAttribute('data-dm-flow-engine')){
+    clearDnsFlowHistory(panel);
+    mode.textContent='Движок изменился';
+    sample.textContent='Журнал относится к другому движку · показана схема';return;
   }
   if(r.query_status!=='enabled'){setDnsFlowJournal(panel,false);return;}
+  mode.textContent='Журнал включён';
   var crypt=r.flow_engine==='dnscrypt';
   var mask=(crypt?(r.dnsmasq_log_enabled===1?1:0)|(r.dnscrypt_log_enabled===0?0:2):1);
   var prevMask=panel.__dmFlowMask||0;
@@ -8725,7 +8733,7 @@ function paintDnsFlow(panel,r){
   if(prev===rows&&prevMask===mask&&panel.__dmCryptPort===port){paintDnsFlowClient(panel,panel.__dmDisplayedEvent);paintDnsFlowRowClients(panel);return;}
   var lan=flowLogEvents('dnsmasq',lanRows), resolver=flowLogEvents('dnscrypt',cryptRows);
   var events=mergeDnsFlowEvents(lan,resolver), latest=defaultDnsFlowEvent(events);
-  var mayAnimate=prev!=null&&mask===prevMask;
+  var mayAnimate=!suppressBurst&&prev!=null&&mask===prevMask;
   var fresh=mayAnimate?mergeDnsFlowEvents(
     newDnsFlowEvents(panel.__dmFlowLAN||[],lan),newDnsFlowEvents(panel.__dmFlowCrypt||[],resolver)):[];
   panel.__dmFlowLAN=lan;panel.__dmFlowCrypt=resolver;panel.__dmFlowMask=mask;
@@ -8780,14 +8788,14 @@ function pollDnsFlow(root){
   var panel=root.querySelector('.dm-dns-flow[data-dm-flow-enabled="1"]');
   if(!panel){root.__dmInitialFlow=null;return;}
   root.__dmFlowBusy=true;
-  if(Date.now()-(panel.__dmFlowPollAt||0)>10000)panel.__dmFlowRows=null;
-  panel.__dmFlowPollAt=Date.now();
+  var suppressBurst=Date.now()-(panel.__dmFlowPollAt||0)>10000;
   function current(){return rootAlive(root)&&!document.hidden&&currentRoute()==='dashboard'&&root.querySelector('.dm-dns-flow')===panel;}
   var request=root.__dmInitialFlow||callLog(48,'','flow');
   root.__dmInitialFlow=null;
   return request.then(function(r){
     if(!current())return;
-    paintDnsFlow(panel,r);
+    if(r&&r.ok===true&&r.flow_engine===panel.getAttribute('data-dm-flow-engine'))panel.__dmFlowPollAt=Date.now();
+    paintDnsFlow(panel,r,suppressBurst);
     if((panel.__dmFlowLAN||[]).length){
       var hints=refreshLocalClientHints();
       if(hints)hints.then(function(){if(current()){paintDnsFlowClient(panel,panel.__dmDisplayedEvent);paintDnsFlowRowClients(panel);}});
@@ -8954,7 +8962,12 @@ function renderOverview(root,st){
   var existing=overview.querySelector('.dm-overview-dns-status');
   var e=document.createDocumentFragment(), lower=document.createDocumentFragment();
   var applied=renderActionStatus();if(applied)e.appendChild(applied);
-  if(state.statusError&&!state.statusFromCache)e.appendChild(E('div',{'class':'dm-inline-msg error'},state.statusError+' Проверьте: ubus call dns_manager status.'));
+  if(state.statusError&&!state.statusFromCache)e.appendChild(E('div',{'class':'dm-inline-msg error','role':'status'},[
+    E('span',{},state.statusError+' Показано последнее полученное состояние. '),
+    btn('Повторить','cbi-button-neutral',function(){
+      state.statusError='';render(root,st);scheduleBackgroundStatus(root);
+    })
+  ]));
 
   var noEngine=st.dnscrypt_engine!=='dnscrypt-proxy2'&&Number(st.engine_installed)===0;
   var dohState=st.dnscrypt_engine==='dnscrypt-proxy2'?(Number(st.dnscrypt_running)===1?'ok':'down'):(String(st.doh||'').toLowerCase()==='yes'?'ok':'down');
@@ -11761,7 +11774,7 @@ function watchNativeCatalog(root){
   poll();
 }
 function scheduleBackgroundStatus(root,initial){
-  var route=currentRoute();
+  var route=currentRoute(),retried=arguments[2]===true;
   if(window.dmStatusRefreshTimer)window.clearTimeout(window.dmStatusRefreshTimer);
   window.dmStatusRefreshTimer=window.setTimeout(function(){
     window.dmStatusRefreshTimer=null;
@@ -11795,7 +11808,16 @@ function scheduleBackgroundStatus(root,initial){
     }).catch(function(err){
       clearStartupTimers();
       if(!rootAlive(root)||window.dmCurrentRoot!==root||currentRoute()!==route)return;
-      state.statusError=withRpcError('Не удалось загрузить состояние DNS Manager.',err);
+      var canceled=route==='dashboard'&&((err&&err.name)==='AbortError'||rpcErrorText(err)==='XHR request aborted by browser');
+      if(canceled&&!retried){
+        if(previewCard){
+          previewCard.querySelector('.dm-startup-title').textContent='Соединение прервалось';
+          previewCard.querySelector('.dm-startup-note').textContent='Повторю запрос, когда вкладка доступна.';
+        }
+        retryCanceledDashboardStatus(root,initial);
+        return;
+      }
+      state.statusError=canceled?'Не удалось обновить состояние LuCI после повторной попытки.':withRpcError('Не удалось загрузить состояние DNS Manager.',err);
       if(previewCard){
         previewCard.removeAttribute('aria-busy');previewCard.setAttribute('data-dm-startup-error','');
         previewCard.querySelector('.dm-startup-title').textContent='Нет ответа от DNS Manager';
@@ -11811,6 +11833,22 @@ function scheduleBackgroundStatus(root,initial){
       startPageBackgroundTasks(root,route);
     });
   },0);
+}
+function retryCanceledDashboardStatus(root,initial){
+  function resume(){
+    if(!rootAlive(root)||window.dmCurrentRoot!==root||currentRoute()!=='dashboard')return;
+    if(document.hidden){
+      function visible(){
+        if(document.hidden)return;
+        document.removeEventListener('visibilitychange',visible);
+        resume();
+      }
+      document.addEventListener('visibilitychange',visible);
+      return;
+    }
+    scheduleBackgroundStatus(root,initial,true);
+  }
+  window.setTimeout(resume,900);
 }
 function paintVersionCheckOnDashboard(root){
   if(currentRoute()!=='dashboard')return;
@@ -12927,6 +12965,7 @@ function startAutoStatus(root){
     if(!rootAlive(root)||document.hidden||currentRoute()!=='dashboard')return;
     pollSystem(root);
     pollConnectivity(root);
+    pollDnsFlow(root);
   };
   document.addEventListener('visibilitychange',dashboardVisibility);
   dashboardPollTimer=setInterval(function(){
@@ -13140,7 +13179,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.128
+// DNS Manager LuCI version: 3.30.129
 return view.extend({
   load: DM.load,
   render: DM.render,
