@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.125
+# Version: 3.30.126
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.125"
+VERSION="3.30.126"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2437,7 +2437,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.125"
+SELF_VERSION="3.30.126"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6323,13 +6323,32 @@ flow_log_json() {
     printf '}'
 }
 
+# Group within each journal first, then merge by the router's local timestamp.
+# Keep both rows even if their timestamps, names and types match.
+merge_query_log_rows() {
+    LC_ALL=C awk '
+        BEGIN { split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", m); for (i in m) month[m[i]]=i }
+        NF {
+            stamp="0000-00-00 00:00:00"
+            if ($0 ~ /^\[[0-9][0-9][0-9][0-9]-/) stamp=substr($0,2,19)
+            else if ($1 ~ /^[A-Z][a-z][a-z]$/ && $2 in month && $3 ~ /^[0-9]+$/ &&
+                     $4 ~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/ && $5 ~ /^[0-9][0-9][0-9][0-9]$/)
+                stamp=sprintf("%04d-%02d-%02d %s",$5,month[$2],$3,$4)
+            else if ($0 ~ /^[0-9][0-9][0-9][0-9]-/) {
+                stamp=substr($0,1,19); sub(/T/," ",stamp)
+            }
+            printf "%s\t%08d\t%s\n",stamp,NR,$0
+        }
+    ' | LC_ALL=C sort | tail -n "$1" | cut -f3-
+}
+
 log_json() {
     if [ "${3:-}" = flow ]; then flow_log_json; return; fi
     _n="$1"; case "$_n" in ''|*[!0-9]*) _n=80;; esac
     [ "$_n" -gt 300 ] && _n=300
     _query_search="${2:-}"; _query_group="${3:-}"
-    local _query_view=default _log_engine
-    [ "${4:-}" != devices ] || _query_view=devices
+    local _query_view=default _log_engine _lan_rows="" _crypt_rows="" _lan_on=0 _crypt_on=0
+    case "${4:-}" in devices|all) _query_view="$4";; esac
     _log_engine="$(dns_flow_engine)"
     query_log_format() {
         DNSMGR_LOG_SEARCH="$_query_search" DNSMGR_LOG_GROUP="$_query_group" awk -v engine="$1" '
@@ -6388,17 +6407,30 @@ $_proxy_log"
     _query_log=""
     _query_status=disabled
     _query_engine=dnsmasq
-    if [ "$_log_engine" = dnscrypt ] && [ "$_query_view" = default ]; then
+    if [ "$_log_engine" = dnscrypt ] && [ "$_query_view" != devices ]; then
         _query_engine=dnscrypt
         if dns_flow_query_enabled dnscrypt; then
+            _crypt_on=1
             _query_status=enabled
             if [ -r /tmp/dns-manager-dnscrypt-query.log ]; then
-                _query_log="$(tail -n 10000 /tmp/dns-manager-dnscrypt-query.log 2>/dev/null | dnscrypt_query_normalize | query_log_format dnscrypt || true)"
+                _crypt_rows="$(tail -n 10000 /tmp/dns-manager-dnscrypt-query.log 2>/dev/null | dnscrypt_query_normalize | query_log_format dnscrypt || true)"
             fi
         fi
-    elif dns_flow_query_enabled dnsmasq; then
+    fi
+    if { [ "$_log_engine" != dnscrypt ] || [ "$_query_view" != default ]; } && dns_flow_query_enabled dnsmasq; then
+        _lan_on=1
         _query_status=enabled
-        _query_log="$(logread -e 'dnsmasq.*query\[' 2>/dev/null | tail -n 10000 | query_log_format dnsmasq || true)"
+        _lan_rows="$(logread -e 'dnsmasq.*query\[' 2>/dev/null | tail -n 10000 | query_log_format dnsmasq || true)"
+    fi
+    if [ "$_lan_on" = 1 ]; then
+        _query_engine=dnsmasq
+        _query_log="$_lan_rows"
+        if [ "$_crypt_on" = 1 ]; then
+            _query_engine=mixed
+            _query_log="$(printf '%s\n%s\n' "$_lan_rows" "$_crypt_rows" | merge_query_log_rows "$_n")"
+        fi
+    elif [ "$_query_engine" = dnscrypt ]; then
+        _query_log="$_crypt_rows"
     fi
 
     printf '{"ok":true'; page_header_json
@@ -7223,7 +7255,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.125
+// DNS Manager LuCI common module version: 3.30.126
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7516,8 +7548,7 @@ function injectStyle(root){
   '.dm-dashboard .dm-dns-flow{--path-ink:#223344;--path-muted:#526678;--path-panel:#f3f6f7;--path-node:#fff;--path-line:#ced9df;--path-pulse:#116e59;--path-cache:#2d58a6;--path-pattern:rgba(80,113,130,.18);container-type:inline-size;margin-top:18px;padding-top:14px;border-top:1px solid var(--design-line);min-width:0}'+
   'html[data-darkmode="true"] .dm-dashboard .dm-dns-flow{--path-ink:#edf5ee;--path-muted:#9caca8;--path-panel:#151a1b;--path-node:#1d2525;--path-line:#3b4c49;--path-pulse:#c2f35b;--path-cache:#79dafa;--path-pattern:rgba(166,198,181,.16)}'+
   '.dm-flow-head,.dm-flow-result,.dm-flow-legend,.dm-flow-history-title{display:flex;align-items:center;justify-content:space-between;gap:7px 12px;flex-wrap:wrap}'+
-  '.dm-flow-observations{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:9px}.dm-flow-observations[hidden]{display:none}.dm-flow-observation{min-width:0;padding:8px 10px;border:1px solid var(--path-line);border-radius:8px;background:var(--path-panel);overflow-wrap:anywhere}.dm-flow-observation strong{display:block;color:var(--path-ink);font-size:12px}.dm-flow-observation span,.dm-flow-observation-note{font-size:11px;color:var(--path-muted)}.dm-flow-observation-note{grid-column:1/-1}@container(max-width:620px){.dm-flow-observations{grid-template-columns:minmax(0,1fr)}}'+
-  '.dm-flow-sources{display:flex;align-items:center;flex-wrap:wrap;gap:6px 9px;margin-top:8px;font-size:12px;color:var(--path-muted)}.dm-flow-sources[hidden]{display:none}.dm-flow-source{max-width:100%;min-height:30px;padding:4px 8px;border:1px solid var(--path-line);border-radius:7px;background:var(--path-node);color:var(--path-ink);font:inherit;font-weight:650}.dm-flow-source:focus-visible{outline:2px solid var(--path-pulse);outline-offset:2px}'+
+  '.dm-flow-controls{display:flex;align-items:center;flex-wrap:wrap;gap:7px}.dm-flow-sources{font-size:12px;color:var(--path-muted)}.dm-flow-sources[hidden]{display:none}.dm-flow-source{max-width:100%;min-height:30px;padding:4px 8px;border:1px solid var(--path-line);border-radius:7px;background:var(--path-node);color:var(--path-ink);font:inherit;font-weight:650}.dm-flow-source:focus-visible{outline:2px solid var(--path-pulse);outline-offset:2px}'+
   '.dm-flow-mode{font-size:11px;padding:3px 8px;border:1px solid var(--design-line);border-radius:20px}'+
   '.dm-flow-grid{--dm-flow-motion:dm-path-x;display:grid;grid-template-columns:1fr minmax(20px,.27fr) 1.15fr minmax(20px,.27fr) 1fr minmax(20px,.27fr) 1.3fr;grid-template-areas:"client w1 router w2 engine w3 upstream" ". . wc cache cache . ." ". . wd wd wd wd wd";grid-template-rows:auto auto auto;align-items:center;min-width:0;margin:12px 0 8px;padding:clamp(12px,2.4vw,25px);border:1px solid var(--path-line);border-radius:12px;background:radial-gradient(var(--path-pattern) .75px,transparent 1px) 0 0/14px 14px,var(--path-panel);color:var(--path-ink)}'+
   '@media(prefers-reduced-motion:no-preference){.dm-flow-node{transition:border-color .58s cubic-bezier(.27,.57,.33,1),background-color .58s cubic-bezier(.27,.57,.33,1)}.dm-flow-wire{transition:color .58s ease}.dm-flow-log-new{animation:dm-flow-row-in .54s cubic-bezier(.27,.57,.33,1) both}@keyframes dm-flow-row-in{from{opacity:.66}to{opacity:1}}}'+
@@ -8381,19 +8412,15 @@ function buildDnsFlow(st,crypt){
   function wire(n){return E('span',{'class':'dm-flow-wire dm-flow-wire-'+n,'aria-hidden':'true'},[E('i')]);}
   var preview=!!st.__dmFlowPreview, on=yes(st.hdp_query_log)||(crypt&&yes(st.dc_query_log));
   var flow=E('div',{'class':'dm-dns-flow','data-dm-flow-engine':crypt?'dnscrypt':'dnsmasq','data-dm-flow-enabled':on?'1':'0','data-dm-preview':preview?'':null},[
-    E('div',{'class':'dm-flow-head'},[E('strong',{},'Карта DNS-запросов'),E('span',{'class':'dm-flow-mode'},preview?'Проверяю состояние':on?'Журнал включён':'Активность без журнала')]),
-    crypt?E('label',{'class':'dm-flow-sources','hidden':''},[
-      E('span',{},'Источник'),
-      E('select',{'class':'dm-flow-source','aria-label':'Источник карты DNS',change:function(ev){selectDnsFlowSource(flow,ev.target.value);}},[
-        E('option',{'value':'dnsmasq'},'Устройства и кэш'),
-        E('option',{'value':'dnscrypt'},'DNSCrypt и его кэш')
-      ])
-    ]):null,
-    crypt?E('div',{'class':'dm-flow-observations','hidden':'','aria-label':'Наблюдения из двух журналов'},[
-      E('div',{'class':'dm-flow-observation'},[E('strong',{},'Устройства и кэш роутера'),E('span',{'class':'dm-flow-observation-lan'})]),
-      E('div',{'class':'dm-flow-observation'},[E('strong',{},'Внешний DNS и кэш DNSCrypt'),E('span',{'class':'dm-flow-observation-crypt'})]),
-      E('div',{'class':'dm-flow-observation-note'},'Две независимые записи. Это могут быть разные запросы. Ниже показан маршрут из выбранного источника.')
-    ]):null,
+    E('div',{'class':'dm-flow-head'},[E('strong',{},'Карта DNS-запросов'),E('div',{'class':'dm-flow-controls'},[
+      crypt?E('span',{'class':'dm-flow-sources','hidden':''},[
+        E('select',{'class':'dm-flow-source','aria-label':'Что показать на карте DNS',change:function(ev){selectDnsFlowSource(flow,ev.target.value);}},[
+          E('option',{'value':'dnsmasq'},'Устройства'),
+          E('option',{'value':'dnscrypt'},'Резолверы')
+        ])
+      ]):null,
+      E('span',{'class':'dm-flow-mode'},preview?'Проверяю состояние':on?'Журнал включён':'Активность без журнала')
+    ].filter(Boolean))]),
     crypt&&yes(st.dc_query_log)&&st.dc_query_log_format==='tsv'?E('div',{'class':'dm-inline-msg'},[
       'Старый формат журнала не отмечает ответы из кэша DNSCrypt. ',
       E('a',{'href':L.url('admin/services/dns-manager/network')},'Обновить формат в настройках →')
@@ -8616,7 +8643,6 @@ function setDnsFlowJournal(panel,on){
   var details=panel.querySelector('.dm-flow-details'), link=panel.querySelector('.dm-flow-result a');
   var refocus=!on&&details&&details.contains(document.activeElement);
   clearDnsFlowHistory(panel);
-  if(!on)paintDnsFlowObservations(panel,null);
   panel.__dmActivity=null;
   panel.setAttribute('data-dm-flow-enabled',enabled);
   if(details)details.hidden=!on;
@@ -8658,41 +8684,23 @@ function syncDnsFlowSourceControl(panel,show,source){
     if(link&&link.focus)link.focus({preventScroll:true});
   }
 }
-function dnsFlowSource(panel,r){
+function dnsFlowSource(panel,r,lanRows,cryptRows){
   if(r.flow_engine!=='dnscrypt')return 'dnsmasq';
   var lan=r.dnsmasq_log_enabled===1, crypt=r.dnscrypt_log_enabled!==0;
   var source=(lan&&(!crypt||panel.__dmPreferredSource!=='dnscrypt'))?'dnsmasq':'dnscrypt';
+  if(lan&&crypt&&!panel.__dmPreferredSource){
+    if(panel.__dmSelectedKey&&panel.__dmActiveSource)source=panel.__dmActiveSource;
+    else if(!lanRows.split('\n').some(function(row){return !!flowLogEvent('dnsmasq',row);})&&
+       cryptRows.split('\n').some(function(row){return !!flowLogEvent('dnscrypt',row);}))source='dnscrypt';
+  }
   syncDnsFlowSourceControl(panel,lan&&crypt,source);
   var note=panel.querySelector('.dm-flow-legend-note');
-  note.textContent=source==='dnsmasq'?'Журнал dnsmasq: устройство, пересылка и локальный ответ · внешний сервер не подтверждается':
-    'Журнал DNSCrypt: внешний сервер или ответ из своего кэша · устройства — в отдельном журнале'+(!lan?' · журнал устройств можно включить в настройках':'');
+  note.textContent=source==='dnsmasq'?'Устройства и локальные ответы · внешний резолвер не подтверждён':
+    lan?'Резолверы и кэш DNSCrypt · без привязки к устройству':'Устройства не видны · включите их журнал в настройках';
   var link=panel.querySelector('.dm-flow-result a');
-  link.setAttribute('href',L.url('admin/services/dns-manager/'+(source==='dnscrypt'?'log':'network')));
-  link.textContent=source==='dnscrypt'?'Открыть журнал →':'Настроить журнал →';
+  link.setAttribute('href',L.url('admin/services/dns-manager/log'));
+  link.textContent='Открыть журнал →';
   return source;
-}
-function paintDnsFlowObservations(panel,r){
-  var box=panel.querySelector('.dm-flow-observations');
-  if(!box)return;
-  var rows=[box.querySelector('.dm-flow-observation-lan'),box.querySelector('.dm-flow-observation-crypt')];
-  var show=!!r&&r.flow_engine==='dnscrypt'&&r.query_status==='enabled'&&r.dnsmasq_log_enabled===1&&r.dnscrypt_log_enabled===1;
-  box.hidden=!show;
-  if(!show){
-    panel.__dmObservationRows=null;
-    rows.forEach(function(el){if(el.textContent)el.textContent='';});
-    return;
-  }
-  var previous=panel.__dmObservationRows||[];
-  var current=[r.dnsmasq_log||'',r.query_log||''];
-  current.forEach(function(raw,i){
-    if(previous[i]===raw)return;
-    var event=flowLogEvents(i===0?'dnsmasq':'dnscrypt',stripAnsi(raw))[0];
-    if(!event){rows[i].textContent='Пока нет записей';return;}
-    var outcome=i===0?(event.cached?'Из кэша роутера':event.local?'Ответ роутера':event.sent.length?'Переслано':event.replied?'Ответ записан':'Запрос принят'):
-      (event.cryptCached?'Из кэша DNSCrypt':event.server?'Сервер: '+event.server:event.source);
-    rows[i].textContent=[event.time,event.name,i===0?event.client:'',outcome].filter(Boolean).join(' · ');
-  });
-  panel.__dmObservationRows=current;
 }
 function paintDnsFlow(panel,r,manual){
   var sample=panel.querySelector('.dm-flow-sample'), list=panel.querySelector('.dm-flow-history');
@@ -8701,14 +8709,12 @@ function paintDnsFlow(panel,r,manual){
   var hovered=window.matchMedia&&window.matchMedia('(hover: hover)').matches&&list.matches(':hover');
   var held=panel.__dmFlowRows!=null&&(hovered||list.contains(document.activeElement));
   if(!r||r.ok!==true||r.flow_engine!==panel.getAttribute('data-dm-flow-engine')){
-    paintDnsFlowObservations(panel,null);
     if(held)return;
     panel.__dmFlowSnapshot=null;
     syncDnsFlowSourceControl(panel,false);
     clearDnsFlowHistory(panel);list.appendChild(E('p',{'class':'dm-mini'},'История пока недоступна.'));
     sample.textContent='Данные журнала недоступны · показана схема настроек';return;
   }
-  paintDnsFlowObservations(panel,r);
   if(r.query_status!=='enabled'){
     panel.__dmFlowSnapshot=null;
     syncDnsFlowSourceControl(panel,false);
@@ -8719,8 +8725,9 @@ function paintDnsFlow(panel,r,manual){
   var oldSource=panel.__dmActiveSource;
   var stillEnabled=oldSource==='dnsmasq'?r.flow_engine==='dnsmasq'||r.dnsmasq_log_enabled===1:r.dnscrypt_log_enabled!==0;
   if(held&&!manual&&stillEnabled)return;
-  var source=dnsFlowSource(panel,r);
-  var rows=stripAnsi(r.flow_engine==='dnscrypt'&&source==='dnsmasq'?r.dnsmasq_log||'':r.query_log||'');
+  var queryRows=stripAnsi(r.query_log||''), lanRows=r.flow_engine==='dnscrypt'?stripAnsi(r.dnsmasq_log||''):queryRows;
+  var source=dnsFlowSource(panel,r,lanRows,queryRows);
+  var rows=source==='dnsmasq'?lanRows:queryRows;
   var prev=oldSource===source?panel.__dmFlowRows:null;
   if(oldSource!==source)panel.__dmSelectedKey='';
   var port=String(r.dnscrypt_listen_port||'');
@@ -11205,7 +11212,7 @@ var journalKnownResolvers=Object.create(null);
 ('allendale allentown amsterdam amsterdam02 amsterdam03 ashburn atlanta auckland bengaluru bratislava bremen bucharest calgary capetown capetown02 chicago chisinau copenhagen coventry dallas denver detroit dhaka dublin dusseldorf dusseldorf02 dusseldorf03 ebenecity02 eygelshoven frankfurt frankfurt02 fremont02 grandrapids hafnarfjordur halifax hanoi helsinki hochiminhcity hongkong hongkong02 hongkong03 houston hudiksvall ikeja indianapolis islamabad istanbul jacksonville jakarta johannesburg johannesburg02 johor kansascity kyiv02 lasvegas libertylake lisbon lisbon02 london losangeles losangeles02 madrid manchester marseille melbourne miami molln montreal moscow mumbai02 munich newcastle newyork nuremberg ogden oradea ottoville paris phoenix portland prague redditch saltlakecity sandefjord saopaulo seattle seoul02 singapore singapore02 sofia stockholm stockholm02 sydney02 tallinn tampa timisoara tirana tokyo tokyo02 toronto toronto02 tuusula valdivia vancouver vienna vilnius warsaw zurich').split(' ').forEach(function(loc){journalKnownResolvers['dnscry.pt-doh-'+loc+'-ipv4']='pt';});
 ('allendale allentown amsterdam amsterdam02 amsterdam03 ashburn atlanta auckland bengaluru bratislava bremen bucharest calgary capetown capetown02 chicago chisinau copenhagen coventry dallas denver detroit dhaka dublin dusseldorf dusseldorf02 dusseldorf03 ebenecity02 eygelshoven frankfurt frankfurt02 fremont02 grandrapids hafnarfjordur halifax hanoi helsinki hochiminhcity hongkong hongkong02 hongkong03 houston hudiksvall ikeja indianapolis islamabad istanbul jacksonville jakarta johannesburg johannesburg02 johor kansascity kyiv02 lasvegas libertylake lisbon lisbon02 london losangeles losangeles02 madrid manchester marseille melbourne miami molln montreal moscow mumbai02 munich newcastle newyork nuremberg ogden oradea ottoville paris phoenix portland prague redditch saltlakecity sandefjord saopaulo seattle seoul02 singapore singapore02 sofia stockholm stockholm02 sydney02 tallinn tampa timisoara tirana tokyo tokyo02 toronto toronto02 tuusula valdivia vancouver vienna vilnius warsaw zurich').split(' ').forEach(function(loc){journalKnownResolvers['dnscry.pt-doh-'+loc+'-ipv6']='pt';});
 journalKnownResolvers['nwps.fi']='nwps';
-var journalOperators={storm:'CryptoStorm',pt:'DNSCry.pt',quad:'Quad9',nwps:'NWPS.fi',cache:'Кэш DNSCrypt',local:'Локально в DNSCrypt',unknown:'Не указан',other:'Другие резолверы'};
+var journalOperators={storm:'CryptoStorm',pt:'DNSCry.pt',quad:'Quad9',nwps:'NWPS.fi',cache:'Кэш DNSCrypt',local:'Локально в DNSCrypt',arrival:'Запросы устройств',unknown:'Не указан',other:'Другие резолверы'};
 var journalPlaces={
   'cs-austria':'Вена, Австрия','cs-belgium':'Брюссель, Бельгия','cs-de':'Франкфурт, Германия','cs-fr':'Франция',
   'cs-ga':'Атланта, США','cs-london':'Лондон, Великобритания','cs-milan':'Милан, Италия',
@@ -11284,7 +11291,7 @@ function journalTable(tab,showLatency,hideClients){
 
 function journalClientLabel(view,record){
   if(view.hideClients)return 'Клиент скрыт';
-  if(!record.client)return record.source==='dnsmasq'?'Роутер / локальный запрос':'Устройство не видно';
+  if(!record.client)return record.source==='dnsmasq'?'Роутер / локальный запрос':'Запись DNSCrypt';
   var name=record.source==='dnsmasq'?currentClientName(record.client):'';
   return name?name+' · '+record.client:record.client;
 }
@@ -11298,7 +11305,7 @@ function paintJournalClientNames(view,records){
   });
 }
 function journalLogView(){
-  return state.logTab==='devices'?'devices':'default';
+  return 'all';
 }
 function journalAcceptLog(r,search,grouped,wanted){
   state.logLoaded=true;
@@ -11306,15 +11313,9 @@ function journalAcceptLog(r,search,grouped,wanted){
   state.queryLog=stripAnsi(r.query_log||'');
   state.queryEngine=r.query_engine||'';
   state.logEngine=r.log_engine||state.queryEngine;
-  state.queryLogView=r.query_view||'default';
+  // Older backends return their single available journal. Do not retry in a loop.
+  state.queryLogView=wanted;
   state.queryStatus=r.query_status||'unsupported';
-  if(wanted==='devices'&&state.queryLogView!=='devices'){
-    state.queryStatus='unsupported';state.queryLogView='devices';state.queryLog='';
-  }
-  if(state.logTab==='devices'&&r.log_engine==='dnsmasq'){
-    // Both views are identical when no DNSCrypt proxy is active.
-    state.logTab='queries';state.queryLogView='default';
-  }
   state.queryLogSearch=search;state.queryLogGrouped=grouped;
 }
 function journalAppendRow(view,record,tab,fresh){
@@ -11368,8 +11369,7 @@ function renderLog(root,fromAuto){
       state.logTab=next;renderLog(root);
       if(next!=='events'&&(state.queryLogView||'default')!==journalLogView()&&!state.logLoading)showLog(root);
     }
-    ui.devices=control('Устройства',function(){choose('devices');});
-    ui.queries=control('Резолверы',function(){choose('queries');});
+    ui.queries=control('DNS-запросы',function(){choose('queries');});
     ui.events=control('События и ошибки',function(){choose('events');});
     ui.reload=control('Обновить',function(){if(!state.logLoading)showLog(root);});
     ui.auto=control('Автообновление',function(){toggleLogAuto(root);});
@@ -11402,7 +11402,7 @@ function renderLog(root,fromAuto){
     ui.area=E('div',{'class':'dm-journal-content'});
     ui.raw=E('pre',{'class':'dm-log','tabindex':'0','aria-label':'Сырые строки журнала'});
     ui.details=E('details',{'class':'dm-fold dm-journal-raw',hidden:true},[E('summary',{},'Подробности · сырые строки'),E('div',{'class':'dm-fold-content'},[ui.raw])]);
-    var tabs=E('div',{'class':'dm-journal-tabs','role':'group','aria-label':'Раздел журнала'},[ui.devices,ui.queries,ui.events]);
+    var tabs=E('div',{'class':'dm-journal-tabs','role':'group','aria-label':'Раздел журнала'},[ui.queries,ui.events]);
     var toolbar=E('div',{'class':'dm-journal-toolbar'},[ui.filter,ui.reload,ui.auto]);
     e.appendChild(card('Журнал',[ui.notice,tabs,toolbar,ui.rowFilters,ui.maskHint,ui.hint,ui.pending,ui.message,ui.area,ui.details],'dm-journal'));
   }
@@ -11410,14 +11410,13 @@ function renderLog(root,fromAuto){
   var queries=tab!=='events', busy=!!state.logLoading, grouped=state.queryGroup!==false, masked=queries&&journalMaskClients();
   // Cached route rendering disables all controls. The journal preserves its DOM,
   // so unlock those same nodes once a fresh snapshot is available.
-  if(!state.statusFromCache)[ui.devices,ui.queries,ui.events,ui.reload,ui.auto,ui.search,ui.find,ui.group,ui.pending,ui.resultFilter,ui.sourceFilter,ui.resolverFilter,ui.mask].forEach(function(el){el.disabled=false;});
+  if(!state.statusFromCache)[ui.queries,ui.events,ui.reload,ui.auto,ui.search,ui.find,ui.group,ui.pending,ui.resultFilter,ui.sourceFilter,ui.resolverFilter,ui.mask].forEach(function(el){el.disabled=false;});
   var crypt=(state.logEngine||state.queryEngine)==='dnscrypt';
-  ui.devices.hidden=!crypt;ui.queries.textContent=crypt?'Резолверы':'Устройства';
-  toggle(ui.devices,tab==='devices');toggle(ui.queries,tab==='queries');toggle(ui.events,!queries);toggle(ui.auto,!!state.logAuto);toggle(ui.group,grouped);toggle(ui.mask,masked);
+  toggle(ui.queries,tab==='queries');toggle(ui.events,!queries);toggle(ui.auto,!!state.logAuto);toggle(ui.group,grouped);toggle(ui.mask,masked);
   ui.maskHint.hidden=!masked;
   ui.filter.hidden=!queries;
   ui.rowFilters.hidden=!queries;
-  var arrivalOnly=queries&&(tab==='devices'||state.queryEngine==='dnsmasq');
+  var arrivalOnly=queries&&state.queryEngine==='dnsmasq';
   var wantedResult=queries&&!arrivalOnly?(state.journalResult||''):'', wantedOperator=queries&&!arrivalOnly?(state.journalOperator||''):'',
     wantedResolver=wantedOperator?(state.journalResolver||''):'';
   ui.sourceFilter.hidden=arrivalOnly;ui.resultFilter.hidden=arrivalOnly;
@@ -11447,15 +11446,15 @@ function renderLog(root,fromAuto){
   ui.reload.classList.toggle('dm-pending',busy);
   ui.notice.hidden=!state.pageNotice.log;ui.notice.textContent=state.pageNotice.log||'';
   var body=queries?state.queryLog:state.logText;
-  var correctView=(state.queryLogView||'default')===journalLogView();
+  var correctView=!state.queryLogView||state.queryLogView===journalLogView();
   var currentFilter=!queries||(correctView&&((state.queryLogSearch==null&&!state.querySearch)||(state.queryLogSearch===(state.querySearch||'')&&state.queryLogGrouped===grouped)));
   var filterKey=JSON.stringify([tab,queries?state.querySearch||'':'',queries&&grouped,arrivalOnly,masked]);
   if(ui.filterKey!==filterKey){
     ui.filterKey=filterKey;ui.view=null;ui.snapshot=null;ui.rowsFilterKey=null;ui.parsedBody=null;ui.area.replaceChildren();ui.raw.textContent='';ui.details.open=false;
   }
-  ui.hint.textContent=queries?'Поиск по последним 10 000 доступным записям, до 160 результатов. '+(arrivalOnly?'Устройства по входящим записям dnsmasq. Имена из текущего списка роутера; если имени нет, показан IP. Резолвер не указан, журнал не измеряет время ответа. ':'Выберите оператора или кэш; ID конкретного резолвера раскрывается в строке. ')+(grouped?'Повторы сгруппированы.':'Без группировки.')+' Фильтры действуют на загруженные строки; сырые строки не меняются.':'События разделены по источникам.';
+  ui.hint.textContent=queries?'Поиск по последним 10 000 записям каждого источника, до 160 строк. '+(arrivalOnly?'Устройства по входящим записям dnsmasq. Имена из текущего списка роутера; если имени нет, показан IP. Резолвер не указан, журнал не измеряет время ответа. ':(state.queryEngine==='mixed'?'Запросы устройств и записи DNSCrypt показаны в одной ленте, без привязки друг к другу. ':'Выберите оператора или кэш; ID резолвера раскрывается в строке. '))+(grouped?'Повторы сгруппированы.':'Без группировки.')+' Фильтры действуют на загруженные строки; сырые строки не меняются.':'События разделены по источникам.';
   ui.pending.hidden=true;
-  var empty=!queries?'Событий пока нет.':state.queryStatus==='disabled'?(arrivalOnly&&crypt?'Включите «Журнал устройств и кэша» в настройках сети.':'Показ запросов выключен. Включите журнал в настройках сети.'):
+  var empty=!queries?'Событий пока нет.':state.queryStatus==='disabled'?(crypt?'Показ запросов выключен. Включите один из журналов в настройках сети.':'Показ запросов выключен. Включите журнал в настройках сети.'):
     state.queryStatus==='unsupported'?'Состояние журнала запросов недоступно.':state.querySearch?'Запросов по этому домену нет.':'Запросов пока нет.';
   var present=!!(state.logLoaded&&currentFilter&&body);
   var view=ui.view, atEnd=!view||view.node.scrollHeight-view.node.clientHeight-view.node.scrollTop<30;
@@ -11495,7 +11494,7 @@ function renderLog(root,fromAuto){
   if(ui.raw.textContent!==rawText)ui.raw.textContent=rawText;
   view.node.scrollTop=atEnd?view.node.scrollHeight:top;
   function refreshNames(view,records){
-    if(!arrivalOnly||masked||!view||!records.some(function(row){return row.client;}))return;
+    if(masked||!view||!records.some(function(row){return row.source==='dnsmasq'&&row.client;}))return;
     paintJournalClientNames(view,records);
     var hints=refreshLocalClientHints();
     if(hints&&ui.hintWait!==hints){
@@ -11680,7 +11679,7 @@ function routeCacheEntry(key){
 function routeCacheAux(route){
   if(route==='devices')return window.dmLanDevices&&window.dmLanDevices.ok?{devices:window.dmLanDevices}:false;
   if(route==='catalog')return state.catalogLoaded&&state.category==='all'&&state.catalogCountry==='all'&&state.offset===0&&window.dmCatalog?{catalog:window.dmCatalog,limit:state.limit,selector:state.catalogCacheSelector}:false;
-  if(route==='log')return state.logLoaded&&state.queryLogSearch===''&&state.queryLogGrouped===true?{log:String(state.logText||'').slice(-131072),queryLog:String(state.queryLog||'').slice(-131072),queryStatus:state.queryStatus||'unsupported',querySearch:'',queryGrouped:true}:false;
+  if(route==='log')return state.logLoaded&&state.queryLogSearch===''&&state.queryLogGrouped===true?{log:String(state.logText||'').slice(-131072),queryLog:String(state.queryLog||'').slice(-131072),queryStatus:state.queryStatus||'unsupported',queryEngine:state.queryEngine||'',logEngine:state.logEngine||'',queryView:state.queryLogView||'',querySearch:'',queryGrouped:true}:false;
   return null;
 }
 function restoreRouteAux(route,aux,routeData){
@@ -11694,7 +11693,7 @@ function restoreRouteAux(route,aux,routeData){
     state.catalogCacheSelector=selector;window.dmCatalog=aux.catalog;state.catalogLoaded=true;state.catalogLoadFailed=false;
   }else if(route==='log'){
     if(!aux||typeof aux.log!=='string'||aux.log.length>131072||aux.querySearch!==''||aux.queryGrouped!==true||state.querySearch||state.queryGroup===false)return false;
-    state.queryLogSearch='';state.queryLogGrouped=true;state.logText=aux.log;state.queryLog=String(aux.queryLog||'').slice(-131072);state.queryStatus=aux.queryStatus||'unsupported';state.logLoaded=true;
+    state.queryLogSearch='';state.queryLogGrouped=true;state.logText=aux.log;state.queryLog=String(aux.queryLog||'').slice(-131072);state.queryStatus=aux.queryStatus||'unsupported';state.queryEngine=aux.queryEngine||'';state.logEngine=aux.logEngine||'';state.queryLogView=aux.queryView||'';state.logLoaded=true;
   }
   return true;
 }
@@ -13139,7 +13138,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.125
+// DNS Manager LuCI version: 3.30.126
 return view.extend({
   load: DM.load,
   render: DM.render,

@@ -118,11 +118,11 @@ For `.ru`, `.su`, `.рф`, `.by`, `.kz`, and selected domains used by Russian se
 
 ## Logs and diagnostics
 
-**Log → Devices** uses incoming dnsmasq records with either engine. In DNSCrypt mode, **Resolvers** is a separate view. Enable **Device and cache log** under **Network → DNSCrypt settings** to show devices in the log and on the Overview map; with HTTPS DNS Proxy, enable **Query log**. Device names are best-effort hints from the router’s current DHCP and IPv4/IPv6 neighbor data, not proof of historical IP ownership. Ambiguous addresses are shown as IP only. Queries that bypass dnsmasq are not attributed.
+**Log → DNS queries** shows incoming dnsmasq queries and DNSCrypt records in one timeline when both logs are enabled. These records are independent: the app does not match resolver replies to devices by domain or timestamp. For device visibility, enable **Device and cache log** under **Network → DNSCrypt settings**, or **Query log** when using HTTPS DNS Proxy. Names come from the router’s current DHCP and IPv4/IPv6 neighbor data; unknown or ambiguous names fall back to IP addresses. Queries that bypass dnsmasq cannot be attributed to a device.
 
 ![Filtering the LuCI query log by operator, resolver, and cached replies](docs/readme/luci-journal-en.gif)
 
-Query logging must be enabled separately. Domain search and grouping use the last 10,000 available entries and show up to 160 results. The actual history depends on log size; the temporary DNSCrypt log is cleared on reboot. Result and source filters narrow only the loaded rows, without changing the raw log. **Hide clients** hides client identities and the raw lines in the Devices and Resolvers views. Domains, sources, and the separate events tab are unchanged; it does not erase the router log.
+Query logging must be enabled separately. Domain search and grouping use the last 10,000 available entries per source and show up to 160 results. The actual history depends on log size; the temporary DNSCrypt log is cleared on reboot. Result and source filters narrow only the loaded rows, without changing the raw log. **Hide clients** hides client identities and the raw lines in the DNS queries view. Domains, sources, and the separate events tab are unchanged; it does not erase the router log.
 
 In the DNSCrypt query log, the source filter groups known resolvers by operator and separates cache and local responses. Choose a specific server within its group; expand its row to see its original ID. Unknown names are left as logged. With HTTPS DNS Proxy, a dnsmasq entry records a received query, not which upstream resolver answered.
 

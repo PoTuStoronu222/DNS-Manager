@@ -274,3 +274,54 @@ RULES
   assert.deepEqual(x.dns53_redirects,[{owner:"Steer",scope:"br-lan",target:":5300"},{owner:"Dawnline",scope:"dawn0",target:":5354"},{owner:"other/custom",scope:"other/custom",target:"192.168.1.1:53"}]);
 '
 echo 'DNS port 53: confirmed sockets, nftables path and protocol scope OK'
+
+# A single journal stream preserves independent rows and never reads a disabled source.
+awk '/^dns_flow_engine\(\) \{/,/^}/' dns-manager-luci.sh > "$tmp/journal-engine"
+. "$tmp/journal-engine"
+awk '/^merge_query_log_rows\(\) \{/,/^}/; /^log_json\(\) \{/,/^}/' dns-manager-luci.sh |
+    sed "s@/tmp/dns-manager-dnscrypt-query.log@$tmp/crypt.log@g; s@/var/log/dns-manager.log@$tmp/manager.log@g" > "$tmp/journal"
+. "$tmp/journal"
+: > "$tmp/manager.log"
+page_header_json() { :; }
+logread() {
+    case "$2" in
+      'dnsmasq.*query\[') printf '%s\n' called >> "$tmp/lan-journal-reads"; cat "$tmp/dnsmasq.log" ;;
+    esac
+}
+cat > "$tmp/dnsmasq.log" <<'LOG'
+Fri Dec 11 23:59:59 2026 daemon.info dnsmasq[5]: query[A] example.org from 192.0.2.41
+Sat Dec 12 00:00:01 2026 daemon.info dnsmasq[5]: query[A] example.org from 192.0.2.41
+Sat Dec 12 00:00:01 2026 daemon.info dnsmasq[5]: query[A] example.org from 192.0.2.42
+Sat Dec 12 00:00:03 2026 daemon.info dnsmasq[5]: query[AAAA] other.example from 2001:db8::40
+LOG
+printf '[2026-12-12 00:00:00]\t127.0.0.1\texample.org\tA\tPASS\t12ms\tcs-poland\tcached:0\n[2026-12-12 00:00:01]\t127.0.0.1\texample.org\tA\tPASS\t0ms\t-\tcached:1\n' > "$tmp/crypt.log"
+engine=dnscrypt-proxy2 enabled=1 native=1 dc_enabled=1
+log_json 160 example.org 1 all | node -e '
+  const a=require("node:assert/strict"), r=JSON.parse(require("fs").readFileSync(0,"utf8"));
+  a.equal(r.query_status,"enabled"); a.equal(r.query_view,"all"); a.equal(r.query_engine,"mixed");
+  const rows=r.query_log.split("\n");
+  a.equal(rows.length,4); a.match(rows[0],/cs-poland$/); a.match(rows[1],/192\.0\.2\.41.*запросов: 2$/);
+  a.match(rows[2],/192\.0\.2\.42$/); a.match(rows[3],/кэш DNSCrypt$/);
+'
+log_json 2 '' 0 all | node -e '
+ const a=require("node:assert/strict"), r=JSON.parse(require("fs").readFileSync(0,"utf8"));
+ const rows=r.query_log.split("\n"); a.equal(rows.length,2);
+ a.match(rows[0],/кэш DNSCrypt$/); a.match(rows[1],/2001:db8::40$/);
+'
+check_journal(){
+    log_json 160 '' 0 "$1" | node -e '
+      const a=require("node:assert/strict"), r=JSON.parse(require("fs").readFileSync(0,"utf8"));
+      const [view,engine,status,lan,crypt]=process.argv.slice(1);
+      a.equal(r.query_view,view); a.equal(r.query_engine,engine); a.equal(r.query_status,status);
+      a.equal(r.query_log.includes("192.0.2.42"),lan==="1");
+      a.equal(r.query_log.includes("cs-poland"),crypt==="1");
+    ' "$@"
+}
+check_journal default dnscrypt enabled 0 1
+check_journal devices dnsmasq enabled 1 0
+rm "$tmp/lan-journal-reads"
+enabled=0; check_journal all dnscrypt enabled 0 1
+[ ! -e "$tmp/lan-journal-reads" ]
+enabled=1 dc_enabled=0; check_journal all dnsmasq enabled 1 0
+dc_enabled=1 engine=https-dns-proxy; check_journal all dnsmasq enabled 1 0
+echo 'Unified journal: ordering, search, grouping and independent opt-ins OK'
