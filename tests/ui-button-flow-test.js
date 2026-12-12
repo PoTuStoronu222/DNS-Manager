@@ -1425,7 +1425,8 @@ function testCatalogDisclosureMotion(){
       window:{matchMedia:()=>({matches:reduced}),requestAnimationFrame:fn=>frames.push(fn),
         setTimeout:fn=>{const key={};timers.set(key,fn);return key;},clearTimeout:key=>timers.delete(key)}};
     vm.createContext(ctx);
-    vm.runInContext(extract('var catalogFamilies=','function catalogLifecycleBadge('),ctx);
+    vm.runInContext(extract('var dmRouteMotionMs=','var dmModalOpener=')+extract('var catalogFamilies=','function catalogLifecycleBadge('),ctx);
+    assert(ctx.dmCatalogCloseMs>=500,'catalog cards survive their extended close transition');
     elements.push(...ctx.catalogGroups([{id:'quad9_secure'},{id:'quad9_ecs'}],d=>{renders++;return d.id;},()=>{throw Error('catalog redrawn on provider disclosure');}));
     const toggle=elements[0];
     toggle.parentNode=parent;

@@ -16,8 +16,8 @@ if(overview.includes("card('Общий набор'")||!overview.includes('overvi
 if(!extract('function buildVersionsCard','function repaintVersionsCard').includes('dm-versions-scan')||!src.includes('@keyframes dm-version-sweep'))throw Error('version check has no activity strip');
 const meters=extract('function renderSystemCard(root,st){','/* The saved slot configuration');
 if(meters.includes('old.replaceWith(')||!meters.includes('bar.style.width=width')||meters.includes('buildSystemCard('))throw Error('system meters must update without replacing the card');
-const primer=extract('function renderOverviewMapPlaceholder(root){','function renderOverview(root,st){');
-if(!primer.includes('buildDnsFlow({__dmFlowPreview:true},false)')||!overview.includes('statusCard=existing;'))throw Error('map must render before status and survive an ordinary refresh');
+const primer=extract('function renderOverviewLoading(root){','function renderOverview(root,st){');
+if(primer.includes('buildDnsFlow(')||!overview.includes('statusCard=existing;'))throw Error('the live map must wait for status, then survive an ordinary refresh');
 const connectivity=extract('function pollConnectivity(root){','function startAutoStatus(root){');
 if((connectivity.match(/renderInternetStatus\(root\)/g)||[]).length!==2)throw Error('connectivity check does not mark its start and finish');
 if(!src.includes('.dm-system-card .dm-system-meter-track i,.dm-system-internet .dm-badge{transition:none}'))throw Error('system meters ignore reduced motion');
@@ -122,7 +122,7 @@ if(!src.includes('prefers-reduced-motion:reduce){.dm-flow-details[open] .dm-flow
 
 const map=extract('function buildDnsFlow(st,crypt){','function showDnsFlowEvent(');
 const resultRow=map.slice(map.indexOf("'dm-flow-result'"),map.indexOf("'dm-flow-details'"));
-if(!resultRow.includes('preview?null:')||!resultRow.includes('].filter(Boolean)'))throw Error('map preview must not render a null link as text');
+if(map.includes('__dmFlowPreview')||!resultRow.includes("E('a',")||/dm-startup-track|dm-startup-skeleton/.test(primer))throw Error('cold load must show one status indicator and keep the live map link');
 
 // A skipped poll must never leave a completed check disguised as a stale green result.
 {
@@ -168,7 +168,7 @@ if(!resultRow.includes('preview?null:')||!resultRow.includes('].filter(Boolean)'
 }
 
 const cold=extract('function scheduleBackgroundStatus(root,initial){','function paintVersionCheckOnDashboard');
-if(!primer.includes('dm-startup-spinner')||!primer.includes('только схему')||!overview.includes('dm-startup-ready'))throw Error('dashboard cold start must show loading without faking traffic');
+if(!primer.includes('dm-startup-spinner')||!primer.includes('Запрашиваю состояние роутера.')||!overview.includes('dm-startup-ready'))throw Error('dashboard cold start must show loading without faking traffic');
 if(!cold.includes('},2800)')||!cold.includes('},14000)')||!cold.includes('data-dm-startup-error')||!cold.includes("'Повторить'"))throw Error('cold startup must exit loading with a retry');
 if(cold.includes('callLog('))throw Error('initial dashboard status must not compete with the log RPC');
 
