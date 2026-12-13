@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.139
+# Version: 3.30.140
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.139"
+VERSION="3.30.140"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2437,7 +2437,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.139"
+SELF_VERSION="3.30.140"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7302,7 +7302,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.139
+// DNS Manager LuCI common module version: 3.30.140
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -8208,6 +8208,10 @@ function injectStyle(root){
     'html[data-dm-palette] .dm-wrap.dm-dashboard .cbi-button:is(.active,[aria-pressed="true"]){--dm-btn-bg:var(--dm-ui-selected);--dm-btn-ink:var(--dm-ui-selected-ink)}'+
     'html[data-dm-palette] :is(.dm-wrap.dm-dashboard,#modal_overlay>.modal.dm-animated-dialog) .cbi-button:focus-visible{outline:2px solid var(--dm-ui-focus);outline-offset:2px}'+
     'html[data-dm-palette] #modal_overlay>.modal.dm-animated-dialog{background:var(--dm-ui-bg)!important;color:var(--dm-ui-text)!important}';
+  // Argon and Material put their sidebar above the application navigation.
+  // Match their actual assets and shell, only while DNS Manager is mounted.
+  var nestedShell='html:is([data-argon-mode],:has(head>link[rel="stylesheet"]:is([href*="/argon/css/"],[href*="/material/"]))) .main:has(>.main-left#mainmenu):has(>.main-right>#maincontent .dm-dashboard)';
+  css+=nestedShell+'>.main-left#mainmenu,'+nestedShell+'>.main-right>header,'+nestedShell+'>.main-right>.darkMask{display:none!important}';
   root.appendChild(E('style',{},css));
 }
 
@@ -13707,7 +13711,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.139
+// DNS Manager LuCI version: 3.30.140
 return view.extend({
   load: DM.load,
   render: DM.render,

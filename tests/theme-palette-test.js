@@ -25,3 +25,10 @@ assert.equal(detect(make(),make({},'rgb(245, 245, 245)'),true),'light');
 assert.equal(detect(make(),make(),true),'dark');
 assert.equal(detect(make(),make(),false),'light');
 console.log('LuCI palette: explicit modes, system preference, legacy backgrounds');
+
+const chrome=text.match(/var nestedShell='([^']+)'/)?.[1];
+assert(chrome&&chrome.includes('[data-argon-mode]')&&chrome.includes('/argon/css/')&&chrome.includes('/material/'),'nested chrome is guarded by the target theme');
+assert(chrome.includes(':has(>.main-left#mainmenu)')&&chrome.includes(':has(>.main-right>#maincontent .dm-dashboard)'),'only the mounted DNS Manager may suppress the native nested chrome');
+const suppression=text.split('\n').find(x=>x.includes('css+=nestedShell'));
+assert(suppression&&suppression.includes('>.main-left#mainmenu')&&suppression.includes('>.main-right>.darkMask')&&suppression.includes('{display:none!important}'),'sidebar and its click-blocking cover must both be suppressed');
+console.log('LuCI navigation: native sidebar suppression scoped to Argon and Material');
