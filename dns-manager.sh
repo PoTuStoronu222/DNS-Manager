@@ -6,7 +6,7 @@ if [ -t 0 ] && [ ! -t 1 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
     exec </dev/tty >/dev/tty 2>&1
 fi
 MANAGER_PATH="/usr/bin/dns-manager"
-VERSION="4.51.26"
+VERSION="4.51.27"
 # 3.86: make LuCI the primary interface and preserve external DNS on removal.
 # 3.85: revalidate Watchdog settings before recovery.
 # 3.84: cap DNS catalog test concurrency by total RAM on small routers.
@@ -2666,13 +2666,24 @@ validate_dns_message() {
     _header="$(hexdump -n 3 -e '3/1 "%02x"' "$_file" 2>/dev/null)" || return 0
     case "$_header" in ????[89abcdef]?) return 0;; *) return 1;; esac
 }
+doh_host_is_literal() {
+    case "$1" in
+        *:*) return 0 ;; # url_host removed the brackets from the validated HTTPS URL.
+        ''|*[!0-9.]*) return 1 ;;
+    esac
+    printf '%s\n' "$1" | awk -F. '
+        NF!=4 { exit 1 }
+        { for(i=1;i<=4;i++) if($i!~/^[0-9]+$/ || length($i)>3 || $i+0>255 || (length($i)>1 && $i~/^0/)) exit 1 }
+    '
+}
 doh_curl_for_ip() {
     local host="$1" port="$2" ip="$3"
     shift 3
-    case "$host" in
-        *:*) curl -q --globoff --noproxy '*' "$@" ;;
-        *) curl -q --noproxy '*' --resolve "$host:$port:$ip" "$@" ;;
-    esac
+    if doh_host_is_literal "$host"; then
+        curl -q --globoff --noproxy '*' "$@"
+    else
+        curl -q --noproxy '*' --resolve "$host:$port:$ip" "$@"
+    fi
 }
 # A prefilter only; applied slots are independently rechecked via dig.
 # The candidate query never changes DNS settings or the shared test status.
@@ -2724,9 +2735,9 @@ if [ ! -s "$q" ]; then
     }
 fi
 _ips=""
-case "$host" in
-    *:*) _ips="$host" ;; # IPv6 URL literals do not need bootstrap DNS.
-    *)
+if doh_host_is_literal "$host"; then
+    _ips="$host" # IP literals do not need bootstrap DNS.
+else
         # Resolve all available A records through the trusted bootstrap DNS set first.
         # Keep the existing per-IP DoH check below; one successful address is enough.
         if [ "$HAS_DIG" = yes ]; then
@@ -2743,8 +2754,7 @@ case "$host" in
             [ -n "$_chunk" ] && _ips="$_chunk"
         fi
         [ -n "$_ips" ] || { _one="$(resolve_host_fallback "$host")"; [ -n "$_one" ] && _ips="$_one"; }
-        ;;
-esac
+fi
 [ -n "$_ips" ] || { printf '%s|%s|%s|-1|BOOTSTRAP_FAIL\n' "$id" "$cat" "$name" > "$TMP_DIR/t.$id"; rm -f "$body" "$hdr"; return 1; }
 _best_ms=-1; st=CONNECTION_ERROR
 while IFS= read -r ipx; do

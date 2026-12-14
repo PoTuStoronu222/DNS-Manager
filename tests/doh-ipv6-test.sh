@@ -30,7 +30,7 @@ raw=${encoded#sdns://}
 case $((${#raw} % 4)) in 2) raw="$raw==";; 3) raw="$raw=";; esac
 host_path=$(printf '%s' "$raw" | tr '_-' '/+' | base64 -d | tr -cd '[:print:]')
 [ "$host_path" = '[2001:db8::1]:8443/dns-query' ]
-awk '/^(doh_curl_for_ip|url_host|url_port|test_one_dns)\(\) \{/ {show=1} show{print} /^\}$/ {show=0}' dns-manager.sh > "$work/core"
+awk '/^(doh_host_is_literal|doh_curl_for_ip|url_host|url_port|test_one_dns)\(\) \{/ {show=1} show{print} /^\}$/ {show=0}' dns-manager.sh > "$work/core"
 . "$work/core"
 TMP_DIR="$work"
 HAS_DIG=yes
@@ -62,6 +62,11 @@ test_one_dns fixture6
 grep -Fxq -- --globoff "$work/curl-args"
 grep -Fxq "$endpoint" "$work/curl-args"
 grep -Fxq 'fixture6|custom|fixture|8|OK' "$work/t.fixture6"
+endpoint='https://192.0.2.1:8443/dns-query'
+test_one_dns literal4
+[ ! -e "$work/bootstrap" ]
+! grep -Fxq -- --resolve "$work/curl-args"
+grep -Fxq 'literal4|custom|fixture|8|OK' "$work/t.literal4"
 endpoint='https://dns.example:8443/dns-query'
 test_one_dns fixture4
 grep -Fq 'dns.example A' "$work/bootstrap"
