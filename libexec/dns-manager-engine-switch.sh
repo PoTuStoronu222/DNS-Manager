@@ -129,8 +129,11 @@ cleanup() {
     if [ "$success" = 1 ]; then printf '__DONE__ 0\n'; else printf '__DONE__ 1\n'; fi
 }
 switch_probe_upstreams() (
-    command -v curl >/dev/null 2>&1 || return 1
-    command -v od >/dev/null 2>&1 || return 1
+    if ! command -v curl >/dev/null 2>&1 ||
+       { ! command -v hexdump >/dev/null 2>&1 && ! command -v od >/dev/null 2>&1; }; then
+        echo 'Предварительный тест DoH недоступен. Ответы нового движка будут проверены после запуска.'
+        return 0
+    fi
     d=$(mktemp -d "$runtime/engine-probe.XXXXXX") || return 1
     trap 'rm -rf "$d"' EXIT
     trap 'exit 1' HUP INT TERM
@@ -139,7 +142,12 @@ switch_probe_upstreams() (
         curl -q --noproxy '*' -fsS --connect-timeout 2 --max-time 4 --max-filesize 65535 \
             -H 'Content-Type: application/dns-message' -H 'Accept: application/dns-message' \
             --data-binary "@$d/query" -o "$d/answer" "$url" 2>/dev/null || continue
-        set -- $(od -An -v -tu1 -N12 "$d/answer" 2>/dev/null)
+        if command -v hexdump >/dev/null 2>&1; then
+            header=$(hexdump -v -n 12 -e '12/1 "%u "' "$d/answer" 2>/dev/null) || continue
+        else
+            header=$(od -An -v -tu1 -N12 "$d/answer" 2>/dev/null) || continue
+        fi
+        set -- $header
         [ "$#" = 12 ] || continue
         [ "$1" = 18 ] && [ "$2" = 52 ] && [ $(($3 & 128)) -ne 0 ] && \
             [ $(($4 & 15)) -eq 0 ] && [ $(($7 + $8)) -gt 0 ] && return 0

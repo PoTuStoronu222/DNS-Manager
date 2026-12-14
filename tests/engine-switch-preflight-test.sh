@@ -126,3 +126,20 @@ for set_name in force encrypted_dns; do
     effects=
 done
 echo 'OK: DNS policy changes refuse unrelated staged packages'
+
+# OpenWrt on Xiaomi has hexdump but may not ship od.
+awk '/^switch_probe_upstreams\(\) \(/ {seen=1} seen {print} seen && /^\)$/ {exit}' libexec/dns-manager-engine-switch.sh > "$tmp/wire-probe"
+. "$tmp/wire-probe"
+runtime="$tmp"
+(
+    command(){
+        case "$*" in '-v curl'|'-v hexdump') return 0;; '-v od') return 1;; *) builtin command "$@";; esac
+    }
+    curl(){ return "${BAD_HTTP:-0}"; }
+    hexdump(){ printf '%s\n' "${DNS_HEADER:-18 52 129 128 0 1 0 1 0 0 0 0}"; }
+    switch_probe_upstreams
+    if BAD_HTTP=1 switch_probe_upstreams; then exit 1; fi
+    if DNS_HEADER='18 52 129 130 0 1 0 0 0 0 0 0' switch_probe_upstreams; then exit 1; fi
+    if DNS_HEADER='18 52 1 128 0 1 0 1 0 0 0 0' switch_probe_upstreams; then exit 1; fi
+)
+echo 'OK: BusyBox hexdump validates positive DNS answers without od'
