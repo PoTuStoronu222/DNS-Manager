@@ -6,6 +6,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 awk '/^    cat > .*EOF_DNSCRYPT_ASSET_1/{show=1; next} /^EOF_DNSCRYPT_ASSET_1$/{exit} show' dns-manager-luci.sh > "$work/stamp"
 sh -n "$work/stamp"
+cmp "$work/stamp" libexec/dns-manager-doh-stamp.sh
 for url in 'https://[2606:4700:4700::1111]/dns-query' \
            'https://[2001:DB8::5]:8443/dns-query' \
            'https://[::1]:65535/dns-query' \
@@ -28,7 +29,12 @@ done
 encoded=$(sh "$work/stamp" 'https://[2001:db8::1]:8443/dns-query')
 raw=${encoded#sdns://}
 case $((${#raw} % 4)) in 2) raw="$raw==";; 3) raw="$raw=";; esac
-host_path=$(printf '%s' "$raw" | tr '_-' '/+' | base64 -d | tr -cd '[:print:]')
+decode_stamp() {
+    if command -v base64 >/dev/null 2>&1; then base64 -d
+    else ucode -e 'import { stdin } from "fs"; print(b64dec(stdin.read("all")));'
+    fi
+}
+host_path=$(printf '%s' "$raw" | tr '_-' '/+' | decode_stamp | tr -cd '[:print:]')
 [ "$host_path" = '[2001:db8::1]:8443/dns-query' ]
 awk '/^(doh_host_is_literal|doh_curl_for_ip|url_host|url_port|test_one_dns)\(\) \{/ {show=1} show{print} /^\}$/ {show=0}' dns-manager.sh > "$work/core"
 . "$work/core"
