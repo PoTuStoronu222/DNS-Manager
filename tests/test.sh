@@ -198,6 +198,7 @@ EOF_WATCHDOG_DOMAIN_EXPECTED
 chmod +x "$tmp/watchdog_expected_domains_runner.sh"
 "$tmp/watchdog_expected_domains_runner.sh" "$tmp/watchdog-domain-state" "$tmp/slot_domains_get.sh" "$tmp/watchdog_expected_servers.sh" || fail "Watchdog expected-domain rules"
 sh tests/slot-general-dns-test.sh || fail "per-slot default pool opt-in and rollback"
+sh tests/dnsmasq-query-mode-test.sh || fail "native dnsmasq query mode transaction and rollback"
 grep -Fq 'val="/$_domain/127.0.0.1#$p"' dns-manager.sh || fail "dnsmasq does not route configured domains to their slot port"
 grep -Fq 'SLOT_1_DOMAINS=$(shell_quote "$SLOT_1_DOMAINS")' dns-manager.sh || fail "domain assignments are not persisted"
 grep -Fq 'SLOT_6_DOMAINS=$(shell_quote "$SLOT_6_DOMAINS")' dns-manager.sh || fail "domain assignments are not persisted for every slot"
@@ -846,7 +847,7 @@ grep -Fq "Индивидуальная привязка не задана; ис�
 ok "DNS assignment is per-device only; unassigned devices use the normal router DNS path"
 
 grep -Fq "var domainAttrs={'class':'dm-slot-domains-input'" dns-manager-luci.sh || fail "domain editor attributes are not assembled safely"
-grep -Fq "if(!assigned)domainAttrs.disabled='';" dns-manager-luci.sh || fail "unassigned slots are not disabled without a false boolean attribute"
+grep -Fq "'dm-mini dm-slot-domain-empty'" dns-manager-luci.sh || fail "empty DNS slots must render the assignment hint, not an inactive editor"
 if grep -Fq "'disabled':!assigned" dns-manager-luci.sh; then fail "domain editor still sets disabled unconditionally"; fi
 grep -Fq "if(selected)cbAttrs.checked='';" dns-manager-luci.sh || fail "LAN checkbox checked state is not added conditionally"
 grep -Fq "if(!usable&&!selected)cbAttrs.disabled='';" dns-manager-luci.sh || fail "LAN checkbox disabled state is not added conditionally"

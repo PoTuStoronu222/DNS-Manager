@@ -6,7 +6,7 @@ if [ -t 0 ] && [ ! -t 1 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
     exec </dev/tty >/dev/tty 2>&1
 fi
 MANAGER_PATH="/usr/bin/dns-manager"
-VERSION="4.51.21"
+VERSION="4.51.22"
 # 3.86: make LuCI the primary interface and preserve external DNS on removal.
 # 3.85: revalidate Watchdog settings before recovery.
 # 3.84: cap DNS catalog test concurrency by total RAM on small routers.
@@ -1143,6 +1143,7 @@ load_config() {
 local _slot
 _had_dns_profile=0
 SLOT_GENERAL_DNS=""
+DNSMASQ_QUERY_MODE=""
 BOOTSTRAP_DNS_SELECTED=""
 BOOTSTRAP_PRESET_IDS=""; BOOTSTRAP_EXTRA=""; BOOTSTRAP_METADATA_SNAPSHOT=""
 [ -f "$CONFIG_FILE" ] && grep -q '^DNS_PROFILE=' "$CONFIG_FILE" 2>/dev/null && _had_dns_profile=1
@@ -1315,6 +1316,7 @@ FORCE_DOH=$(shell_quote "$FORCE_DOH")
 BLOCK_EXTERNAL_DNS=$(shell_quote "$BLOCK_EXTERNAL_DNS")
 DNSMASQ_PERF=$(shell_quote "$DNSMASQ_PERF")
 BALANCER_ENABLED=$(shell_quote "$BALANCER_ENABLED")
+DNSMASQ_QUERY_MODE=$(shell_quote "${DNSMASQ_QUERY_MODE:-}")
 NTP_PRESET=$(shell_quote "$NTP_PRESET")
 NTP_PRESET_USER_SET=$(shell_quote "$NTP_PRESET_USER_SET")
 DNS_PROFILE=$(shell_quote "$DNS_PROFILE")
@@ -3148,35 +3150,144 @@ validate_selected_slots() {
     return 0
 }
 
+dnsmasq_query_mode() {
+    case "${DNSMASQ_QUERY_MODE:-}" in
+        parallel|ordered) printf '%s\n' "$DNSMASQ_QUERY_MODE";;
+        *) if [ "${BALANCER_ENABLED:-1}" = 1 ]; then printf 'parallel\n'; else printf 'adaptive\n'; fi;;
+    esac
+}
+dnsmasq_query_options() {
+    local section="$1" mode="$2" stage="${3:-}" all=0 strict=0
+    case "$mode" in parallel) all=1;; ordered) strict=1;; adaptive) ;; *) return 1;; esac
+    if [ -n "$stage" ]; then
+        uci -t "$stage" set "dhcp.$section.allservers=$all" &&
+            uci -t "$stage" set "dhcp.$section.strictorder=$strict"
+    else
+        uci set "dhcp.$section.allservers=$all" && uci set "dhcp.$section.strictorder=$strict"
+    fi
+}
+dnsmasq_query_options_match() {
+    local sector="$1" mode="$2" all strict
+    all="$(uci -q get "dhcp.$sector.allservers" 2>/dev/null || true)"
+    strict="$(uci -q get "dhcp.$sector.strictorder" 2>/dev/null || true)"
+    case "$mode" in
+        parallel) [ "$all" = 1 ] && [ "${strict:-0}" = 0 ];;
+        ordered) [ "${all:-0}" = 0 ] && [ "$strict" = 1 ];;
+        adaptive) [ "${all:-0}" = 0 ] && [ "${strict:-0}" = 0 ];;
+        *) return 1;;
+    esac
+}
 ensure_dnsmasq_balancer() {
-    _sec="$(get_dnsmasq_section)"
-    [ -n "$_sec" ] || return 1
-    _changed=0
-    if [ "$(uci -q get "dhcp.$_sec.allservers" 2>/dev/null)" != 1 ]; then
-        uci set "dhcp.$_sec.allservers=1" || return 1
-        _changed=1
-        record_own "dnsmasq" "allservers" 1 "section=$_sec"
+    local section mode changed=0
+    section="$(get_dnsmasq_section)"
+    [ -n "$section" ] || return 1
+    mode="$(dnsmasq_query_mode)"
+    if ! dnsmasq_query_options_match "$section" "$mode"; then
+        dnsmasq_query_options "$section" "$mode" || return 1
+        changed=1
     fi
-    if [ "$(uci -q get "dhcp.$_sec.strictorder" 2>/dev/null)" != 0 ]; then
-        uci set "dhcp.$_sec.strictorder=0" || return 1
-        _changed=1
-        record_own "dnsmasq" "strictorder" 0 "section=$_sec"
+    if [ "$(uci -q get "dhcp.$section.noresolv" 2>/dev/null)" != 1 ]; then
+        uci set "dhcp.$section.noresolv=1" || return 1
+        changed=1
+        record_own "dnsmasq" "noresolv" 1 "section=$section"
     fi
-    if [ "$(uci -q get "dhcp.$_sec.noresolv" 2>/dev/null)" != 1 ]; then
-        uci set "dhcp.$_sec.noresolv=1" || return 1
-        _changed=1
-        record_own "dnsmasq" "noresolv" 1 "section=$_sec"
-    fi
-    if [ "$_changed" = 1 ]; then
+    if [ "$changed" = 1 ]; then
         uci commit dhcp || return 1
         /etc/init.d/dnsmasq restart >/dev/null 2>&1 || return 1
         sleep 2
-        ok_msg "Одновременный опрос DNS включён и проверен."
     fi
-    [ "$(uci -q get "dhcp.$_sec.allservers" 2>/dev/null)" = 1 ] || return 1
-    [ "$(uci -q get "dhcp.$_sec.strictorder" 2>/dev/null)" = 0 ] || return 1
-    [ "$(uci -q get "dhcp.$_sec.noresolv" 2>/dev/null)" = 1 ] || return 1
-    return 0
+    dnsmasq_query_options_match "$section" "$mode" &&
+        [ "$(uci -q get "dhcp.$section.noresolv" 2>/dev/null)" = 1 ]
+}
+
+# Change only the two dnsmasq switches; do not touch leases, forwarders,
+# regional rules, firewall, or the running DNS proxy.
+dnsmasq_slot_order_match() {
+    local section="$1" slot id port expected="" actual="" server
+    for slot in 1 2 3 4 5 6; do
+        eval 'id=${SLOT_'"$slot"':-} port=${PORT_'"$slot"':-}'
+        [ -n "$id" ] && [ -n "$port" ] || continue
+        slot_serves_general "$slot" "$(slot_domains_get "$slot")" || continue
+        expected="${expected:+$expected }127.0.0.1#$port"
+    done
+    [ -n "$expected" ] || return 0
+    for server in $(uci -q get "dhcp.$section.server" 2>/dev/null); do
+        case " $expected " in *" $server "*) actual="${actual:+$actual }$server";; esac
+    done
+    [ "$actual" = "$expected" ]
+}
+dnsmasq_query_mode_apply() {
+    local target="$1" section pending work old_mode old_all old_strict ok=0 restored=0 key val
+    DNSMASQ_MODE_ERROR=""
+    case "$target" in parallel|ordered) ;; *) DNSMASQ_MODE_ERROR="Неизвестный режим опроса."; return 1;; esac
+    acquire_mutation_lock || { DNSMASQ_MODE_ERROR="Другая операция DNS Manager уже выполняется."; return 1; }
+    if ! load_config || [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null || true)" = dnscrypt-proxy2 ]; then
+        DNSMASQ_MODE_ERROR="Настройка доступна только для HTTPS DNS Proxy."
+        release_mutation_lock; return 1
+    fi
+    section="$(get_dnsmasq_section)"
+    if [ -z "$section" ] || ! pending="$(uci -q changes dhcp 2>/dev/null)" || [ -n "$pending" ]; then
+        DNSMASQ_MODE_ERROR="Сначала примените или отмените незавершённые настройки DHCP в LuCI."
+        release_mutation_lock; return 1
+    fi
+    if [ "$target" = ordered ] && ! dnsmasq_slot_order_match "$section"; then
+        DNSMASQ_MODE_ERROR="Порядок DNS изменён вне менеджера. Сначала примените профиль или сохраните DNS в слоте."
+        release_mutation_lock; return 1
+    fi
+    old_mode="${DNSMASQ_QUERY_MODE:-}"
+    if [ "$target" = "$old_mode" ] && dnsmasq_query_options_match "$section" "$target"; then
+        release_mutation_lock; return 0
+    fi
+    if ! local_dns_query_ok 53 example.com; then
+        DNSMASQ_MODE_ERROR="Текущий DNS не отвечает. Режим не изменён."
+        release_mutation_lock; return 1
+    fi
+    work="$(mktemp -d "$TMP_DIR/dnsmasq-mode.XXXXXX")" || {
+        DNSMASQ_MODE_ERROR="Не удалось создать временную папку."; release_mutation_lock; return 1;
+    }
+    old_all="$(uci -q get "dhcp.$section.allservers" 2>/dev/null || true)"
+    old_strict="$(uci -q get "dhcp.$section.strictorder" 2>/dev/null || true)"
+    if mkdir "$work/apply" "$work/restore" &&
+       dnsmasq_query_options "$section" "$target" "$work/apply" &&
+       pending="$(uci -q changes dhcp)" && [ -z "$pending" ] &&
+       uci -t "$work/apply" commit dhcp; then
+        if APPLY_OUTPUT_QUIET=1 dnsmasq_restart_checked &&
+           dnsmasq_query_options_match "$section" "$target" &&
+           { local_dns_query_ok 53 example.com || { sleep 1; local_dns_query_ok 53 example.com; }; }; then
+            DNSMASQ_QUERY_MODE="$target"
+            if save_config; then
+                ok=1
+                for key in allservers strictorder; do
+                    val="$(uci -q get "dhcp.$section.$key" 2>/dev/null)"
+                    record_own "dnsmasq" "$key" "$val" "section=$section" || true
+                done
+            fi
+        fi
+        if [ "$ok" = 0 ]; then
+            DNSMASQ_QUERY_MODE="$old_mode"
+            restored=1
+            for key in allservers strictorder; do
+                case "$key" in allservers) val="$old_all";; *) val="$old_strict";; esac
+                if [ -n "$val" ]; then
+                    uci -t "$work/restore" set "dhcp.$section.$key=$val" || restored=0
+                else
+                    uci -t "$work/restore" -q delete "dhcp.$section.$key" || restored=0
+                fi
+            done
+            if [ "$restored" = 1 ] && uci -t "$work/restore" commit dhcp &&
+               save_config && APPLY_OUTPUT_QUIET=1 dnsmasq_restart_checked &&
+               { local_dns_query_ok 53 example.com || { sleep 1; local_dns_query_ok 53 example.com; }; }; then
+                DNSMASQ_MODE_ERROR="Режим не применён. Предыдущие настройки и ответы DNS восстановлены."
+            else
+                DNSMASQ_MODE_ERROR="Не удалось подтвердить откат режима. Проверьте dnsmasq и DNS."
+            fi
+        fi
+    fi
+    rm -rf "$work"
+    release_mutation_lock
+    [ "$ok" = 1 ] && return 0
+    : "${DNSMASQ_MODE_ERROR:=Не удалось записать режим dnsmasq.}"
+    return 1
 }
 
 get_dnsmasq_section() {
@@ -3617,12 +3728,12 @@ reconcile_dnsmasq() {
         uci add_list "dhcp.$sec.confdir=/etc/dnsmasq.d" || return 1
         record_own "dnsmasq" "confdir" /etc/dnsmasq.d "section=$sec"
     fi
-    if [ "$BALANCER_ENABLED" = 1 ]; then
-        uci set "dhcp.$sec.allservers=1" || return 1
-        uci set "dhcp.$sec.strictorder=0" || return 1
-    else
-        uci -q delete "dhcp.$sec.allservers" || true
-        uci -q delete "dhcp.$sec.strictorder" || true
+    if ! dnsmasq_query_options_match "$sec" "$(dnsmasq_query_mode)"; then
+        dnsmasq_query_options "$sec" "$(dnsmasq_query_mode)" || return 1
+        for _rd_key in allservers strictorder; do
+            _rd_value="$(uci -q get "dhcp.$sec.$_rd_key" 2>/dev/null || true)"
+            case "$_rd_value" in 0|1) record_own "dnsmasq" "$_rd_key" "$_rd_value" "section=$sec";; esac
+        done
     fi
     uci set "dhcp.$sec.noresolv=1" || return 1
     uci commit dhcp || return 1
@@ -4523,14 +4634,9 @@ verify_after_apply() {
     [ "$(uci -q get "dhcp.$_sec.noresolv" 2>/dev/null)" = 1 ] || {
         err_msg "dnsmasq: noresolv=1 не применён."; return 1;
     }
-    if [ "$BALANCER_ENABLED" = 1 ]; then
-        [ "$(uci -q get "dhcp.$_sec.allservers" 2>/dev/null)" = 1 ] || {
-            err_msg "Одновременный опрос DNS не включён."; return 1;
-        }
-        [ "$(uci -q get "dhcp.$_sec.strictorder" 2>/dev/null)" = 0 ] || {
-            err_msg "dnsmasq: strictorder=0 не применён."; return 1;
-        }
-    fi
+    dnsmasq_query_options_match "$_sec" "$(dnsmasq_query_mode)" || {
+        err_msg "Режим опроса dnsmasq не применён."; return 1;
+    }
     if [ -n "${SLOT_RU:-}" ]; then
         [ "$(check_module_state tld 2>/dev/null)" = 1 ] || {
             err_msg "Маршрут .ru/.su/.рф после применения не соответствует выбранному DNS."; return 1;
@@ -4926,7 +5032,7 @@ _apply_settings_impl() {
     reconcile_dnsmasq || { err_msg "Не удалось настроить dnsmasq."; tx_restore_on_failure; return 1; }
     apply_progress_ok "Конфигурация dnsmasq обновлена."
     apply_progress "Включаю одновременный опрос DNS (allservers)."
-    ensure_dnsmasq_balancer || { err_msg "Не удалось включить одновременный опрос DNS."; tx_restore_on_failure; return 1; }
+    ensure_dnsmasq_balancer || { err_msg "Не удалось применить режим опроса DNS."; tx_restore_on_failure; return 1; }
     if [ "$CORE_ONLY" != 1 ] && [ "$NTP_IP_FALLBACK" = 1 ]; then
         apply_progress "Применяю NTP по IP."
         apply_ntp_ip_fallback || { err_msg "Не удалось настроить NTP по IP."; tx_restore_on_failure; return 1; }
@@ -4955,7 +5061,7 @@ _apply_settings_impl() {
     dnsmasq_restart_checked || { tx_restore_on_failure; return 1; }
     sleep 2
     apply_progress "Повторно проверяю параметры dnsmasq после запуска."
-    ensure_dnsmasq_balancer || { err_msg "Одновременный опрос DNS не включился после запуска. Изменения откатываются."; tx_restore_on_failure; return 1; }
+    ensure_dnsmasq_balancer || { err_msg "Режим опроса DNS не применился после запуска. Изменения откатываются."; tx_restore_on_failure; return 1; }
     apply_progress "Обновляю правила firewall."
     reload_fw || { err_msg "Не удалось применить настройки firewall."; tx_restore_on_failure; return 1; }
     apply_progress_ok "Firewall обновлён."
@@ -5099,15 +5205,11 @@ EOF_RB_DNSMASQ
 
     # Restore only scalar settings that DNS Manager explicitly recorded as
     # changed. If the value was subsequently changed by somebody else, keep it.
-    for _kv in 'allservers|1' 'strictorder|0' 'noresolv|1'; do
-        _k="${_kv%%|*}"; _managed="${_kv#*|}"
-        rollback_ownership_has dnsmasq "$_k" "$_managed" || continue
+    for _k in allservers strictorder noresolv; do
         _curv="$(uci -q get "dhcp.$sec.$_k" 2>/dev/null)"
-        if [ "$_curv" = "$_managed" ]; then
+        if [ -n "$_curv" ] && rollback_ownership_has dnsmasq "$_k" "$_curv"; then
             uci -q delete "dhcp.$sec.$_k" || true
             _changed=1
-        else
-            warn_msg "dnsmasq: $_k изменён после применения DNS Manager. Текущее значение сохранено."
         fi
     done
 
@@ -5226,6 +5328,7 @@ rollback_firewall_targeted() {
 
 clear_dns_core_runtime_state() {
     SLOT_GENERAL_DNS=""
+    DNSMASQ_QUERY_MODE=""
     SLOT_1=""; SLOT_2=""; SLOT_3=""; SLOT_4=""; SLOT_5=""; SLOT_6=""
     SLOT_RU=""
     REGIONAL_MODE=doh
@@ -7099,11 +7202,8 @@ watchdog_dnsmasq_guard() {
         return 0
     fi
     _balance_bad=0
-    if [ "${BALANCER_ENABLED:-1}" = 1 ]; then
-        [ "$(uci -q get "dhcp.$_sec.allservers" 2>/dev/null)" = 1 ] || _balance_bad=1
-    else
-        [ -z "$(uci -q get "dhcp.$_sec.allservers" 2>/dev/null)" ] || _balance_bad=1
-    fi
+    dnsmasq_query_options_match "$_sec" "$(dnsmasq_query_mode)" || _balance_bad=1
+    if [ "$(dnsmasq_query_mode)" = ordered ] && ! dnsmasq_slot_order_match "$_sec"; then _balance_bad=1; fi
     if ! cmp -s "$_actual" "$_expected" 2>/dev/null || [ "$(uci -q get "dhcp.$_sec.noresolv" 2>/dev/null)" != 1 ] || [ "$_balance_bad" = 1 ]; then
         log_msg "Обнаружен drift dnsmasq. Восстанавливаю авторитетную конфигурацию DNS Manager."
         reconcile_dnsmasq || return 1

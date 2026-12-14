@@ -2,7 +2,7 @@
 set -eu
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
-for f in normalize_slot_domains slot_domains_get slot_domains_set slot_general_enabled slot_serves_general slot_domains_apply reconcile_dnsmasq watchdog_expected_servers; do
+for f in normalize_slot_domains slot_domains_get slot_domains_set slot_general_enabled slot_serves_general slot_domains_apply dnsmasq_query_mode dnsmasq_query_options dnsmasq_query_options_match reconcile_dnsmasq watchdog_expected_servers; do
     awk -v fn="$f" '$0 == fn "() {" {p=1} p; p&&/^}$/ {exit}' dns-manager.sh
 done > "$tmp/core"
 . "$tmp/core"

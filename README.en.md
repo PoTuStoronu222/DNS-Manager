@@ -88,6 +88,8 @@ CPU and memory use one request about every **5 seconds**. The meters ease to the
 
 The catalog lets you filter servers, test one server or a group, and stop group tests. Testing does not change the active DNS settings. **All DNS** has a country filter and groups variants from the same provider. When DNSCrypt Proxy 2 is active, the catalog lets you select a protocol. In **DNSCrypt only** mode, you can view DoH entries but cannot add them to your server set.
 
+In the HTTPS DNS Proxy panel, choose parallel or ordered dnsmasq forwarding. Ordered mode tries eligible upstreams in configuration order; cache, regional routing, and per-domain rules are unchanged. Changing mode restarts dnsmasq and verifies DNS resolution.
+
 ## Checks and recovery
 
 ![Scheduled check and replacement of an unavailable DoH server](docs/readme/watchdog-actions-en.gif)
