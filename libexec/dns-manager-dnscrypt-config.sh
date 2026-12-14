@@ -9,8 +9,11 @@ fail() { printf '%s\n' "$1" >&2; exit 1; }
 port=$1
 case "$port" in ''|*[!0-9]*) fail 'Invalid local port' ;; esac
 [ "${#port}" -le 5 ] && [ "$port" -gt 0 ] && [ "$port" -le 65535 ] || fail 'Invalid local port'
-helper="$(dirname "$0")/dns-manager-doh-stamp.sh"
-stamp=$(sh "$helper" "$2") || fail 'Unable to encode DoH address'
+catalog=${DNS_MANAGER_AUTO_CATALOG:-0}
+if [ "$catalog" != 1 ]; then
+    helper="$(dirname "$0")/dns-manager-doh-stamp.sh"
+    stamp=$(sh "$helper" "$2") || fail 'Unable to encode DoH address'
+fi
 
 # Same public literal-address rules as bootstrap_normalize_addresses in the
 # manager. Formatting is performed only after validating the complete list.
@@ -45,7 +48,11 @@ END { if(bad || NR!=1) exit 1; print result }
 ') || fail 'Invalid bootstrap addresses'
 [ -n "$resolvers" ] || fail 'Empty bootstrap list'
 
-printf "server_names = ['manager-slot']\n"
+if [ "$catalog" = 1 ]; then
+    printf 'server_names = []\n'
+else
+    printf "server_names = ['manager-slot']\n"
+fi
 strategy=${DNS_MANAGER_LB_STRATEGY:-wp2}
 case "$strategy" in wp2|p2|p3|p4|p5|p6|ph|first|random) ;; *) fail 'Invalid load balancing strategy';; esac
 protocol=${DNS_MANAGER_PROTOCOL:-mixed}
@@ -77,5 +84,21 @@ if [ "${DNS_MANAGER_QUERY_LOG:-0}" = 1 ]; then
 fi
 printf "bootstrap_resolvers = [%s]\n" "$resolvers"
 printf "ignore_system_dns = true\n"
-printf "[static.manager-slot]\n"
-printf "stamp = '%s'\n" "$stamp"
+if [ "$catalog" = 1 ]; then
+    cache_dir=${DNS_MANAGER_SOURCE_CACHE:?DNSCrypt source cache is required}
+    case "$cache_dir" in /*) ;; *) fail 'Source cache must be an absolute path';; esac
+    case "$cache_dir" in *[!A-Za-z0-9_./-]*) fail 'Invalid source cache directory';; esac
+    mkdir -p "$cache_dir"
+    printf "require_nofilter = true\n"
+    printf "disabled_server_names = ['dnscry.pt-moscow-ipv4', 'dnscry.pt-moscow-ipv6', 'dnscry.pt-doh-moscow-ipv4', 'dnscry.pt-doh-moscow-ipv6']\n"
+    printf "[sources.'public-resolvers']\n"
+    printf "urls = ['https://raw.githubusercontent.com/DNSCrypt/dnscrypt-resolvers/master/v3/public-resolvers.md', 'https://download.dnscrypt.info/resolvers-list/v3/public-resolvers.md']\n"
+    printf "cache_file = '%s/public-resolvers.md'\n" "$cache_dir"
+    printf "minisign_key = 'RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3'\n"
+    if [ "${DNS_MANAGER_QUERY_LOG:-0}" = 1 ]; then
+        printf "[query_log]\nfile = '/tmp/dns-manager-dnscrypt-query.log'\nformat = 'ltsv'\n"
+    fi
+else
+    printf "[static.manager-slot]\n"
+    printf "stamp = '%s'\n" "$stamp"
+fi

@@ -198,7 +198,7 @@ if [ ! -x "$executable" ]; then
 fi
 # Refuse a global commit when another interface has staged changes.
 switch_pending_check || exit 1
-if [ "$mode" = verify ]; then
+if [ "$mode" = verify ] && [ "$target" = https-dns-proxy ]; then
     printf 'phase=Проверяю доступность серверов до переключения…\n' >> "$job_dir/state"
     switch_probe_upstreams || {
         switch_reason='Ни один сервер нового движка не ответил на тестовый DoH-запрос. Текущий DNS не менялся.'
@@ -235,6 +235,14 @@ if [ "$target" = dnscrypt-proxy2 ] && [ ! -x "$executable" ]; then
         if "$init_dir/dnscrypt-proxy" running >/dev/null 2>&1; then
             "$init_dir/dnscrypt-proxy" stop || exit 1
         fi
+    fi
+fi
+if [ "$mode" = verify ] && [ "$target" = dnscrypt-proxy2 ]; then
+    printf 'phase=Проверяю подпись официального каталога DNSCrypt…\n' >> "$job_dir/state"
+    if ! DNS_MANAGER_DNSCRYPT_BIN="$executable" DNS_MANAGER_SOURCE_CACHE="$config_dir/dnscrypt-sources" \
+        sh "$helpers/dns-manager-dnscrypt-source.sh" >/dev/null; then
+        switch_reason='Не удалось загрузить и проверить подпись официального каталога DNSCrypt.'
+        exit 1
     fi
 fi
 if [ "$target" = dnscrypt-proxy2 ] && [ "$(uci -q get dns-manager.global.hdp_query_log 2>/dev/null || :)" = 1 ]; then
@@ -307,11 +315,17 @@ if [ "$mode" = setup ]; then
 elif [ "$target" = dnscrypt-proxy2 ]; then
     echo 'Запускаю DNSCrypt и проверяю DNS.'
     bootstrap=$(printf '%s' "$BOOTSTRAP_DNS" | tr ',' '\n' | awk 'NF {if(n++) printf ","; printf "%s", $0; if(n==3) exit}')
-    printf '%s\n' 'https://cloudflare-dns.com/dns-query' 'https://dns.google/dns-query' | sh "$helpers/dns-manager-dnscrypt-pool-apply.sh" 5053 "$bootstrap" || exit 1
+    printf 'phase=Подбираю серверы из официального каталога DNSCrypt…\n' >> "$job_dir/state"
+    if ! DNS_MANAGER_PROTOCOL=mixed DNS_MANAGER_LB_STRATEGY=wp2 DNS_MANAGER_AUTO_CATALOG=1 \
+        DNS_MANAGER_SOURCE_CACHE="$config_dir/dnscrypt-sources" \
+        sh "$helpers/dns-manager-dnscrypt-pool-apply.sh" 5053 "$bootstrap" </dev/null; then
+        switch_reason='Автоподбор не смог получить ответ DNS из официального каталога.'
+        exit 1
+    fi
     "$init_dir/dnscrypt-proxy" enable || exit 1
     DNS_MANAGER_IGNORE_REGIONAL=1 sh "$helpers/dns-manager-dnscrypt-dnsmasq.sh" 5053 || exit 1
     state_tmp=$(mktemp "$config_dir/.dnscrypt-state.XXXXXX") || exit 1
-    if ! { printf '%s\n' 'profile=none' 'server=cloudflare_clean|https://cloudflare-dns.com/dns-query' 'server=google_clean|https://dns.google/dns-query' > "$state_tmp" && chmod 600 "$state_tmp" && mv -f "$state_tmp" "$config_dir/dnscrypt-profile.state"; }; then
+    if ! { printf '%s\n' 'profile=auto' 'protocol=mixed' 'strategy=wp2' 'auto_catalog=1' > "$state_tmp" && chmod 600 "$state_tmp" && mv -f "$state_tmp" "$config_dir/dnscrypt-profile.state"; }; then
         rm -f "$state_tmp"; exit 1
     fi
 else

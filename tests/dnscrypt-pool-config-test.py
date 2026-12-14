@@ -47,7 +47,7 @@ native = next(line.split('|')[4] for line in
               if line and not line.startswith('#'))
 with tempfile.TemporaryDirectory() as cache:
     env = {**os.environ, 'DNS_MANAGER_AUTO_CATALOG': '1', 'DNS_MANAGER_SOURCE_CACHE': cache}
-    result = subprocess.run(['sh', str(generator), '5053', '1.1.1.1'], input=native + '\n',
+    result = subprocess.run(['sh', str(generator), '5053', '1.1.1.1'], input='',
                             text=True, capture_output=True, env=env)
     assert result.returncode == 0, result.stderr
     auto = tomllib.loads(result.stdout)

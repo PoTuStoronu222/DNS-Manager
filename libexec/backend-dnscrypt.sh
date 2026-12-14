@@ -30,7 +30,7 @@ valid_profile() (
     set -- "$target";;
  esac
  case "$1" in
- auto:clean|catalog-on|catalog-off) return 0;;
+ auto|auto:clean|catalog-on|catalog-off) return 0;;
  bypass|clean|security|privacy|adblock|family|all|dnssec|default) return 0;;
  server:*) id=${1#server:}; case "$id" in ''|*[!A-Za-z0-9_-]*) return 1;; esac;;
  pool:*) ids=${1#pool:}; case "$ids" in ''|,*|*,|*,,*|*[!A-Za-z0-9_,-]*) return 1;; esac
@@ -80,9 +80,9 @@ dnscrypt_tuning_apply() (
     urls=$(mktemp "$RUNTIME_DIR/dnscrypt-tuning.XXXXXX") || return 1
     trap 'rm -f "$urls"' EXIT HUP INT TERM
     sed -n 's/^server=[^|]*|//p' "$STATE_FILE" > "$urls"
-    [ -s "$urls" ] || return 1
     DNS_MANAGER_PROTOCOL=$(sed -n 's/^protocol=//p' "$STATE_FILE" | head -n1)
     DNS_MANAGER_AUTO_CATALOG=$(sed -n 's/^auto_catalog=//p' "$STATE_FILE" | head -n1)
+    [ "$DNS_MANAGER_AUTO_CATALOG" = 1 ] || [ -s "$urls" ] || return 1
     DNS_MANAGER_SOURCE_CACHE="$CONFIG_DIR/dnscrypt-sources"
     DNS_MANAGER_LB_STRATEGY=$(dnscrypt_configured_strategy)
     case "$DNS_MANAGER_PROTOCOL" in native) ;; *) DNS_MANAGER_PROTOCOL=mixed;; esac
@@ -280,11 +280,9 @@ profile_worker() {
             DNS_MANAGER_LB_STRATEGY=${opts%%:*}; goal=${opts#*:};;
     esac
     DNS_MANAGER_AUTO_CATALOG=0
-    catalog_toggle=0
     case "$goal" in
-        auto:clean) DNS_MANAGER_AUTO_CATALOG=1; goal=clean;;
-        catalog-on) catalog_toggle=1; DNS_MANAGER_AUTO_CATALOG=1; goal=clean;;
-        catalog-off) catalog_toggle=1; goal=clean;;
+        auto|default|auto:clean|catalog-on) DNS_MANAGER_AUTO_CATALOG=1; goal=auto;;
+        catalog-off) goal=clean;;
     esac
     DNS_MANAGER_SOURCE_CACHE="$CONFIG_DIR/dnscrypt-sources"
     export DNS_MANAGER_PROTOCOL DNS_MANAGER_LB_STRATEGY DNS_MANAGER_AUTO_CATALOG DNS_MANAGER_SOURCE_CACHE
@@ -319,18 +317,6 @@ profile_worker() {
             job_write result fail; job_write status failed; job_write finished "$(date +%s)"
             exit 1
         fi
-        if [ "$catalog_toggle" = 1 ]; then
-            if [ "$(sed -n 's/^profile=//p' "$STATE_FILE" 2>/dev/null | head -n1)" != clean ] || ! dnscrypt_pool_records | grep -q .; then
-                printf '%s\n' 'Для автоподбора сначала примените профиль «Без фильтрации».'
-                release_mutation_lock
-                job_write result fail; job_write status failed; job_write finished "$(date +%s)"
-                exit 1
-            fi
-            DNS_MANAGER_PROTOCOL=$(sed -n 's/^protocol=//p' "$STATE_FILE" | head -n1)
-            case "$DNS_MANAGER_PROTOCOL" in native|mixed) ;; *) DNS_MANAGER_PROTOCOL=mixed;; esac
-            DNS_MANAGER_LB_STRATEGY=$(dnscrypt_configured_strategy)
-            export DNS_MANAGER_PROTOCOL DNS_MANAGER_LB_STRATEGY
-        fi
         restore_persistent_test_results >/dev/null 2>&1 || true
         refresh_runtime_capabilities >/dev/null 2>&1 || true
         if [ -r "$HELPERS/dns-manager-dnscrypt-profile.sh" ] &&
@@ -340,19 +326,13 @@ profile_worker() {
             records=''; state_tmp=''
             if mkdir -p "$CONFIG_DIR" && records=$(mktemp "$CONFIG_DIR/.dnscrypt-profile.XXXXXX") &&
                state_tmp=$(mktemp "$CONFIG_DIR/.dnscrypt-state.XXXXXX"); then
-                if [ "$catalog_toggle" = 1 ]; then printf '%s\n' 'Переключаю режим выбора DNSCrypt.'; else printf '%s\n' 'Проверяю DNS и применяю профиль.'; fi
+                if [ "$DNS_MANAGER_AUTO_CATALOG" = 1 ]; then
+                    printf 'phase=Запускаю автоподбор из официального каталога DNSCrypt\nprogress_total=0\n' >> "$JOB_DIR/profile/state"
+                    printf '%s\n' 'DNSCrypt выбирает серверы из подписанного официального каталога.'
+                else
+                    printf '%s\n' 'Проверяю DNS и применяю профиль.'
+                fi
                 if (
-                    if [ "$catalog_toggle" = 1 ]; then
-                        dnscrypt_select_profile() { dnscrypt_pool_records; }
-                    elif [ "$goal" = default ]; then
-                        dnscrypt_select_profile() {
-                            if [ "$DNS_MANAGER_PROTOCOL" = native ]; then
-                                awk -F'|' '$1=="native_adguard_unfiltered" || $1=="native_quad9_unfiltered" {print $1 "|" $5; count++} END {if (count != 2) exit 1}' "$NATIVE_CATALOG"
-                            else
-                                printf '%s\n' 'cloudflare_clean|https://cloudflare-dns.com/dns-query' 'google_clean|https://dns.google/dns-query'
-                            fi
-                        }
-                    else
                         case "$goal" in pool:*)
  dnscrypt_select_profile() (
  set -f; IFS=,; set -- ${goal#pool:}
@@ -370,11 +350,10 @@ profile_worker() {
                                 dnscrypt_pool_records | awk -F '|' -v id="$chosen" '$1 == id {print; found=1; exit} END {if (!found) exit 1}'
                             } ;;
                         esac
-                    fi
-                    DNS_MANAGER_KEEP_DNSMASQ=$catalog_toggle DNS_MANAGER_NO_UPDATE=1 SILENT_APPLY=1 dnscrypt_apply_profile_pool "$goal" 5053 "$BOOTSTRAP_DNS"
+                    DNS_MANAGER_KEEP_DNSMASQ=$DNS_MANAGER_AUTO_CATALOG DNS_MANAGER_NO_UPDATE=1 SILENT_APPLY=1 dnscrypt_apply_profile_pool "$goal" 5053 "$BOOTSTRAP_DNS"
                 ) > "$records"; then
                     state_profile=$goal
-                    case "$goal" in default|server:*|pool:*) state_profile=none;; esac
+                    case "$goal" in server:*|pool:*) state_profile=none;; esac
                     if "$DNSCRYPT_INIT" enable &&
                        { printf 'profile=%s\nprotocol=%s\nstrategy=%s\n' "$state_profile" "$DNS_MANAGER_PROTOCOL" "$DNS_MANAGER_LB_STRATEGY";
                          [ "$DNS_MANAGER_AUTO_CATALOG" != 1 ] || printf 'auto_catalog=1\n';
@@ -836,7 +815,10 @@ diagnostic_worker() {
     reply=$(diagnostic "$method" </dev/null)
     if [ "$method" = dnscrypt_test ] && engine_selected && [ -r "$STATE_FILE" ]; then
         rm -f "$RUNTIME_DIR/dnscrypt-server-checks"
-        dnscrypt_check_pool || reply='{"ok":false,"output":"Не удалось проверить серверы DNSCrypt."}'
+        # Automatic mode has no statically configured endpoints to probe.
+        if ! grep -Fxq 'auto_catalog=1' "$STATE_FILE"; then
+            dnscrypt_check_pool || reply='{"ok":false,"output":"Не удалось проверить серверы DNSCrypt."}'
+        fi
     fi
     result=$(jsonfilter -s "$reply" -e '@.ok' 2>/dev/null)
     jsonfilter -s "$reply" -e '@.output' > "$JOB_DIR/health/output" 2>/dev/null || true
@@ -1094,9 +1076,9 @@ EOF_LATENCY_TIME
     fi
     profile=$(sed -n 's/^profile=//p' "$STATE_FILE" 2>/dev/null | head -n1)
     valid_profile "$profile" || profile=none
-    json_add_string dnscrypt_profile "$profile"
     auto_catalog=$(sed -n 's/^auto_catalog=//p' "$STATE_FILE" 2>/dev/null | head -n1)
-    case "$auto_catalog" in 1) ;; *) auto_catalog=0;; esac
+    case "$auto_catalog" in 1) profile=auto;; *) auto_catalog=0;; esac
+    json_add_string dnscrypt_profile "$profile"
     json_add_int dnscrypt_auto_catalog "$auto_catalog"
     protocol=$(sed -n 's/^protocol=//p' "$STATE_FILE" 2>/dev/null | head -n1)
     case "$protocol" in native) ;; *) protocol=mixed;; esac

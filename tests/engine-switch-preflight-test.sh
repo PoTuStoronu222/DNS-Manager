@@ -26,6 +26,10 @@ dns_manager_stop_watchdog() {
     return 1
 }
 MOCK_WATCHDOG
+cat > "$tmp/helpers/dns-manager-dnscrypt-source.sh" <<'MOCK_SOURCE'
+touch "$AUDIT_CASE/catalog-checked"
+[ "${BLOCK_CATALOG:-0}" = 0 ]
+MOCK_SOURCE
 chmod +x "$tmp/bin/uci"
 export PATH="$tmp/bin:$PATH"
 export DNS_MANAGER_MANAGER="$tmp/manager"
@@ -56,7 +60,12 @@ for engine in https-dns-proxy dnscrypt-proxy2; do
         output="$DNS_MANAGER_DNSCRYPT_RUNTIME_DIR/jobs/engine/output"
         if [ "$package" = none ]; then
             [ -e "$AUDIT_CASE/reached-watchdog" ] && [ -e "$AUDIT_CASE/snapshot" ] &&
-                [ -e "$AUDIT_CASE/restored" ] && [ -e "$AUDIT_CASE/probed" ] || exit 1
+                [ -e "$AUDIT_CASE/restored" ] || exit 1
+            if [ "$engine" = dnscrypt-proxy2 ]; then
+                [ -e "$AUDIT_CASE/catalog-checked" ] && [ ! -e "$AUDIT_CASE/probed" ] || exit 1
+            else
+                [ -e "$AUDIT_CASE/probed" ] && [ ! -e "$AUDIT_CASE/catalog-checked" ] || exit 1
+            fi
         else
             [ ! -e "$AUDIT_CASE/reached-watchdog" ] || exit 1
             grep -Fq "UCI: $package" "$output"
@@ -69,6 +78,11 @@ export AUDIT_CASE DNS_MANAGER_DNSCRYPT_RUNTIME_DIR DNS_MANAGER_DNSCRYPT_CONFIG_D
 if BLOCK_PROBE=1 sh "$tmp/switch" https-dns-proxy verify; then exit 1; fi
 [ -e "$AUDIT_CASE/probed" ] && [ ! -e "$AUDIT_CASE/snapshot" ] && [ ! -e "$AUDIT_CASE/reached-watchdog" ]
 grep -Fq 'Текущий DNS не менялся.' "$AUDIT_CASE/run/jobs/engine/output"
+AUDIT_CASE="$tmp/catalog-offline"; DNS_MANAGER_DNSCRYPT_RUNTIME_DIR="$AUDIT_CASE/run"; DNS_MANAGER_DNSCRYPT_CONFIG_DIR="$AUDIT_CASE/config"
+export AUDIT_CASE DNS_MANAGER_DNSCRYPT_RUNTIME_DIR DNS_MANAGER_DNSCRYPT_CONFIG_DIR
+if BLOCK_CATALOG=1 sh "$tmp/switch" dnscrypt-proxy2 verify; then exit 1; fi
+[ -e "$AUDIT_CASE/catalog-checked" ] && [ ! -e "$AUDIT_CASE/probed" ] &&
+    [ ! -e "$AUDIT_CASE/reached-watchdog" ] && [ -e "$AUDIT_CASE/restored" ]
 AUDIT_CASE="$tmp/setup-offline"; DNS_MANAGER_DNSCRYPT_RUNTIME_DIR="$AUDIT_CASE/run"; DNS_MANAGER_DNSCRYPT_CONFIG_DIR="$AUDIT_CASE/config"
 export AUDIT_CASE DNS_MANAGER_DNSCRYPT_RUNTIME_DIR DNS_MANAGER_DNSCRYPT_CONFIG_DIR
 if BLOCK_PROBE=1 sh "$tmp/switch" https-dns-proxy setup; then exit 1; fi

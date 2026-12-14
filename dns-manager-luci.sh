@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.155
+# Version: 3.30.156
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.155"
+VERSION="3.30.156"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -455,8 +455,11 @@ fail() { printf '%s\n' "$1" >&2; exit 1; }
 port=$1
 case "$port" in ''|*[!0-9]*) fail 'Invalid local port' ;; esac
 [ "${#port}" -le 5 ] && [ "$port" -gt 0 ] && [ "$port" -le 65535 ] || fail 'Invalid local port'
-helper="$(dirname "$0")/dns-manager-doh-stamp.sh"
-stamp=$(sh "$helper" "$2") || fail 'Unable to encode DoH address'
+catalog=${DNS_MANAGER_AUTO_CATALOG:-0}
+if [ "$catalog" != 1 ]; then
+    helper="$(dirname "$0")/dns-manager-doh-stamp.sh"
+    stamp=$(sh "$helper" "$2") || fail 'Unable to encode DoH address'
+fi
 
 # Same public literal-address rules as bootstrap_normalize_addresses in the
 # manager. Formatting is performed only after validating the complete list.
@@ -491,7 +494,11 @@ END { if(bad || NR!=1) exit 1; print result }
 ') || fail 'Invalid bootstrap addresses'
 [ -n "$resolvers" ] || fail 'Empty bootstrap list'
 
-printf "server_names = ['manager-slot']\n"
+if [ "$catalog" = 1 ]; then
+    printf 'server_names = []\n'
+else
+    printf "server_names = ['manager-slot']\n"
+fi
 strategy=${DNS_MANAGER_LB_STRATEGY:-wp2}
 case "$strategy" in wp2|p2|p3|p4|p5|p6|ph|first|random) ;; *) fail 'Invalid load balancing strategy';; esac
 protocol=${DNS_MANAGER_PROTOCOL:-mixed}
@@ -523,8 +530,24 @@ if [ "${DNS_MANAGER_QUERY_LOG:-0}" = 1 ]; then
 fi
 printf "bootstrap_resolvers = [%s]\n" "$resolvers"
 printf "ignore_system_dns = true\n"
-printf "[static.manager-slot]\n"
-printf "stamp = '%s'\n" "$stamp"
+if [ "$catalog" = 1 ]; then
+    cache_dir=${DNS_MANAGER_SOURCE_CACHE:?DNSCrypt source cache is required}
+    case "$cache_dir" in /*) ;; *) fail 'Source cache must be an absolute path';; esac
+    case "$cache_dir" in *[!A-Za-z0-9_./-]*) fail 'Invalid source cache directory';; esac
+    mkdir -p "$cache_dir"
+    printf "require_nofilter = true\n"
+    printf "disabled_server_names = ['dnscry.pt-moscow-ipv4', 'dnscry.pt-moscow-ipv6', 'dnscry.pt-doh-moscow-ipv4', 'dnscry.pt-doh-moscow-ipv6']\n"
+    printf "[sources.'public-resolvers']\n"
+    printf "urls = ['https://raw.githubusercontent.com/DNSCrypt/dnscrypt-resolvers/master/v3/public-resolvers.md', 'https://download.dnscrypt.info/resolvers-list/v3/public-resolvers.md']\n"
+    printf "cache_file = '%s/public-resolvers.md'\n" "$cache_dir"
+    printf "minisign_key = 'RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3'\n"
+    if [ "${DNS_MANAGER_QUERY_LOG:-0}" = 1 ]; then
+        printf "[query_log]\nfile = '/tmp/dns-manager-dnscrypt-query.log'\nformat = 'ltsv'\n"
+    fi
+else
+    printf "[static.manager-slot]\n"
+    printf "stamp = '%s'\n" "$stamp"
+fi
 EOF_DNSCRYPT_ASSET_2
     cat > "$_dc_stage/dns-manager-dnscrypt-pool.sh" <<'EOF_DNSCRYPT_ASSET_3'
 #!/bin/sh
@@ -538,6 +561,9 @@ export LC_ALL
 port=$1
 bootstrap=$2
 generator="$(dirname "$0")/dns-manager-dnscrypt-config.sh"
+if [ "${DNS_MANAGER_AUTO_CATALOG:-0}" = 1 ]; then
+    exec sh "$generator" "$port" '' "$bootstrap"
+fi
 dir=$(mktemp -d /tmp/dns-manager-pool.XXXXXX) || exit 1
 trap 'rm -rf "$dir"' EXIT HUP INT TERM
 : > "$dir/urls"
@@ -562,9 +588,6 @@ done
 [ "$count" -gt 0 ] || { echo 'At least one DoH endpoint is required' >&2; exit 1; }
 
 {
-    if [ "${DNS_MANAGER_AUTO_CATALOG:-0}" = 1 ]; then
-        printf 'server_names = []\n'
-    else
     printf 'server_names = ['
     i=1
     while [ "$i" -le "$count" ]; do
@@ -573,25 +596,12 @@ done
         i=$((i + 1))
     done
     printf ']\n'
-    fi
     sed -n '2,/^\[static\./{ /^\[static\./d; p; }' "$dir/first"
-    if [ "${DNS_MANAGER_AUTO_CATALOG:-0}" = 1 ]; then
-        cache_dir=${DNS_MANAGER_SOURCE_CACHE:?DNSCrypt source cache is required}
-        case "$cache_dir" in *[!A-Za-z0-9_./-]*) echo 'Invalid source cache directory' >&2; exit 1;; esac
-        mkdir -p "$cache_dir"
-        printf "require_nofilter = true\n"
-        printf "disabled_server_names = ['dnscry.pt-moscow-ipv4', 'dnscry.pt-moscow-ipv6', 'dnscry.pt-doh-moscow-ipv4', 'dnscry.pt-doh-moscow-ipv6']\n"
-        printf "[sources.'public-resolvers']\n"
-        printf "urls = ['https://raw.githubusercontent.com/DNSCrypt/dnscrypt-resolvers/master/v3/public-resolvers.md', 'https://download.dnscrypt.info/resolvers-list/v3/public-resolvers.md']\n"
-        printf "cache_file = '%s/public-resolvers.md'\n" "$cache_dir"
-        printf "minisign_key = 'RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3'\n"
-    else
     i=1
     while IFS= read -r stamp; do
         printf "[static.manager-%s]\nstamp = '%s'\n" "$i" "$stamp"
         i=$((i + 1))
     done < "$dir/stamps"
-    fi
     if [ "${DNS_MANAGER_QUERY_LOG:-0}" = 1 ]; then
         printf "[query_log]\nfile = '/tmp/dns-manager-dnscrypt-query.log'\nformat = 'ltsv'\n"
     fi
@@ -715,9 +725,12 @@ pool_query_ok() {
 
 ok=0
 if "$init" restart >/dev/null 2>&1; then
-    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    attempts=10
+    [ "${DNS_MANAGER_AUTO_CATALOG:-0}" != 1 ] || attempts=20
+    while [ "$attempts" -gt 0 ]; do
         if "$init" running >/dev/null 2>&1 && pool_query_ok; then ok=1; break; fi
-        sleep 1
+        attempts=$((attempts - 1))
+        [ "$attempts" -eq 0 ] || sleep 1
     done
 fi
 if [ "$ok" -eq 1 ]; then changed=0; exit 0; fi
@@ -844,8 +857,10 @@ dnscrypt_apply_profile_pool() (
     backup=$(mktemp "$(dirname "$config")/.dnscrypt-previous.XXXXXX") || { rm -f "$records" "$urls"; return 1; }
     trap 'rm -f "$records" "$urls"; [ -z "$backup" ] || rm -f "$backup"' EXIT
     trap 'exit 1' HUP INT TERM
-    dnscrypt_select_profile "$goal" > "$records" || return 1
-    [ -s "$records" ] || return 1
+    if [ "${DNS_MANAGER_AUTO_CATALOG:-0}" != 1 ]; then
+        dnscrypt_select_profile "$goal" > "$records" || return 1
+        [ -s "$records" ] || return 1
+    fi
     if [ -n "${JOB_DIR:-}" ]; then
         printf 'phase=Применяю выбранные серверы и проверяю DNS\nprogress_total=0\n' >> "$JOB_DIR/profile/state"
     fi
@@ -1089,7 +1104,7 @@ printf 'Service did not become ready: %s\n' "$target" >&2
 exit 1
 EOF_DNSCRYPT_ASSET_8
     fetch_installer_source "$_dc_stage/backend-dnscrypt.sh" "$SOURCE_BASE/libexec/backend-dnscrypt.sh" || { err "Не удалось скачать backend DNSCrypt из выбранного источника."; return 1; }
-    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "e374183352bdda7d940d169eb3d9fb40bda4df93454a990a70af953db48204a1" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
+    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "c2926f2c537464bff469539a12bc3b1513a068a71c5bc08f773cf633048dbdea" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
     cat > "$_dc_stage/dns-manager-device-detach.sh" <<'EOF_DNSCRYPT_ASSET_10'
 #!/bin/sh
 # Detach the Manager-owned per-device redirect before stopping its listeners.
@@ -1370,7 +1385,7 @@ if [ ! -x "$executable" ]; then
 fi
 # Refuse a global commit when another interface has staged changes.
 switch_pending_check || exit 1
-if [ "$mode" = verify ]; then
+if [ "$mode" = verify ] && [ "$target" = https-dns-proxy ]; then
     printf 'phase=Проверяю доступность серверов до переключения…\n' >> "$job_dir/state"
     switch_probe_upstreams || {
         switch_reason='Ни один сервер нового движка не ответил на тестовый DoH-запрос. Текущий DNS не менялся.'
@@ -1407,6 +1422,14 @@ if [ "$target" = dnscrypt-proxy2 ] && [ ! -x "$executable" ]; then
         if "$init_dir/dnscrypt-proxy" running >/dev/null 2>&1; then
             "$init_dir/dnscrypt-proxy" stop || exit 1
         fi
+    fi
+fi
+if [ "$mode" = verify ] && [ "$target" = dnscrypt-proxy2 ]; then
+    printf 'phase=Проверяю подпись официального каталога DNSCrypt…\n' >> "$job_dir/state"
+    if ! DNS_MANAGER_DNSCRYPT_BIN="$executable" DNS_MANAGER_SOURCE_CACHE="$config_dir/dnscrypt-sources" \
+        sh "$helpers/dns-manager-dnscrypt-source.sh" >/dev/null; then
+        switch_reason='Не удалось загрузить и проверить подпись официального каталога DNSCrypt.'
+        exit 1
     fi
 fi
 if [ "$target" = dnscrypt-proxy2 ] && [ "$(uci -q get dns-manager.global.hdp_query_log 2>/dev/null || :)" = 1 ]; then
@@ -1479,11 +1502,17 @@ if [ "$mode" = setup ]; then
 elif [ "$target" = dnscrypt-proxy2 ]; then
     echo 'Запускаю DNSCrypt и проверяю DNS.'
     bootstrap=$(printf '%s' "$BOOTSTRAP_DNS" | tr ',' '\n' | awk 'NF {if(n++) printf ","; printf "%s", $0; if(n==3) exit}')
-    printf '%s\n' 'https://cloudflare-dns.com/dns-query' 'https://dns.google/dns-query' | sh "$helpers/dns-manager-dnscrypt-pool-apply.sh" 5053 "$bootstrap" || exit 1
+    printf 'phase=Подбираю серверы из официального каталога DNSCrypt…\n' >> "$job_dir/state"
+    if ! DNS_MANAGER_PROTOCOL=mixed DNS_MANAGER_LB_STRATEGY=wp2 DNS_MANAGER_AUTO_CATALOG=1 \
+        DNS_MANAGER_SOURCE_CACHE="$config_dir/dnscrypt-sources" \
+        sh "$helpers/dns-manager-dnscrypt-pool-apply.sh" 5053 "$bootstrap" </dev/null; then
+        switch_reason='Автоподбор не смог получить ответ DNS из официального каталога.'
+        exit 1
+    fi
     "$init_dir/dnscrypt-proxy" enable || exit 1
     DNS_MANAGER_IGNORE_REGIONAL=1 sh "$helpers/dns-manager-dnscrypt-dnsmasq.sh" 5053 || exit 1
     state_tmp=$(mktemp "$config_dir/.dnscrypt-state.XXXXXX") || exit 1
-    if ! { printf '%s\n' 'profile=none' 'server=cloudflare_clean|https://cloudflare-dns.com/dns-query' 'server=google_clean|https://dns.google/dns-query' > "$state_tmp" && chmod 600 "$state_tmp" && mv -f "$state_tmp" "$config_dir/dnscrypt-profile.state"; }; then
+    if ! { printf '%s\n' 'profile=auto' 'protocol=mixed' 'strategy=wp2' 'auto_catalog=1' > "$state_tmp" && chmod 600 "$state_tmp" && mv -f "$state_tmp" "$config_dir/dnscrypt-profile.state"; }; then
         rm -f "$state_tmp"; exit 1
     fi
 else
@@ -2605,7 +2634,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.155"
+SELF_VERSION="3.30.156"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7577,7 +7606,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.155
+// DNS Manager LuCI common module version: 3.30.156
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7652,8 +7681,8 @@ var state = { slotPickerCheck:null, slotPickerRequest:0, lanDevicesLoading:false
 
 function profileName(p){
   if(String(p||'').indexOf('options:')===0)p=String(p).split(':').slice(3).join(':');
-  if(String(p||'').indexOf('auto:')===0)p=String(p).slice(5);
-  if(p==='catalog-on'||p==='catalog-off')p='clean';
+  if(p==='auto'||p==='auto:clean'||p==='catalog-on')return 'Автоподбор';
+  if(p==='catalog-off')p='clean';
   var x=PROFILE.filter(function(v){return v[0]===p;})[0];
   return x?x[1]:(p==='default'?'DNS по умолчанию':p==='hybrid'?'Обход геоблока':p==='custom'?'Собственный выбор':p==='none'?'Не выбран':(p||'—'));
 }
@@ -7663,7 +7692,7 @@ function isProfileId(p){
 }
 function activeProfileId(st){
   st=st||{};
-  if(st.dnscrypt_engine==='dnscrypt-proxy2')return isProfileId(st.dnscrypt_profile)?st.dnscrypt_profile:'';
+  if(st.dnscrypt_engine==='dnscrypt-proxy2')return Number(st.dnscrypt_auto_catalog)===1?'auto':isProfileId(st.dnscrypt_profile)?st.dnscrypt_profile:'';
   var mode=String(st.profile_mode||'').toLowerCase();
   var category=String(st.selection_category||'').toLowerCase();
   if(mode==='profile' && isProfileId(category))return category;
@@ -8474,7 +8503,7 @@ function injectStyle(root){
   css += '.dm-crypt-status-tile{grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}.dm-crypt-status-tile>.dm-badge{box-sizing:border-box;max-width:100%;min-width:0;white-space:normal}.dm-crypt-status-tile>.dm-badge>.dm-dot{flex:none}';
   css += '.dm-crypt-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:7px}.dm-crypt-status-tile,.dm-crypt-pool-info{display:grid;justify-items:start;gap:4px;padding:8px 10px;border:1px solid var(--design-line);border-radius:8px;min-width:0;background:color-mix(in srgb,var(--design-line) 18%,transparent)}.dm-crypt-status-new .dm-crypt-status-tile,.dm-crypt-status-new .dm-crypt-pool-info{animation:dm-dns53-enter 1.56s ease both}.dm-crypt-pool-info{margin-top:8px}.dm-crypt-pool-info>.dm-doh-list{width:100%}.dm-crypt-pool-info .dm-mini{margin:0}.dm-wrap .dm-profile-seg .dm-profile-count{display:inline-block;margin-left:5px;padding:1px 5px;border-radius:4px;font-size:10px;font-weight:650;white-space:nowrap;color:var(--dm-catalog-accent);background:rgba(95,154,224,.13)}.dm-wrap .dm-profile-seg>.cbi-button{transition:background 1.34s ease,border-color 1.34s ease,box-shadow 1.34s ease}@media(prefers-reduced-motion:reduce){.dm-crypt-status-new .dm-crypt-status-tile,.dm-crypt-status-new .dm-crypt-pool-info{animation:none}.dm-wrap .dm-profile-seg>.cbi-button{transition:none}}';
   css += '.dm-dns53-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:10px}.dm-dns53-section{min-width:0;padding:10px;border:1px solid var(--design-line);border-radius:10px;background:color-mix(in srgb,var(--design-line) 22%,transparent)}.dm-dns53-section h4{margin:0 0 7px;font-size:12px}.dm-dns53-listener,.dm-dns53-route{padding:7px 8px;display:flex;align-items:center;gap:8px;min-width:0;border-radius:7px;transition:background 1.34s ease}.dm-dns53-new .dm-dns53-listener,.dm-dns53-new .dm-dns53-route{animation:dm-dns53-enter 1.56s ease both}.dm-dns53-listener:hover,.dm-dns53-route:hover{background:color-mix(in srgb,var(--dm-catalog-accent) 9%,transparent)}.dm-dns53-listener{justify-content:space-between;flex-wrap:wrap;overflow-wrap:anywhere}.dm-dns53-chips{display:flex;gap:4px}.dm-dns53-proto,.dm-dns53-targets code{border-radius:5px;padding:2px 6px;background:rgba(95,154,224,.13);color:var(--dm-catalog-accent);overflow-wrap:anywhere}.dm-dns53-route{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1.35fr)}.dm-dns53-route+.dm-dns53-route{border-top:1px solid var(--design-line)}.dm-dns53-scope,.dm-dns53-targets{display:grid;justify-items:start;gap:3px;min-width:0;overflow-wrap:anywhere}.dm-dns53-wire{color:var(--dm-catalog-accent);opacity:.75}.dm-dns53-note{margin:8px 0 0}@keyframes dm-dns53-enter{from{opacity:.6;transform:translateY(3px)}to{opacity:1;transform:none}}@media(max-width:720px){.dm-dns53-layout{grid-template-columns:minmax(0,1fr)}}@media(prefers-reduced-motion:reduce){.dm-dns53-listener,.dm-dns53-route{transition:none}.dm-dns53-new .dm-dns53-listener,.dm-dns53-new .dm-dns53-route{animation:none}}';
-  css += '.dm-wrap .dm-profile-seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,max(165px,calc((100% - 24px) / 4))),1fr));gap:8px;margin:9px 0 0}.dm-wrap .dm-profile-seg>.dm-profile-tile{box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:4px;min-width:0;min-height:84px;margin:0;padding:10px 11px;text-align:left;white-space:normal;line-height:1.35;overflow-wrap:anywhere}.dm-profile-seg>.dm-profile-tile.active::before{display:none}.dm-profile-name{display:block;font-weight:750;hyphens:manual}.dm-profile-tile-desc{display:block;font-size:11.5px;font-weight:450;opacity:.87}.dm-profile-tile-meta{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin-top:auto;padding-top:3px;font-size:10.5px;font-weight:650}.dm-profile-current-mark,.dm-profile-draft-mark{padding:1px 5px;border-radius:4px;color:inherit;background:color-mix(in srgb,currentColor 12%,transparent)}.dm-profile-seg>.dm-policy-draft{border-color:var(--dm-ui-focus,var(--dm-catalog-accent))!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dm-ui-focus,var(--dm-catalog-accent)) 32%,transparent)}.dm-profile-lead,.dm-profile-regional-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px 12px}.dm-profile-lead p,.dm-profile-regional-head p{margin:0}.dm-profile-active{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:11.5px}.dm-profile-actions{padding-top:9px;border-top:1px solid var(--design-line)}.dm-policy-pending{color:var(--dm-catalog-accent);margin:0}.dm-profile-catalog-note{margin:7px 0 0}.dm-profile-recovery{margin-top:9px}.dm-profile-dnscrypt-options{margin:11px 0 0}.dm-profile-dnscrypt-options>summary{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}.dm-profile-dnscrypt-options>summary:before{margin-right:2px}.dm-profile-dnscrypt-options .dm-strategy-options{margin:0 0 8px}.dm-profile-region p{margin:6px 0;line-height:1.55}.dm-profile-region .dm-seg{margin:9px 0}.dm-profile-regional-route{padding:8px 10px;border-left:3px solid var(--design-line);overflow-wrap:anywhere}.dm-profile-regional-route[data-dm-cleartext]{border-left-color:var(--dm-warn-ink,#ab783c)}.dm-profile-danger{display:flex;gap:8px 14px;flex-wrap:wrap;justify-content:space-between;align-items:center}.dm-profile-danger p,.dm-uninstall-card p{margin:0}'+
+  css += '.dm-wrap .dm-profile-seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,max(165px,calc((100% - 24px) / 4))),1fr));gap:8px;margin:9px 0 0}.dm-wrap .dm-profile-seg>.dm-profile-tile{box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:4px;min-width:0;min-height:84px;margin:0;padding:10px 11px;text-align:left;white-space:normal;line-height:1.35;overflow-wrap:anywhere}.dm-profile-seg>.dm-profile-tile.active::before{display:none}.dm-profile-name{display:block;font-weight:750;hyphens:manual}.dm-profile-tile-desc{display:block;font-size:11.5px;font-weight:450;opacity:.87}.dm-profile-tile-meta{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin-top:auto;padding-top:3px;font-size:10.5px;font-weight:650}.dm-profile-current-mark,.dm-profile-draft-mark{padding:1px 5px;border-radius:4px;color:inherit;background:color-mix(in srgb,currentColor 12%,transparent)}.dm-profile-seg>.dm-policy-draft{border-color:var(--dm-ui-focus,var(--dm-catalog-accent))!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dm-ui-focus,var(--dm-catalog-accent)) 32%,transparent)}.dm-profile-lead,.dm-profile-regional-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px 12px}.dm-profile-lead p,.dm-profile-regional-head p{margin:0}.dm-wrap .dm-profile-auto{align-items:center;margin:10px 0;padding:12px 14px;border:1px solid var(--design-line);border-radius:10px}.dm-wrap .dm-profile-auto p{margin:4px 0 0}.dm-profile-active{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:11.5px}.dm-profile-actions{padding-top:9px;border-top:1px solid var(--design-line)}.dm-policy-pending{color:var(--dm-catalog-accent);margin:0}.dm-profile-catalog-note{margin:7px 0 0}.dm-profile-recovery{margin-top:9px}.dm-profile-dnscrypt-options{margin:11px 0 0}.dm-profile-dnscrypt-options>summary{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}.dm-profile-dnscrypt-options>summary:before{margin-right:2px}.dm-profile-dnscrypt-options .dm-strategy-options{margin:0 0 8px}.dm-profile-region p{margin:6px 0;line-height:1.55}.dm-profile-region .dm-seg{margin:9px 0}.dm-profile-regional-route{padding:8px 10px;border-left:3px solid var(--design-line);overflow-wrap:anywhere}.dm-profile-regional-route[data-dm-cleartext]{border-left-color:var(--dm-warn-ink,#ab783c)}.dm-profile-danger{display:flex;gap:8px 14px;flex-wrap:wrap;justify-content:space-between;align-items:center}.dm-profile-danger p,.dm-uninstall-card p{margin:0}'+
     '@media(max-width:410px){.dm-wrap .dm-profile-seg{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.dm-wrap .dm-profile-seg>.dm-profile-tile{padding:9px}.dm-profile-tile-meta{font-size:10px}.dm-wrap .dm-profile-seg>.dm-profile-tile:last-child{grid-column:span 2;min-height:60px}}@media(max-width:340px){.dm-wrap .dm-profile-seg{grid-template-columns:minmax(0,1fr)}.dm-wrap .dm-profile-seg>.dm-profile-tile:last-child{grid-column:auto}}@media(prefers-reduced-motion:no-preference){.dm-policy-pending{animation:dm-feedback-in 1.58s var(--dm-motion-ease) both}}';
   // Keep the Manager's surfaces and controls on one palette, including LuCI's off-root modal.
   // Use the full background property: LuCI Bootstrap sets a gradient image over the background color.
@@ -9924,7 +9953,7 @@ function dnscryptLatencyBadge(st,index){
     : badge('dm-muted','нет данных');
 }
 function dnscryptCurrentPool(st){
-  if(Number(st.dnscrypt_auto_catalog)===1)return E('div',{'class':'dm-hint'},'DNSCrypt выбирает серверы из официального каталога. Текущий список работающих серверов здесь не отображается.');
+  if(Number(st.dnscrypt_auto_catalog)===1)return E('div',{'class':'dm-hint'},'Серверы подбирает DNSCrypt.');
   var servers=Array.isArray(st.dnscrypt_servers)?st.dnscrypt_servers:[];
   return servers.length?E('div',{'class':'dm-doh-list'},servers.map(function(id,index){
     return E('div',{'class':'dm-dnscrypt-server'},[E('span',{},dnscryptServerName(st,id)),dnscryptLatencyBadge(st,index)]);
@@ -10116,8 +10145,8 @@ function renderDoH(root,st){
     ]));
     details.push(E('div',{'class':'dm-actions'},[
       btn(runningTest?'Проверяю DNS…':'Проверить DNS','cbi-button-action',function(){dnscryptDiagnostic(root,false);},{disabled:locked,busy:runningTest}),
-      btn('Вернуть начальные серверы','cbi-button-neutral',function(){applyProfile('default',root);},{disabled:locked})
-    ]));
+      auto?null:btn('Включить автоподбор','cbi-button-neutral',function(){applyProfile('auto',root,true);},{disabled:locked})
+    ].filter(Boolean)));
     if(state.dnscryptDiagnostic){var diagnosticView=dnscryptDiagnosticView();if(diagnosticView)details.push(diagnosticView);}
     var cryptSignature=JSON.stringify([active,selectedServer,activeProfileId(st),auto,servers.length,runningTest,diagnostic]);
     e.appendChild(card('DNSCrypt Proxy 2',details,'dm-crypt-status-card'+(state.dnscryptVisualSignature!==cryptSignature?' dm-crypt-status-new':'')));
@@ -10607,13 +10636,15 @@ function renderProfileProgress(root){
   return panel;
 }
 
-function dnscryptCatalogToggle(root,st){
-  var enabled=Number(st.dnscrypt_auto_catalog)===1,locked=!!state.busy||!!state.jobRunning;
-  var attrs={'type':'button','class':'dm-toggle-card'+(enabled?' is-on':''),'aria-pressed':enabled?'true':'false','click':function(){if(!locked)applyProfile('clean',root,true,!enabled,true);}};
-  if(locked)attrs.disabled=true;
-  return E('button',attrs,[
-    E('span',{'class':'dm-toggle-main'},[E('span',{'class':'dm-setting-title'},'Автоподбор DNS'),E('span',{'class':'dm-setting-desc'},'DNSCrypt проверяет и выбирает серверы без фильтрации из официального каталога. Московские серверы исключены.')]),
-    E('span',{'class':'dm-toggle-side'},[badge(enabled?'dm-ok':'dm-muted',enabled?'включено':'выключено'),E('span',{'class':'dm-toggle-action'},enabled?'Нажмите, чтобы выключить':'Нажмите, чтобы включить')])
+function dnscryptAutoCard(root,st,currentId){
+  var active=currentId==='auto',locked=!!state.busy||!!state.jobRunning;
+  var running=Number(st.dnscrypt_running)===1;
+  return E('div',{'class':'dm-profile-lead dm-profile-auto'},[
+    E('div',{},[
+      E('strong',{},'Автоподбор DNS'),
+      E('p',{'class':'dm-mini'},'DNSCrypt сам выбирает доступные серверы без фильтрации из официального каталога.')
+    ]),
+    active&&running?badge('dm-ok','Активен'):btn('Включить автоподбор','cbi-button-action',function(){applyProfile('auto',root,true);},{disabled:locked,'data-dm-profile-auto':''})
   ]);
 }
 function renderProfiles(root,st){
@@ -10659,7 +10690,7 @@ function renderProfiles(root,st){
   var profileAction=profileChanged?E('div',{'class':'dm-actions dm-profile-actions'},[
     btn('Применить профиль','cbi-button-action',function(){var selected=state.pendingProfile||currentId;state.pendingProfile='';applyProfile(selected,root,true);},{disabled:!!state.busy||!!state.jobRunning||(nativeOnly&&candidates&&Number(candidates[state.pendingProfile||currentId])===0)}),
     E('span',{'class':'dm-mini dm-policy-pending','role':'status'},state.pendingProfile?'Новый профиль ещё не применён.':'Настройки DNSCrypt ещё не применены.')
-  ]):currentId?E('div',{'class':'dm-actions dm-profile-actions'},[
+  ]):currentId&&currentId!=='auto'?E('div',{'class':'dm-actions dm-profile-actions'},[
     btn('Проверить и обновить DNS','cbi-button-neutral',function(){applyProfile(currentId,root,true);},{disabled:!!state.busy||!!state.jobRunning}),
     E('span',{'class':'dm-mini'},'Заново проверяет серверы и может обновить набор. Профиль не меняется.')
   ]):null;
@@ -10668,18 +10699,18 @@ function renderProfiles(root,st){
   if(st.dnscrypt_engine==='dnscrypt-proxy2'){
     var o=dnscryptOptions(st);
     var strategyName=o.strategy==='wp2'?'Умный выбор':o.strategy==='first'?'Самый быстрый':'Своя стратегия';
-    var autoCatalog=currentId==='clean'&&!state.pendingProfile;
-    var summary=E('span',{},['Настройки DNSCrypt ',E('span',{'class':'dm-mini'},'· '+(o.protocol==='native'?'Только DNSCrypt':'DNSCrypt и DoH')+' · '+strategyName+(autoCatalog?' · Автоподбор '+(Number(st.dnscrypt_auto_catalog)===1?'включён':'выключен'):''))]);
+    var summary=E('span',{},['Настройки DNSCrypt ',E('span',{'class':'dm-mini'},'· '+(o.protocol==='native'?'Только DNSCrypt':'DNSCrypt и DoH')+' · '+strategyName)]);
     optionFold=foldSection('profile-dnscrypt-options',summary,E('div',{},[
-      dnscryptOptionsControls(root,st,renderProfiles),
-      autoCatalog?dnscryptCatalogToggle(root,st):null
-    ].filter(Boolean)),'dm-profile-dnscrypt-options');
+      dnscryptOptionsControls(root,st,renderProfiles)
+    ]),'dm-profile-dnscrypt-options');
   }
   var pch=[
     E('div',{'class':'dm-profile-lead'},[
       E('p',{'class':'dm-mini'},'Профиль определяет, какие DNS-серверы будут использоваться.'),
       E('div',{'class':'dm-profile-active'},[E('span',{},'Сейчас активен:'),badge(currentId?'dm-ok':'dm-muted',current)])
     ]),
+    st.dnscrypt_engine==='dnscrypt-proxy2'?dnscryptAutoCard(root,st,currentId):null,
+    st.dnscrypt_engine==='dnscrypt-proxy2'?E('strong',{},'Ручные профили'):null,
     g,
     candidates?E('p',{'class':'dm-mini dm-profile-catalog-note'},'Числа показывают серверы в каталоге, не их доступность. DNSSEC проверяется при применении.'):null,
     optionFold,
@@ -10878,12 +10909,8 @@ function renderSlots(root,st){
     return;
   }
   if(st.dnscrypt_engine==='dnscrypt-proxy2'){
-    if(Number(st.dnscrypt_auto_catalog)===1){
-      e.appendChild(card('DNS-серверы',dnsPoolInfo(st).concat([E('p',{'class':'dm-mini'},'Автоподбор включён в профиле «Без фильтрации». Чтобы выбрать серверы вручную, выключите автоподбор в настройках профиля.')])));
-      return;
-    }
     var draft=dnscryptPoolDraft(st), changed=draft.items.map(function(x){return x.id;}).join(',')!==draft.base||dnscryptOptionsChanged(st);
-    var poolContent=[E('p',{'class':'dm-mini'},'Выберите до шести DNS в каталоге. DNSCrypt автоматически использует доступные серверы.'),
+    var poolContent=[E('p',{'class':'dm-mini'},Number(st.dnscrypt_auto_catalog)===1?'Сейчас работает автоподбор. Если примените свой набор, он заменит автоподбор.':'Выберите до шести DNS в каталоге. DNSCrypt автоматически использует доступные серверы.'),
       dnscryptOptionsControls(root,st,renderSlots),
       E('div',{'class':'dm-pool-status'},dnsPoolInfo(st)),
       E('div',{'class':'dm-pool-heading'},[E('strong',{},'Ваш набор DNS'),E('span',{'class':'dm-mini'},draft.items.length+' из 6')]),dnscryptPoolRows(st,root),
@@ -13316,19 +13343,20 @@ function resumeRegional(root){
     watchRegional('regional',Number(j.enabled),root);
   }).catch(function(){});
 }
-function applyProfile(name,root,confirmed,autoCatalog,catalogToggle){
+function applyProfile(name,root,confirmed){
   if(state.busy)return;
   var st=window.dmState||{};
-  if(autoCatalog==null)autoCatalog=name==='clean'&&Number(st.dnscrypt_auto_catalog)===1;
+
   var currentId=activeProfileId(st),current=currentId?profileName(currentId):activeProfileLabel(st),next=profileName(name);
   var repeat=currentId===name;
+  if(name==='auto')state.pendingProfile='';
   function startProfile(){
     state.busy=true;
     state.profileProgress={p:null,label:'Подготавливаю профиль…',detail:''};
     state.profileOutput='';
     state.pageNotice.profiles='';
     renderProfiles(root,window.dmState||{});
-    callProfile(st.dnscrypt_engine==='dnscrypt-proxy2'?(catalogToggle?(autoCatalog?'catalog-on':'catalog-off'):dnscryptGoal(autoCatalog?'auto:'+name:name,st)):name).then(function(r){
+    callProfile(st.dnscrypt_engine==='dnscrypt-proxy2'?dnscryptGoal(name,st):name).then(function(r){
       if(r&&r.ok&&r.job){
         pollJob(root,r.job,{mode:'profile',profile:name});
         return;
@@ -13353,7 +13381,6 @@ function applyProfile(name,root,confirmed,autoCatalog,catalogToggle){
     });
   }
   if(confirmed)startProfile();
-  else if(name==='default'&&st.dnscrypt_engine==='dnscrypt-proxy2')confirmAction('Вернуть начальные серверы',[['DNS',dnscryptOptions(st).protocol==='native'?'AdGuard и Quad9 (DNSCrypt)':'Cloudflare и Google'],['Профиль','Текущий выбор будет сброшен']],startProfile);
   else confirmAction(repeat?'Повторно применить профиль':'Подтвердить изменение профиля',[['Сейчас',current],[repeat?'Профиль':'Новый профиль',next]],startProfile);
 }
 function awaitSettingResult(reply){
@@ -14337,7 +14364,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.155
+// DNS Manager LuCI version: 3.30.156
 return view.extend({
   load: DM.load,
   render: DM.render,

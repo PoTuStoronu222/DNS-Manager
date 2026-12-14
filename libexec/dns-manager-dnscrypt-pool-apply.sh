@@ -114,9 +114,12 @@ pool_query_ok() {
 
 ok=0
 if "$init" restart >/dev/null 2>&1; then
-    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    attempts=10
+    [ "${DNS_MANAGER_AUTO_CATALOG:-0}" != 1 ] || attempts=20
+    while [ "$attempts" -gt 0 ]; do
         if "$init" running >/dev/null 2>&1 && pool_query_ok; then ok=1; break; fi
-        sleep 1
+        attempts=$((attempts - 1))
+        [ "$attempts" -eq 0 ] || sleep 1
     done
 fi
 if [ "$ok" -eq 1 ]; then changed=0; exit 0; fi
