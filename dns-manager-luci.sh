@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.146
+# Version: 3.30.147
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.146"
+VERSION="3.30.147"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2458,7 +2458,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.146"
+SELF_VERSION="3.30.147"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7358,7 +7358,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.146
+// DNS Manager LuCI common module version: 3.30.147
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7647,7 +7647,7 @@ function managedFeedback(key,text,type,clear,cls,tag){
     'data-dm-feedback':key},[
     E('span',{'class':'dm-feedback-copy','role':type==='error'?'alert':'status'},text),
     (type==='error'||type==='warn')?E('button',{'type':'button','class':'cbi-button cbi-button-neutral dm-feedback-dismiss','aria-label':'Закрыть уведомление','click':dismiss},'×'):null
-  ]);
+  ].filter(Boolean));
   if(firstInFlow&&anim&&root.animate&&typeof window!=='undefined'&&window.requestAnimationFrame&&!dnsMotionReduced()){
     window.requestAnimationFrame(function(){
       if(!root.isConnected||record.closed||messages[key]!==record)return;
@@ -9417,12 +9417,28 @@ function renderOverview(root,st){
   if(system.parentNode!==overview)overview.appendChild(system);
 
 
-  var fullState='';
-  if(state.fullTest&&state.fullTest.status==='RUNNING')fullState=E('div',{'class':'dm-inline-msg info'},'Полная проверка DNS выполняется. Интерфейс обновляется автоматически.');
-  else if(state.fullTest&&state.fullTest.status==='DONE')fullState=E('div',{'class':'dm-inline-msg ok'},'Полная проверка DNS завершена.');
-  else if(state.fullTest&&state.fullTest.status==='FAILED')fullState=E('div',{'class':'dm-inline-msg error'},'Полная проверка DNS завершилась с ошибкой.');
+  var fullState=overviewFullTestFeedback(state.fullTest);
   if(fullState)overview.appendChild(fullState);
 }
+function overviewFullTestFeedback(test){
+  var key='overview-full-test';
+  if(!test||test.status==='RUNNING'){
+    managedFeedback(key,'','info');
+    return test?E('div',{'class':'dm-inline-msg info'},'Полная проверка DNS выполняется. Интерфейс обновляется автоматически.'):null;
+  }
+  if(test.origin==='catalog'&&state.catalogCancelled)return null;
+  var finished=Number(test.finished||0);
+  var age=Date.now()-finished;
+  if(finished<=0||age<0||(test.status==='DONE'?age>=5500:age>=60000))return null;
+  if(state.overviewFullTestFinished!==finished){
+    state.overviewFullTestFinished=finished;
+    managedFeedback(key,'','info');
+  }
+  if(test.status==='DONE')return managedFeedback(key,test.origin==='catalog'?'Проверка DNS в каталоге завершена.':'Полная проверка DNS завершена.','ok');
+  if(test.status==='FAILED')return managedFeedback(key,'Проверка DNS завершилась с ошибкой.','error');
+  return null;
+}
+
 function resolverRows(st,root){
   var out=[],rows=displayDnsRows(st);
   rows.forEach(function(d){
@@ -9522,6 +9538,13 @@ function bootstrapAddressValid(ip){
     return host!=='[::]'&&host!=='[::1]';
   }catch(e){return false;}
 }
+function bootstrapDraftChanged(saved,draft,presetsChanged){
+  if(saved.mode!==draft.mode)return true;
+  if(draft.mode==='default')return false;
+  return !!presetsChanged||
+    saved.ids.slice().sort().join(',')!==draft.ids.slice().sort().join(',')||
+    bootstrapComposeSelection([],saved.addresses)!==bootstrapComposeSelection([],draft.addresses);
+}
 function renderBootstrap(root,st){
   var selected=String(st.bootstrap_selected||''),saved=bootstrapSplitSelection(selected,st.bootstrap_preset_ids,st.bootstrap_extra,st.bootstrap_metadata_snapshot),draft=state.bootstrapDraft||saved;
   var knownIds=bootstrapPresets.map(function(p){return p.id;});
@@ -9561,9 +9584,14 @@ function renderBootstrap(root,st){
       input,E('div',{'class':'dm-mini','id':'dm-bootstrap-extra-help'},'Необязательно. Разделяйте IPv4 и IPv6 запятыми или пробелами. IPv6 используется только при наличии маршрута.')
     ])
   ]);
+  var button;
+  function bootstrapFormDraft(){
+    return {mode:mode,ids:controls.filter(function(c){return c.checked;}).map(function(c){return c.value;}),addresses:input.value};
+  }
   function remember(){
-    state.bootstrapDraft={mode:mode,ids:controls.filter(function(c){return c.checked;}).map(function(c){return c.value;}),addresses:input.value};
-    return state.bootstrapDraft;
+    var next=bootstrapFormDraft();
+    state.bootstrapDraft=bootstrapDraftChanged(saved,next,changed)?next:null;
+    return next;
   }
   function showNotice(kind,message){
     notice.hidden=!message;
@@ -9583,6 +9611,7 @@ function renderBootstrap(root,st){
     count.hidden=!choosing;
     count.textContent='Выбрано '+n+' из 48 адресов';
     count.className='dm-bootstrap-count'+(n>48?' is-over':'');
+    if(button)button.disabled=locked||!bootstrapDraftChanged(saved,bootstrapFormDraft(),changed);
   }
   function edit(){if(locked)return;remember();paintChoice();state.bootstrapNotice=null;showNotice('','');}
   input.addEventListener('input',edit);paintChoice();
@@ -9592,8 +9621,8 @@ function renderBootstrap(root,st){
     state.bootstrapNotice={type:'error',text:text};showNotice('error',text);
     if(focus&&focus.focus)focus.focus({preventScroll:true});
   }
-  var button=btn(state.busySetting==='bootstrap'?'Применяю…':'Применить Bootstrap DNS','cbi-button-action',function(){
-    if(state.busy||state.jobRunning)return;
+  button=btn(state.busySetting==='bootstrap'?'Применяю…':'Применить Bootstrap DNS','cbi-button-action',function(){
+    if(state.busy||state.jobRunning||!bootstrapDraftChanged(saved,bootstrapFormDraft(),changed))return;
     var request=remember(), value=request.mode, addresses=bootstrapComposeSelection(request.ids,request.addresses);
     if(value==='choose'&&request.ids.some(function(id){return knownIds.indexOf(id)<0;})){fail('Снимите отметку с недоступных наборов перед применением.',controls.find(function(c){return c.checked&&knownIds.indexOf(c.value)<0;}));return;}
     if(value==='choose'&&!addresses){fail('Выберите набор или укажите свои IP-адреса.',input);return;}
@@ -9610,7 +9639,7 @@ function renderBootstrap(root,st){
       else state.bootstrapNotice={type:'error',text:(r&&r.error)||'Не удалось применить Bootstrap DNS.'};
       return refresh(root,true);
     }).catch(function(err){state.busy=false;state.busySetting='';state.bootstrapNotice={type:'error',text:withRpcError('Не удалось получить результат Bootstrap DNS.',err)};renderDoH(root,window.dmState||{});});
-  },{disabled:locked,busy:state.busySetting==='bootstrap'});
+  },{disabled:locked||!bootstrapDraftChanged(saved,bootstrapFormDraft(),changed),busy:state.busySetting==='bootstrap'});
   input.addEventListener('keydown',function(ev){if(ev.key==='Enter'&&!locked&&mode==='choose'){ev.preventDefault();button.click();}});
   var appliedNames=saved.ids.map(function(id){var preset=bootstrapPresets.find(function(p){return p.id===id;});return preset?preset.name:'Недоступный набор: '+id;});
   return card('Bootstrap DNS',[E('div',{'class':'dm-bootstrap-form'},[
@@ -13136,7 +13165,7 @@ function resumeCatalogTest(root){
       renderCatalog(root);pollJob(root,'test_page',{mode:'all',origin:'catalog'});
     }else if(j.status==='done'||j.status==='failed'){
       var ok=j.status==='done'&&j.result==='ok';
-      state.catalogCancelled=j.cancelled==='1';state.fullTest={status:ok?'DONE':'FAILED',result:j.result||'fail',origin:'catalog'};
+      state.catalogCancelled=j.cancelled==='1';state.fullTest={status:ok?'DONE':'FAILED',result:j.result||'fail',origin:'catalog',finished:Number(j.finished||0)*1000};
       state.catalogProgress={done:Number(j.progress_done||0),total:Number(j.progress_total||0),ok:Number(j.progress_ok||0),fail:Number(j.progress_fail||0),detail:ok?'':'Полная проверка DNS завершилась с ошибкой.'};
       state.pageNotice.catalog='';
       renderCatalog(root);
@@ -13896,7 +13925,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.146
+// DNS Manager LuCI version: 3.30.147
 return view.extend({
   load: DM.load,
   render: DM.render,
