@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.174
+# Version: 3.30.175
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.174"
+VERSION="3.30.175"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2646,7 +2646,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.174"
+SELF_VERSION="3.30.175"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7874,8 +7874,8 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.174
-var dmUiLoadedVersion='3.30.174';
+// DNS Manager LuCI common module version: 3.30.175
+var dmUiLoadedVersion='3.30.175';
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -9205,11 +9205,12 @@ function flowLogEvent(engine,line){
     var f=line.split('\t');
     if(f.length<5||!/^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\]$/.test(f[0])||!f[2]||!f[3]||!f[4])return null;
     var server=(f[6]||'').replace(/^"(.*)"$/,'$1');
+    var sender=f[1].replace(/^"(.*)"$/,'$1'), localSender=flowLocalAddress(sender)?sender:'';
     var cached=f[7]==='cached:1';
     var named=!cached&&server&&server!=='-'&&!/^(SYNTH|CLOAK|PARSE_ERROR|DROP|REJECT|NOT_READY)$/.test(f[4]);
     return {key:line,origin:'dnscrypt',order:flowTimeKey(line),cryptCached:cached,name:f[2].replace(/^"(.*)"$/,'$1'),type:f[3],source:cached?'Ответ из кэша DNSCrypt':'DNSCrypt · '+flowCryptLabel(f[4]),code:f[4],
-      time:f[0].slice(12,20),client:flowLocalAddress(f[1])?'':f[1],duration:/^\d+ms$/.test(f[5])?f[5].replace('ms',' мс'):'',
-      server:named?server:'',edges:(flowLocalAddress(f[1])?'2':'')+(named?'3':'')+(cached?'k':'')};
+      time:f[0].slice(12,20),client:localSender?'':sender,localSender:localSender,duration:/^\d+ms$/.test(f[5])?f[5].replace('ms',' мс'):'',
+      server:named?server:'',edges:(localSender?'2':'')+(named?'3':'')+(cached?'k':'')};
   }
   var q=flowDnsmasqLine(line);
   return q&&q.kind==='query'&&q.verb==='from'&&!flowLocalAddress(q.value)?{
@@ -9332,11 +9333,12 @@ function buildDnsFlow(st,crypt){
   ]);}
   function wire(n){return E('span',{'class':'dm-flow-wire dm-flow-wire-'+n,'aria-hidden':'true'},[E('i')]);}
   var on=yes(st.hdp_query_log)||(crypt&&yes(st.dc_query_log));
+  var routerDetail='dnsmasq'+(st.lan?' · '+st.lan:'');
   var flow=E('div',{'class':'dm-dns-flow','data-dm-flow-engine':crypt?'dnscrypt':'dnsmasq','data-dm-flow-enabled':on?'1':'0'},[
     E('div',{'class':'dm-flow-head'},[E('strong',{},'Карта DNS-запросов'),E('span',{'class':'dm-flow-mode'},on?'Журнал включён':'Активность без журнала')]),
     E('div',{'class':'dm-flow-grid','aria-label':on?'Маршрут выбранного DNS-запроса':'Схема DNS и активность роутера'},[
       node('client','01 · КЛИЕНТ','Устройства','Локальная сеть'), wire(1),
-      node('router','02 · РОУТЕР','DNS роутера','dnsmasq'+(st.lan?' · '+st.lan:'')),wire(2),
+      node('router','02 · РОУТЕР','DNS роутера',routerDetail),wire(2),
       node('engine','03 · ДВИЖОК',crypt?'DNSCrypt Proxy 2':'HTTPS DNS Proxy','Защищённый DNS'),wire(3),
       node('upstream','04 · НАЗНАЧЕНИЕ','Резолверы',crypt?'Выбранный набор DNSCrypt':'Настроенные DNS'),
       wire('c'),node('cache','ЛОКАЛЬНЫЙ ОТВЕТ','Кэш dnsmasq / правила','Ответ DNS роутера, без обращения к движку'),
@@ -9357,6 +9359,7 @@ function buildDnsFlow(st,crypt){
       E('div',{'class':'dm-flow-history','aria-label':'Последние DNS-запросы'},E('p',{'class':'dm-mini'},'Пока нет записей.'))
     ])
   ]);
+  flow.__dmFlowRouterDetail=routerDetail;
   flow.__dmFlowPorts=crypt?{}:flowDestinations(st);
   return flow;
 }
@@ -9397,8 +9400,8 @@ function paintDnsFlowClient(panel,event){
   var addr=event&&event.client, crypt=event&&event.origin==='dnscrypt';
   var name=addr&&!crypt&&currentClientName(addr);
   var title=panel.querySelector('.dm-flow-client strong'), detail=panel.querySelector('.dm-flow-client span');
-  var headline=name||addr||(crypt?'Клиент не указан':'Устройства');
-  var sub=name?addr+' · имя сейчас':event&&crypt?(addr?'Источник по журналу DNSCrypt':((panel.__dmFlowMask&1)&&!(panel.__dmFlowLAN||[]).length?'Нет записей от устройств':'Запись от DNSCrypt')):'Локальная сеть';
+  var headline=name||addr||(event&&event.localSender?'Исходный клиент неизвестен':crypt?'Клиент не указан':'Устройства');
+  var sub=name?addr+' · имя сейчас':event&&event.localSender?'Запрос пришёл с роутера':event&&crypt?(addr?'Отправитель по журналу DNSCrypt':'Запись от DNSCrypt'):'Локальная сеть';
   if(title&&title.textContent!==headline){title.textContent=headline;title.setAttribute('title',headline);}
   if(detail&&detail.textContent!==sub){detail.textContent=sub;detail.setAttribute('title',sub);}
 }
@@ -9411,6 +9414,9 @@ function showDnsFlowEvent(panel,event,animate,inBurst){
   }
   var route=event?flowRoute(event,panel.__dmFlowPorts||{},panel.__dmCryptPort):null;
   paintDnsFlowClient(panel,event);
+  var localSender=event&&event.localSender;
+  label('.dm-flow-router strong',localSender?'Локальный вход':'DNS роутера');
+  label('.dm-flow-router span',localSender?localSender+' · служба не определена':panel.__dmFlowRouterDetail||'dnsmasq');
   label('.dm-flow-engine span',event&&event.cryptCached?'Из кэша DNSCrypt':route&&route.proxyNote?route.proxyNote:'Защищённый DNS');
   label('.dm-flow-upstream strong',route&&route.destination?route.destination:'Резолверы');
   label('.dm-flow-upstream span',event&&event.cryptCached?'Не понадобился':route&&route.destination?route.destinationLabel:'Внешний DNS не подтверждён');
@@ -14775,7 +14781,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.174
+// DNS Manager LuCI version: 3.30.175
 return view.extend({
   load: DM.load,
   render: DM.render,

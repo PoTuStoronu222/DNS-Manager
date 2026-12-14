@@ -1539,3 +1539,29 @@ function testOperationFeedbackLifetime(){
 testOperationFeedbackLifetime();
 testCustomCatalogFormsMatchEngine();
 Promise.all([testUpdatedPageReload(),testUpdateVersionReadback(),testReopenNamedJobs(),testReopenDnscryptPool(),testDomainDiagnosticStaleResult(),testRecentJobUsesSingleRequest(),testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testCanceledOverviewStatus(),testBackgroundStartsAfterStatus(),testAdditionalRouteCache(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testJournalReadModes(),testLogAutoRefresh(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});
+
+{
+  const nodes=Object.create(null);
+  const panel={__dmFlowRouterDetail:'dnsmasq · 192.168.1.1',querySelector:selector=>nodes[selector]||(nodes[selector]={textContent:'',getAttribute(){return null;},setAttribute(){},removeAttribute(){}})};
+  panel.querySelector('.dm-flow-history').__dmHistoryRows=[];
+  const ctx={flowTimeKey:()=>'',currentClientName:()=> 'MAXIM',flowRoute:event=>({edges:event.edges,note:'',raw:''}),flowResultTone:()=>null,flowTypeLabel:()=> 'IPv4',flowCryptLabel:()=> 'ответ',flowDnsmasqLine:()=>null};
+  vm.createContext(ctx);
+  vm.runInContext(extract('function flowLocalAddress(addr){','// Host hints')+extract('function flowLogEvent(engine,line){','function flowLogEvents(engine,rows){')+extract('function paintDnsFlowClient(panel,event){','function flowResultTone(event){'),ctx);
+  const query=ip=>ctx.flowLogEvent('dnscrypt','[2026-12-14 14:13:28]\t'+ip+'\tqa.example\tA\tPASS\t0ms\t-\tcached:1');
+  for(const [raw,expected] of [['127.0.0.1','127.0.0.1'],['"::1"','::1']]){
+    const event=query(raw);assert.equal(event.client,'');assert.equal(event.localSender,expected);
+    ctx.showDnsFlowEvent(panel,event,false);
+    assert.equal(nodes['.dm-flow-client strong'].textContent,'Исходный клиент неизвестен');
+    assert.equal(nodes['.dm-flow-router strong'].textContent,'Локальный вход');
+    assert.match(nodes['.dm-flow-router span'].textContent,/служба не определена/);
+    assert.equal(nodes['.dm-flow-router span'].textContent.split(' ')[0],expected);
+  }
+  const direct=query('192.168.1.7');assert.equal(direct.client,'192.168.1.7');assert.equal(direct.localSender,'');
+  ctx.showDnsFlowEvent(panel,direct,false);
+  assert.equal(nodes['.dm-flow-client strong'].textContent,'192.168.1.7');
+  assert.equal(nodes['.dm-flow-router span'].textContent,'dnsmasq · 192.168.1.1');
+  ctx.showDnsFlowEvent(panel,{origin:'dnsmasq',client:'192.168.1.7',name:'qa.example'},false);
+  assert.equal(nodes['.dm-flow-client strong'].textContent,'MAXIM');
+  ctx.showDnsFlowEvent(panel,null,false);
+  assert.equal(nodes['.dm-flow-router strong'].textContent,'DNS роутера');
+}
