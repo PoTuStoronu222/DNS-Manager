@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.184
+# Version: 3.30.185
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.184"
+VERSION="3.30.185"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2713,7 +2713,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.184"
+SELF_VERSION="3.30.185"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -2908,7 +2908,7 @@ add_custom_dns_json() {
             json_error "Укажите корректный DNSCrypt stamp в формате sdns://"
             return
         fi
-    elif [ "$_url_len" -gt 512 ] || ! printf '%s' "$DNSMGR_ADD_CUSTOM_URL" | LC_ALL=C grep -Eq '^https://(\[[0-9A-Fa-f:.]+\](:[0-9]{1,5})?|[A-Za-z0-9._~:@!^https://[][A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$()*+,;=%-]+)([/?#][A-Za-z0-9._~:/?#@!^https://[][A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$()*+,;=%-]*)?$'; then
+    elif [ "$_url_len" -gt 512 ] || ! printf '%s' "$DNSMGR_ADD_CUSTOM_URL" | LC_ALL=C grep -Eq '^https://(\[[0-9A-Fa-f:.]+\](:[0-9]{1,5})?|[A-Za-z0-9._~:@!$&()*+,;=%-]+)([/?#][A-Za-z0-9._~:/?#@!$&()*+,;=%-]*)?$'; then
         release_runtime_lock "$RUNTIME_DIR/custom-catalog.lock"
         json_error "Укажите корректный HTTPS URL DoH без пробелов и служебных символов"
         return
@@ -8063,8 +8063,8 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.184
-var dmUiLoadedVersion='3.30.184';
+// DNS Manager LuCI common module version: 3.30.185
+var dmUiLoadedVersion='3.30.185';
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -15016,7 +15016,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.184
+// DNS Manager LuCI version: 3.30.185
 return view.extend({
   load: DM.load,
   render: DM.render,
