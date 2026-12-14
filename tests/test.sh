@@ -444,6 +444,7 @@ node tests/ui-button-flow-test.js "$tmp/common.js" || fail "button result and er
 node tests/navigation-test.js "$tmp/common.js" || fail "navigation and busy fallback"
 node tests/theme-palette-test.js "$tmp/common.js" || fail "LuCI theme palette detection"
 node tests/luci-draft-feedback-test.js "$tmp/common.js" || fail "LuCI unchanged Bootstrap and transient Overview feedback"
+node tests/catalog-start-failure-test.js "$tmp/common.js" || fail "LuCI rejected DNS check start feedback"
 node tests/dnscrypt-luci-state-test.js || fail "device DNS and DNSCrypt LuCI state"
 node tests/version-check-display-test.js "$tmp/common.js" || fail "version check display"
 node tests/loading-indicator-test.js "$tmp/common.js" || fail "loading indicators"

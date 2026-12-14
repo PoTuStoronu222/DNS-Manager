@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.147
+# Version: 3.30.148
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.147"
+VERSION="3.30.148"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2458,7 +2458,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.147"
+SELF_VERSION="3.30.148"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7358,7 +7358,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.147
+// DNS Manager LuCI common module version: 3.30.148
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -9435,7 +9435,7 @@ function overviewFullTestFeedback(test){
     managedFeedback(key,'','info');
   }
   if(test.status==='DONE')return managedFeedback(key,test.origin==='catalog'?'Проверка DNS в каталоге завершена.':'Полная проверка DNS завершена.','ok');
-  if(test.status==='FAILED')return managedFeedback(key,'Проверка DNS завершилась с ошибкой.','error');
+  if(test.status==='FAILED')return managedFeedback(key,test.message||'Проверка DNS завершилась с ошибкой.','error');
   return null;
 }
 
@@ -13191,23 +13191,32 @@ function testAll(root,origin){
   if(from==='catalog')state.pageNotice.catalog='';
   if(from==='catalog')renderCatalog(root);else renderOverview(root,window.dmState||{});
   state.catalogCancelled=false;
+  function failedToStart(message){
+    state.fullTest={status:'FAILED',result:'fail',origin:from,finished:Date.now(),message:message};
+    state.jobRunning=false;
+    state.catalogStarting=false;
+    state.catalogCollecting=false;
+    if(from==='catalog'){
+      clearCatalogStop();
+      state.catalogProgress.detail=message;
+    }
+    // A failed start must be reported even if the status RPC is also slow.
+    // After leaving the page, the current overview can show the same recent result.
+    if(!window.dmCurrentRoot||root===window.dmCurrentRoot){
+      if(from==='catalog')renderCatalog(root);else renderOverview(root,window.dmState||{});
+    }
+  }
   (from==='catalog'?catalogFilteredIds().then(function(ids){return backgroundRequest(function(){return callTestPage(ids);});}):callTestAll()).then(function(r){
     if(from==='catalog')state.catalogStarting=false;
-    if(r&&r.ok)pollJob(root,r.job,{mode:'all',origin:from});
-    else{
-      state.fullTest={status:'FAILED',origin:from};
-      state.jobRunning=false;
-      if(from==='catalog')state.catalogProgress.detail=(r&&r.error)||'Полная проверка DNS не запущена.';
-      refresh(root,true);
-    }
+    var id=r&&r.job, jobId=typeof id==='string'?id:(id&&id.id)||'';
+    if(r&&r.ok&&jobId)pollJob(root,id,{mode:'all',origin:from});
+    else if(r&&r.ok)failedToStart('Проверка DNS не вернула номер задачи. Проверьте состояние перед повтором.');
+    else failedToStart((r&&r.error)||'Не удалось запустить проверку DNS.');
   }).catch(function(err){
-    if(from==='catalog'){state.catalogStarting=false;clearCatalogStop();}
-    state.fullTest={status:'FAILED',origin:from};
-    state.jobRunning=false;
-    if(from==='catalog')state.catalogProgress.detail=withRpcError('Не удалось запустить полную проверку DNS.',err);
-    refresh(root,true);
+    failedToStart(withRpcError('Не удалось запустить проверку DNS.',err));
   });
 }
+
 function catalogSingleOutcome(id,j){
   j=j||{};
   // A committed probe can report result=fail for an actual DNS timeout.
@@ -13925,7 +13934,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.147
+// DNS Manager LuCI version: 3.30.148
 return view.extend({
   load: DM.load,
   render: DM.render,
