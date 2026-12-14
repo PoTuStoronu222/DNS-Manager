@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.196
+# Version: 3.30.197
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.196"
+VERSION="3.30.197"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -1181,7 +1181,7 @@ printf 'Service did not become ready: %s\n' "$target" >&2
 exit 1
 EOF_DNSCRYPT_ASSET_8
     fetch_installer_source "$_dc_stage/backend-dnscrypt.sh" "$SOURCE_BASE/libexec/backend-dnscrypt.sh" || { err "Не удалось скачать backend DNSCrypt из выбранного источника."; return 1; }
-    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "33d0973d06b666a9ce2f4130b34a642a533e144b5700b335bf93164a87d9ae5d" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
+    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "3a7391c4c5960183887ec181e72baf03ac5a5a26fde051e1863b64b7d0ffb7da" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
     cat > "$_dc_stage/dns-manager-device-detach.sh" <<'EOF_DNSCRYPT_ASSET_10'
 #!/bin/sh
 # Detach the Manager-owned per-device redirect before stopping its listeners.
@@ -1711,6 +1711,15 @@ else
             rm -f "$config_dir/dnsproxy.pool" "$init_dir/dns-manager-dnsproxy" || exit 1
         fi
         echo 'Движок переключён. Выберите DNS-профиль.'
+    fi
+fi
+if grep -Fqx '# DNS_MANAGER_DNSPROXY_HEALTH=1' "$init_dir/dns-manager-dnsproxy-health" 2>/dev/null; then
+    if [ "$target" = dnsproxy ]; then
+        if "$init_dir/dns-manager-dnsproxy-health" enabled >/dev/null 2>&1 && ! "$init_dir/dns-manager-dnsproxy-health" running >/dev/null 2>&1; then
+            "$init_dir/dns-manager-dnsproxy-health" start >/dev/null 2>&1 || echo 'Не удалось запустить автопроверку DNS.'
+        fi
+    else
+        "$init_dir/dns-manager-dnsproxy-health" stop >/dev/null 2>&1 || :
     fi
 fi
 success=1
@@ -2491,7 +2500,191 @@ dp_bound_ready() {
 }
 EOF_DP_LIB
     sh -n "$_dc_stage/backend-dnscrypt.sh"
-    _dc_names="dns-manager-dnscrypt-source.sh dns-manager-dnscrypt-catalog-update.sh dns-manager-watchdog-common.sh dns-manager-doh-stamp.sh dns-manager-dnscrypt-config.sh dns-manager-dnscrypt-pool.sh dns-manager-dnscrypt-pool-apply.sh dns-manager-dnscrypt-profile.sh dns-manager-dnscrypt-profile-apply.sh dns-manager-dnscrypt-dnsmasq.sh dns-manager-engine-services.sh dns-manager-device-detach.sh dns-manager-engine-switch.sh dns-manager-dnscrypt.init dns-manager-dnsproxy.sh dns-manager-dnsproxy.init"
+EOF_DP_LIB
+    cat > "$_dc_stage/dns-manager-dnsproxy-health.sh" <<'EOF_DP_HEALTH'
+#!/bin/sh
+# Check only: never changes DNS, writes UCI, or starts/stops a service.
+# Exit 0: healthy or inactive; 1: a measured failure; 2: could not check;
+# 75: another check or a configuration change; previous result is untouched.
+set -eu
+LC_ALL=C
+export LC_ALL
+umask 077
+
+# Environment overrides are for the fixture; production invokes with a clean environment.
+runtime=${DNS_MANAGER_DNSPROXY_HEALTH_RUNTIME:-/var/run/dns-manager-luci}
+config=${DNS_MANAGER_DNSPROXY_HEALTH_CONFIG:-/etc/dns-manager/config}
+binary=${DNS_MANAGER_DNSPROXY_HEALTH_BIN:-/usr/bin/dnsproxy}
+proc=${DNS_MANAGER_DNSPROXY_HEALTH_PROC:-/proc}
+proxy_port=${DNS_MANAGER_DNSPROXY_HEALTH_PROXY_PORT:-15353}
+router_port=${DNS_MANAGER_DNSPROXY_HEALTH_ROUTER_PORT:-53}
+mutation_lock=${DNS_MANAGER_DNSPROXY_HEALTH_MUTATION_LOCK:-/var/run/dns-manager/mutation.lock}
+
+record="$runtime/dnsproxy-health.state"
+stage=''
+cleanup() { [ -z "$stage" ] || rm -f "$stage"; }
+trap cleanup EXIT
+trap 'exit 2' HUP INT TERM
+
+active() {
+    [ "$(cat "$config/dnscrypt-engine" 2>/dev/null || :)" = dnsproxy ] &&
+        [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null || :)" = dnsproxy ]
+}
+revision() {
+    [ -f "$config/dnsproxy.pool" ] && [ ! -L "$config/dnsproxy.pool" ] || return 1
+    sha256sum "$config/dnsproxy.pool" 2>/dev/null | awk '$1~/^[0-9a-f]+$/ && length($1)==64 {print $1; ok=1} END{exit !ok}'
+}
+route() {
+    [ "$(uci -q get 'dhcp.@dnsmasq[0].noresolv' 2>/dev/null || :)" = 1 ] || return 1
+    uci -q get 'dhcp.@dnsmasq[0].server' 2>/dev/null | awk -v expected="127.0.0.1#$proxy_port" '
+      {for(i=1;i<=NF;i++) {
+         if ($i==expected) live++
+         else if ($i !~ /^\/[A-Za-z0-9_][A-Za-z0-9_.-]*\//) bad=1
+      }} END{exit !(live==1 && !bad)}'
+}
+service_pid() {
+    local pid
+    pid="$(ubus -t 3 call service list '{"name":"dns-manager-dnsproxy"}' 2>/dev/null |
+        jsonfilter -e "@['dns-manager-dnsproxy'].instances.manager.pid" 2>/dev/null)" || return 1
+    case "$pid" in ''|*[!0-9]*|0) return 1;; esac
+    printf '%s\n' "$pid"
+}
+owns_listener() {
+    local pid="$1" hex proto node fd found
+    [ -n "$expected_exe" ] && [ "$(readlink "$proc/$pid/exe" 2>/dev/null || :)" = "$expected_exe" ] || return 1
+    hex="$(printf '%04X' "$proxy_port")"
+    for proto in udp tcp; do
+        node="$(awk -v a="0100007F:$hex" -v p="$proto" '$2==a && $10>0 && (p=="udp" || $4=="0A"){print $10; exit}' "$proc/net/$proto")"
+        [ -n "$node" ] || return 1
+        found=0
+        for fd in "$proc/$pid/fd/"*; do
+            if [ "$(readlink "$fd" 2>/dev/null || :)" = "socket:[$node]" ]; then
+                found=1
+                break
+            fi
+        done
+        [ "$found" = 1 ] || return 1
+    done
+}
+probe() {
+    local port="$1" name="$2" protocol="$3"
+    case "$protocol" in
+        udp) set -- +notcp +ignore ;;
+        tcp) set -- +tcp ;;
+        *) return 1 ;;
+    esac
+    dig -r +nosearch +noedns +time=2 +tries=1 "$@" @127.0.0.1 -p "$port" "$name" A 2>/dev/null |
+        awk -v name="$name." '
+            /status: NOERROR[, ]/{ok=1}
+            /flags:/ && $0 ~ /(^|[ ])tc([ ;]|$)/ {truncated=1}
+            $1==name && $3=="IN" && $4=="A" &&
+            $5 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ &&
+            $5 !~ /^127\./ && $5!="0.0.0.0" {answer=1}
+            END{exit !(ok && !truncated && answer)}'
+}
+
+if [ "${1:-}" = monitor ] && [ "$#" -eq 1 ]; then
+    # Keep one small process and no logs. Reuse the same lock as manual checks.
+    # An inactive engine never causes a query, even during a service transition.
+    sleeper=''
+    monitor_exit() {
+        trap - EXIT HUP INT TERM
+        if [ -n "$sleeper" ]; then
+            kill "$sleeper" 2>/dev/null || :
+            wait "$sleeper" 2>/dev/null || :
+        fi
+        exit 0
+    }
+    trap monitor_exit HUP INT TERM
+    for tool in uci flock ubus jsonfilter dig; do command -v "$tool" >/dev/null 2>&1 || exit 2; done
+    while active; do
+        sh "$0" check || :
+        sleep 300 &
+        sleeper=$!
+        wait "$sleeper" || :
+        sleeper=''
+    done
+    exit 0
+fi
+case "${1:-check}:$#" in check:0|check:1|status:1) ;; *) exit 2;; esac
+command -v uci >/dev/null 2>&1 || exit 2
+if ! active; then exit 0; fi
+if [ "${1:-check}" = status ]; then
+    current="$(revision)" || exit 0
+    [ -f "$record" ] && [ ! -L "$record" ] || exit 0
+    # Open and consume one inode: the writer uses rename. Never source state.
+    awk -v wanted="$current" '
+        NR>8 {exit}
+        {line[NR]=$0}
+        $0=="revision=" wanted {match_revision=1}
+        END{if(match_revision && NR==8) for(n=1;n<=8;n++) print line[n]}' "$record"
+    exit
+fi
+for port in "$proxy_port" "$router_port"; do
+    case "$port" in ''|0*|*[!0-9]*) exit 2;; esac
+    [ "${#port}" -le 5 ] && [ "$port" -le 65535 ] || exit 2
+done
+for tool in flock ubus jsonfilter dig; do command -v "$tool" >/dev/null 2>&1 || exit 2; done
+mkdir -p "$runtime" || exit 2
+[ ! -L "$runtime/dnsproxy-health.lock" ] || exit 2
+exec 9>"$runtime/dnsproxy-health.lock" || exit 2
+flock -n 9 || exit 75
+[ ! -d "$mutation_lock" ] || exit 75
+start_revision="$(revision)" || exit 2
+expected_exe="$(readlink -f "$binary" 2>/dev/null || :)"
+before_pid="$(service_pid || :)"
+route_before=bad
+if route; then route_before=ok; fi
+result=failed; reason=service
+proxy_udp=skipped; proxy_tcp=skipped; router_udp=skipped; router_tcp=skipped
+if [ -n "$before_pid" ] && owns_listener "$before_pid"; then
+    reason=proxy
+    proxy_udp=failed; proxy_tcp=failed
+    if probe "$proxy_port" example.org udp; then proxy_udp=ok; fi
+    if probe "$proxy_port" example.net tcp; then proxy_tcp=ok; fi
+    if [ "$proxy_udp:$proxy_tcp" = ok:ok ]; then
+        reason=route
+        if [ "$route_before" = ok ]; then
+            reason=router
+            router_udp=failed; router_tcp=failed
+            if probe "$router_port" example.com udp; then router_udp=ok; fi
+            if probe "$router_port" example.org tcp; then router_tcp=ok; fi
+            if [ "$router_udp:$router_tcp" = ok:ok ]; then result=ok; reason=none; fi
+        fi
+    fi
+fi
+# Do not publish a result for a superseded config or another process.
+[ ! -d "$mutation_lock" ] && active && [ "$(revision || :)" = "$start_revision" ] &&
+    [ "$(service_pid || :)" = "$before_pid" ] || exit 75
+case "$route_before" in ok) route || exit 75;; bad) if route; then exit 75; fi;; esac
+if [ "$reason" != service ]; then owns_listener "$before_pid" || exit 75; fi
+[ ! -L "$record" ] && [ ! -d "$record" ] || exit 2
+stage="$(mktemp "$runtime/dnsproxy-health.XXXXXX")" || exit 2
+printf '%s\n' "result=$result" "reason=$reason" "revision=$start_revision" "checked_at=$(date +%s)" \
+    "proxy_udp=$proxy_udp" "proxy_tcp=$proxy_tcp" "router_udp=$router_udp" "router_tcp=$router_tcp" > "$stage"
+mv -f "$stage" "$record"
+stage=''
+[ "$result" = ok ]
+EOF_DP_HEALTH
+    cat > "$_dc_stage/dns-manager-dnsproxy-health.init" <<'EOF_DP_HEALTH_INIT'
+#!/bin/sh /etc/rc.common
+# DNS_MANAGER_DNSPROXY_HEALTH=1
+USE_PROCD=1
+START=99
+STOP=10
+WORKER=/usr/lib/dns-manager-luci/dnscrypt/dns-manager-dnsproxy-health.sh
+start_service() {
+    [ -x "$WORKER" ] || return 1
+    [ "$(cat /etc/dns-manager/config/dnscrypt-engine 2>/dev/null)" = dnsproxy ] &&
+        [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null)" = dnsproxy ] || return 0
+    procd_open_instance manager
+    procd_set_param command /bin/sh "$WORKER" monitor
+    procd_set_param respawn 3600 30 3
+    procd_set_param term_timeout 12
+    procd_close_instance
+}
+EOF_DP_HEALTH_INIT
+    _dc_names="dns-manager-dnscrypt-source.sh dns-manager-dnscrypt-catalog-update.sh dns-manager-watchdog-common.sh dns-manager-doh-stamp.sh dns-manager-dnscrypt-config.sh dns-manager-dnscrypt-pool.sh dns-manager-dnscrypt-pool-apply.sh dns-manager-dnscrypt-profile.sh dns-manager-dnscrypt-profile-apply.sh dns-manager-dnscrypt-dnsmasq.sh dns-manager-engine-services.sh dns-manager-device-detach.sh dns-manager-engine-switch.sh dns-manager-dnscrypt.init dns-manager-dnsproxy.sh dns-manager-dnsproxy.init dns-manager-dnsproxy-health.sh dns-manager-dnsproxy-health.init"
     for _dc_name in $_dc_names; do
         sh -n "$_dc_stage/$_dc_name"
     done
@@ -3261,7 +3454,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.196"
+SELF_VERSION="3.30.197"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -8848,8 +9041,8 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.196
-var dmUiLoadedVersion='3.30.196';
+// DNS Manager LuCI common module version: 3.30.197
+var dmUiLoadedVersion='3.30.197';
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -11439,6 +11632,38 @@ function dnsproxyAction(root,st,d){
     });
   },active?'Применить':'Переключить');
 }
+function dnsproxyHealthControls(root,st,busy){
+  var enabled=Number(st.dnsproxy_health_auto)===1;
+  var stamp=Number(st.dnsproxy_health_time||0), age=Date.now()/1000-stamp;
+  var code=String(st.dnsproxy_health_result||'');
+  var reason=String(st.dnsproxy_health_reason||'');
+  var labels={service:'Процесс или локальный порт недоступен',route:'Роутер не направляет DNS в dnsproxy',proxy:'dnsproxy не ответил по UDP или TCP',router:'DNS роутера не ответил по UDP или TCP'};
+  var info=E('div',{'class':'dm-mini','role':'status','aria-live':'polite'},stamp?(age>600?'Данные устарели. ':code==='ok'?'DNS отвечает по UDP и TCP. ':(labels[reason]||'DNS не прошёл проверку')+'. ')+new Date(stamp*1000).toLocaleTimeString():'DNS ещё не проверен.');
+  var action=btn('Проверить DNS сейчас','cbi-button-neutral',function(){
+    action.disabled=true;toggle.disabled=true;
+    info.textContent='Проверяю DNS роутера и dnsproxy…';
+    callSystemDnsTest().then(function(r){
+      if(r&&r.output)info.textContent=r.output;
+      if(r&&r.dnsproxy_health_time) {
+        st.dnsproxy_health_time=r.dnsproxy_health_time;
+        st.dnsproxy_health_result=r.dnsproxy_health_result;
+        st.dnsproxy_health_reason=r.dnsproxy_health_reason;
+      }
+    }).catch(function(e){info.textContent=withRpcError('Не удалось проверить DNS.',e);}).finally(function(){action.disabled=busy;toggle.disabled=busy;});
+  },{disabled:busy});
+  var toggle=btn(enabled?'Выключить автопроверку':'Включить автопроверку','cbi-button-neutral',function(){
+    var next=enabled?0:1;action.disabled=true;toggle.disabled=true;
+    callSetting('dnsproxy_health',next).then(function(r){
+      if(!r||!r.ok)throw new Error(r&&r.error||'Настройка не сохранена.');
+      st.dnsproxy_health_auto=next;
+      renderDoH(root,st);
+    }).catch(function(e){info.textContent=withRpcError('Не удалось изменить автопроверку.',e);action.disabled=busy;toggle.disabled=busy;});
+  },{disabled:busy});
+  return E('div',{'class':'dm-dnsproxy-health'},[
+    E('div',{'class':'dm-mini'},'Проверяет DNS каждые 5 минут, не меняет серверы.'),
+    info,E('div',{'class':'dm-actions'},[action,toggle])
+  ]);
+}
 function dnsproxyEditor(root,st){
   var d=dnsproxyDraft(st),active=st.dnscrypt_engine==='dnsproxy',busy=!!state.busy||!!state.jobRunning;
   var input=E('textarea',{'class':'dm-input','style':'width:100%;max-width:100%;min-height:6em;resize:vertical;box-sizing:border-box','rows':4,'maxlength':4000,'spellcheck':'false','autocomplete':'off','aria-label':'Серверы dnsproxy','placeholder':'tls://dns.quad9.net\nquic://unfiltered.adguard-dns.com'});
@@ -11487,6 +11712,7 @@ function dnsproxyEditor(root,st){
   sync();
   return card('AdGuard dnsproxy',[
     active?row('Процесс',badge(Number(st.dnsproxy_running)===1?'dm-ok':'dm-bad',Number(st.dnsproxy_running)===1?'запущен':'остановлен')):null,
+    active?dnsproxyHealthControls(root,st,busy):null,
     E('div',{'class':'dm-actions'},[profile,mode]),hint,input,
     E('div',{'class':'dm-actions'},[check,apply]),note,
     currentRoute()!=='doh'&&state.engineNotice?E('div',{'class':'dm-inline-msg '+(state.engineNoticeType||'info')},state.engineNotice):null
@@ -16066,7 +16292,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.196
+// DNS Manager LuCI version: 3.30.197
 return view.extend({
   load: DM.load,
   render: DM.render,

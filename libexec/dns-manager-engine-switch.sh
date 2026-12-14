@@ -449,4 +449,13 @@ else
         echo 'Движок переключён. Выберите DNS-профиль.'
     fi
 fi
+if grep -Fqx '# DNS_MANAGER_DNSPROXY_HEALTH=1' "$init_dir/dns-manager-dnsproxy-health" 2>/dev/null; then
+    if [ "$target" = dnsproxy ]; then
+        if "$init_dir/dns-manager-dnsproxy-health" enabled >/dev/null 2>&1 && ! "$init_dir/dns-manager-dnsproxy-health" running >/dev/null 2>&1; then
+            "$init_dir/dns-manager-dnsproxy-health" start >/dev/null 2>&1 || echo 'Не удалось запустить автопроверку DNS.'
+        fi
+    else
+        "$init_dir/dns-manager-dnsproxy-health" stop >/dev/null 2>&1 || :
+    fi
+fi
 success=1

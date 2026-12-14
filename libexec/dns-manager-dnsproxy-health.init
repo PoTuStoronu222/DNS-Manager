@@ -1,0 +1,16 @@
+#!/bin/sh /etc/rc.common
+# DNS_MANAGER_DNSPROXY_HEALTH=1
+USE_PROCD=1
+START=99
+STOP=10
+WORKER=/usr/lib/dns-manager-luci/dnscrypt/dns-manager-dnsproxy-health.sh
+start_service() {
+    [ -x "$WORKER" ] || return 1
+    [ "$(cat /etc/dns-manager/config/dnscrypt-engine 2>/dev/null)" = dnsproxy ] &&
+        [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null)" = dnsproxy ] || return 0
+    procd_open_instance manager
+    procd_set_param command /bin/sh "$WORKER" monitor
+    procd_set_param respawn 3600 30 3
+    procd_set_param term_timeout 12
+    procd_close_instance
+}

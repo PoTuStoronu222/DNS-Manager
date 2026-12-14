@@ -248,6 +248,82 @@ dnscrypt_set_force() {
 job_write() { printf '%s=%s\n' "$1" "$2" >> "$JOB_DIR/profile/state"; }
 action_write() { printf '%s=%s\n' "$1" "$2" >> "$JOB_DIR/action/state"; }
 
+dnsproxy_health_owned() {
+    [ -f /etc/init.d/dns-manager-dnsproxy-health ] && [ ! -L /etc/init.d/dns-manager-dnsproxy-health ] &&
+        grep -Fqx '# DNS_MANAGER_DNSPROXY_HEALTH=1' /etc/init.d/dns-manager-dnsproxy-health
+}
+
+dnsproxy_health_fields() {
+    local state key value enabled=0
+    dnsproxy_health_owned && /etc/init.d/dns-manager-dnsproxy-health enabled >/dev/null 2>&1 && enabled=1
+    json_add_int dnsproxy_health_auto "$enabled"
+    state="$(sh "$HELPERS/dns-manager-dnsproxy-health.sh" status 2>/dev/null || :)"
+    while IFS='=' read -r key value; do
+        case "$key:$value" in
+            result:ok|result:failed|reason:none|reason:service|reason:proxy|reason:router|reason:route)
+                json_add_string "dnsproxy_health_$key" "$value";;
+            checked_at:*)
+                case "$value" in ''|*[!0-9]*) ;; *) json_add_int dnsproxy_health_time "$value";; esac;;
+        esac
+    done <<EOF_DP_HEALTH_FIELDS
+$state
+EOF_DP_HEALTH_FIELDS
+}
+
+dnsproxy_health_manual() {
+    local rc=0 output
+    sh "$HELPERS/dns-manager-dnsproxy-health.sh" check >/dev/null 2>&1 || rc=$?
+    case "$rc" in
+        0) output='DNS роутера и dnsproxy ответили по UDP и TCP.';;
+        1) output='DNS не прошёл контрольную проверку. Настройки не изменены.';;
+        75) output='Идёт другая проверка или меняется конфигурация. Повторите позже.';;
+        *) output='Не удалось запустить проверку dnsproxy.';;
+    esac
+    . /usr/share/libubox/jshn.sh
+    json_init
+    if [ "$rc" = 0 ] && [ "$(cat "$ENGINE_FILE" 2>/dev/null || :)" = dnsproxy ]; then json_add_boolean ok 1; else json_add_boolean ok 0; fi
+    json_add_string output "$output"
+    dnsproxy_health_fields
+    json_dump
+}
+
+dnsproxy_health_set() (
+    local enable="$1" init=/etc/init.d/dns-manager-dnsproxy-health staged=''
+    case "$enable" in 0|1) ;; *) error 'Неверное значение автопроверки'; return;; esac
+    mkdir -p "$RUNTIME_DIR" || { error 'Не удалось подготовить автопроверку'; return; }
+    exec 9>"$RUNTIME_DIR/engine-switch-start.lock" || { error 'Не удалось подготовить автопроверку'; return; }
+    flock -n 9 || { error 'Сейчас запускается переключение движка'; return; }
+    local p s
+    p="$JOB_DIR/engine/state"
+    s="$(sed -n 's/^status=//p' "$p" 2>/dev/null | tail -1)"
+    [ "$s" != running ] && [ "$(cat "$ENGINE_FILE" 2>/dev/null)" = dnsproxy ] || {
+        error 'Сейчас переключается движок'; return;
+    }
+    if [ -e "$init" ] || [ -L "$init" ]; then
+        dnsproxy_health_owned || { error 'Обнаружена чужая служба автопроверки'; return; }
+    elif [ "$enable" = 1 ]; then
+        staged="$(mktemp /etc/init.d/.dm-health.XXXXXX)" || { error 'Не удалось установить автопроверку'; return; }
+        trap '[ -z "$staged" ] || rm -f "$staged"' EXIT
+        trap 'exit 1' INT TERM HUP
+        if ! cp "$HELPERS/dns-manager-dnsproxy-health.init" "$staged" ||
+           ! chmod 0755 "$staged" || ! mv -f "$staged" "$init"; then
+            error 'Не удалось установить автопроверку'; return
+        fi
+        staged=''
+    fi
+    if [ "$enable" = 1 ]; then
+        if ! "$init" enable >/dev/null 2>&1 || ! "$init" start >/dev/null 2>&1; then
+            "$init" disable >/dev/null 2>&1 || :
+            error 'Не удалось запустить автопроверку'; return
+        fi
+    elif dnsproxy_health_owned; then
+        if ! "$init" disable >/dev/null 2>&1 || ! "$init" stop >/dev/null 2>&1; then
+            error 'Не удалось остановить автопроверку'; return
+        fi
+    fi
+    printf '{"ok":true}\n'
+)
+
 dnsproxy_status() {
     local method="$1" base extra pool running=0 tag value hash mode profile
     pool="$CONFIG_DIR/dnsproxy.pool"
@@ -280,6 +356,7 @@ dnsproxy_status() {
     json_add_string dnsproxy_profile "${profile:-custom}"
     hash="$(sha256sum "$pool" 2>/dev/null | cut -d' ' -f1)"
     json_add_string dnsproxy_revision "$hash"
+    dnsproxy_health_fields
     extra=$(json_dump)
     printf '%s,%s\n' "${base%\}}" "${extra#\{}"
 }
@@ -288,10 +365,13 @@ dnsproxy_dispatch() {
     local input key
     case "${2:-}" in
         status|doh_status|network_status|time_status) dnsproxy_status "$2" ;;
+        system_dns_test) dnsproxy_health_manual ;;
         set_setting)
             input=$(cat)
             key="$(printf '%s' "$input" | jsonfilter -e '@.name' 2>/dev/null)"
-            if [ "$key" = hdp_query_log ]; then
+            if [ "$key" = dnsproxy_health ]; then
+                dnsproxy_health_set "$(printf '%s' "$input" | jsonfilter -e '@.enabled' 2>/dev/null)"
+            elif [ "$key" = hdp_query_log ]; then
                 printf '%s' "$input" | "$LEGACY" "$@"
             else error 'Эта настройка недоступна для dnsproxy'; fi ;;
         diagnose_domain|runtime|connectivity|page_meta|catalog|lan_devices|set_device_dns|job|job_status|multi|set_ntp|update_check|update_catalog|uninstall|uninstall_status|log|test_system|set_cache)
@@ -1259,7 +1339,7 @@ case "${1:-}" in
     refresh_regional) regional_worker refresh 1 ;;
     list) exec "$LEGACY" list ;;
     call)
-        if [ "${2:-}" != switch_engine ] && [ "${2:-}" != system_dns_test ] && [ "$(cat "$ENGINE_FILE" 2>/dev/null)" = dnsproxy ]; then
+        if [ "${2:-}" != switch_engine ] && [ "$(cat "$ENGINE_FILE" 2>/dev/null)" = dnsproxy ]; then
             dnsproxy_dispatch "$@"
             exit 0
         fi

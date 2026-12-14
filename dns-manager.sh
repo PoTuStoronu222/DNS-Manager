@@ -6,7 +6,7 @@ if [ -t 0 ] && [ ! -t 1 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
     exec </dev/tty >/dev/tty 2>&1
 fi
 MANAGER_PATH="/usr/bin/dns-manager"
-VERSION="4.51.29"
+VERSION="4.51.30"
 # 3.86: make LuCI the primary interface and preserve external DNS on removal.
 # 3.85: revalidate Watchdog settings before recovery.
 # 3.84: cap DNS catalog test concurrency by total RAM on small routers.
@@ -5838,6 +5838,12 @@ uninstall_manager_impl() {
     fi
     if [ -f /etc/hotplug.d/iface/95-dns-manager-regional ] && grep -Fqx '# DNS_MANAGER_REGIONAL_HOOK=1' /etc/hotplug.d/iface/95-dns-manager-regional; then
         rm -f /etc/hotplug.d/iface/95-dns-manager-regional || { release_mutation_lock; return 1; }
+    fi
+    if [ -f /etc/init.d/dns-manager-dnsproxy-health ] && [ ! -L /etc/init.d/dns-manager-dnsproxy-health ] &&
+       grep -Fqx '# DNS_MANAGER_DNSPROXY_HEALTH=1' /etc/init.d/dns-manager-dnsproxy-health; then
+        /etc/init.d/dns-manager-dnsproxy-health stop >/dev/null 2>&1 || :
+        /etc/init.d/dns-manager-dnsproxy-health disable >/dev/null 2>&1 &&
+            rm -f /etc/init.d/dns-manager-dnsproxy-health || { release_mutation_lock; return 1; }
     fi
     if [ -f /etc/init.d/dns-manager-dnsproxy ] && grep -Fqx '# DNS_MANAGER_DNSPROXY_SERVICE=1' /etc/init.d/dns-manager-dnsproxy; then
         rm -f /etc/init.d/dns-manager-dnsproxy || { release_mutation_lock; return 1; }
