@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.190
+# Version: 3.30.191
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.190"
+VERSION="3.30.191"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2670,7 +2670,7 @@ EOF_MENU
     },
     "write": {
       "ubus": {
-        "dns_manager": [ "dnscrypt_latencies", "dnscrypt_cancel", "test_page", "test_page_cancel", "switch_engine", "set_profile", "set_regional", "reset_dns", "set_slot", "set_slot_domains", "set_dns_query_mode", "set_slot_order", "set_device_dns", "set_cache", "save_local_dns_record", "delete_local_dns_record", "add_custom_dns", "delete_custom_dns", "set_setting", "set_bootstrap", "set_watchdog_setting", "set_watchdog_settings", "set_ntp", "set_test_age", "test_all", "test_current", "test_one", "test_system", "test_combined", "update", "update_manager", "update_hdp", "update_catalog", "update_all", "update_background", "uninstall" ]
+        "dns_manager": [ "probe_upstream", "dnscrypt_latencies", "dnscrypt_cancel", "test_page", "test_page_cancel", "switch_engine", "set_profile", "set_regional", "reset_dns", "set_slot", "set_slot_domains", "set_dns_query_mode", "set_slot_order", "set_device_dns", "set_cache", "save_local_dns_record", "delete_local_dns_record", "add_custom_dns", "delete_custom_dns", "set_setting", "set_bootstrap", "set_watchdog_setting", "set_watchdog_settings", "set_ntp", "set_test_age", "test_all", "test_current", "test_one", "test_system", "test_combined", "update", "update_manager", "update_hdp", "update_catalog", "update_all", "update_background", "uninstall" ]
       }
     }
   }
@@ -2713,7 +2713,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.190"
+SELF_VERSION="3.30.191"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -4534,6 +4534,131 @@ diagnose_reverse_dns_json() {
     printf ',"answer":'; json_quote "$ptr"
     printf '}\n'
 }
+
+# Preview runs an independent probe without touching dnsmasq, UCI, or the active engine.
+advanced_upstream_parse() (
+    local input="$1" scheme authority suffix host port key default normalized
+    [ "${#input}" -gt 0 ] && [ "${#input}" -le 640 ] || return 1
+    case "$input" in *[![:graph:]]*|*'@'*|*'?'*|*'#'*|*'\'*|*'|'*) return 1;; esac
+    case "$input" in
+        sdns://*)
+            suffix=${input#sdns://}
+            case "$suffix" in ''|*[!A-Za-z0-9_-]*) return 1;; esac
+            [ "${#suffix}" -ge 12 ] || return 1
+            printf '%s|%s' stamp "$input"
+            return ;;
+        *://*)
+            scheme=${input%%://*}; authority=${input#*://} ;;
+        *) scheme=udp; authority=$input ;;
+    esac
+    case "$scheme" in https|h3) default=443;; tls|quic) default=853;; udp|tcp) default=53;; *) return 1;; esac
+    case "$authority" in
+        */*) suffix=/${authority#*/}; authority=${authority%%/*} ;;
+        *) suffix='' ;;
+    esac
+    if [ "$scheme" = https ] || [ "$scheme" = h3 ]; then
+        [ -n "$suffix" ] || suffix='/dns-query'
+        case "$suffix" in *[!A-Za-z0-9._~/%!\$\&\'\(\)\*\+,\;=:-]*) return 1;; esac
+    else
+        [ -z "$suffix" ] || return 1
+    fi
+    [ -n "$authority" ] || return 1
+    port=$default
+    case "$authority" in
+        \[*)
+            case "$authority" in *\]*) ;; *) return 1;; esac
+            host=${authority#\[}; host=${host%%\]*}
+            case "${authority#*\]}" in '') ;; :*) port=${authority##*:};; *) return 1;; esac
+            [ "$authority" = "[$host]" ] || [ "$authority" = "[$host]:$port" ] || return 1
+            case "$host" in ''|*[!0-9a-fA-F:.]*) return 1;; esac
+            key="$(local_dns_ip_key "$host")"
+            case "$key" in 6/0:0:0:0:0:0:0:0) return 1;; 6/*) ;; *) return 1;; esac
+            normalized="[$host]" ;;
+        *:*:*)
+            # Only a plain address can omit IPv6 brackets. A URL must be unambiguous.
+            [ "$input" = "$authority" ] || return 1
+            case "$authority" in *[!0-9a-fA-F:.]*) return 1;; esac
+            key="$(local_dns_ip_key "$authority")"
+            case "$key" in 6/0:0:0:0:0:0:0:0) return 1;; 6/*) ;; *) return 1;; esac
+            normalized="[$authority]" ;;
+        *)
+            host=${authority%%:*}
+            [ "$host" = "$authority" ] || port=${authority##*:}
+            case "$host" in ''|*[!A-Za-z0-9.-]*) return 1;; esac
+            case "$host" in
+                *[!0-9.]*) printf '%s\n' "$host" | LC_ALL=C awk '
+                    {sub(/[.]$/,""); if(length($0)<1||length($0)>253) exit 1
+                     n=split($0,a,/[.]/); for(i=1;i<=n;i++) if(length(a[i])>63||a[i]!~/^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$/) exit 1}
+                    ' || return 1 ;;
+                *) key="$(local_dns_ip_key "$host")"; [ "$key" = "4/$host" ] && [ "$host" != 0.0.0.0 ] || return 1 ;;
+            esac
+            normalized=$host ;;
+    esac
+    case "$port" in ''|*[!0-9]*) return 1;; esac
+    [ "${#port}" -le 5 ] && [ "$port" -gt 0 ] && [ "$port" -le 65535 ] || return 1
+    printf '%s|%s://%s:%s%s' "$scheme" "$scheme" "$normalized" "$port" "$suffix"
+)
+probe_upstream_owned_udp() {
+    local proc="$1" port="$2" hex node fd
+    hex="$(printf '%04X' "$port")"
+    node="$(awk -v a="0100007F:$hex" '$2==a {print $10; exit}' /proc/net/udp)"
+    [ -n "$node" ] || return 1
+    for fd in /proc/"$proc"/fd/*; do
+        [ "$(readlink "$fd" 2>/dev/null)" = "socket:[$node]" ] && return 0
+    done
+    return 1
+}
+probe_upstream_json() (
+    local raw parsed protocol addr bin available temp pid p i start end ms
+    raw="$(jget upstream)"
+    parsed="$(advanced_upstream_parse "$raw")" || { json_error 'Адрес не распознан. Для IPv6 с портом используйте квадратные скобки.'; return; }
+    protocol=${parsed%%|*}; addr=${parsed#*|}
+    bin="$(command -v dnsproxy 2>/dev/null)" || { json_error 'Для этой проверки нужен пакет dnsproxy.'; return; }
+    command -v dig >/dev/null 2>&1 || { json_error 'Для этой проверки нужен пакет bind-dig.'; return; }
+    available="$(awk '/^MemAvailable:/{print $2}' /proc/meminfo)"
+    case "$available" in ''|*[!0-9]*) available=0;; esac
+    [ "$available" -ge 32000 ] || { json_error 'Недостаточно свободной памяти для отдельной проверки. Текущий DNS не изменён.'; return; }
+    mkdir -p "$RUNTIME_DIR" || { json_error 'Не удалось создать временное состояние проверки.'; return; }
+    command -v flock >/dev/null 2>&1 || { json_error 'Для безопасного запуска проверки нужен flock.'; return; }
+    umask 077
+    exec 9>"$RUNTIME_DIR/upstream-probe.lock"
+    flock -n 9 || { json_error 'Уже идёт проверка другого DNS-сервера.'; return; }
+    pid=''; temp=''
+    probe_finish() {
+        trap - EXIT HUP INT TERM
+        if [ -n "$pid" ]; then
+            kill "$pid" 2>/dev/null || :
+            wait "$pid" 2>/dev/null || :
+        fi
+        [ -z "$temp" ] || { rm -f -- "$temp/wire"; rmdir "$temp" 2>/dev/null || :; }
+    }
+    trap probe_finish EXIT
+    trap 'exit 1' HUP INT TERM
+    umask 077
+    temp="$(mktemp -d "$RUNTIME_DIR/upstream-probe.XXXXXX")" || { json_error 'Не удалось создать временное состояние проверки.'; return; }
+    p=$(( 15500 + $$ % 400 ))
+    # The kernel is authoritative: never query a port belonging to another process.
+    GOMAXPROCS=2 GOMEMLIMIT=24MiB "$bin" -l 127.0.0.1 -p "$p" -u "$addr" -b 127.0.0.1:53 --timeout=4s </dev/null >/dev/null 2>&1 9>&- &
+    pid=$!
+    i=0
+    until probe_upstream_owned_udp "$pid" "$p"; do
+        if ! kill -0 "$pid" 2>/dev/null || [ "$i" -ge 3 ]; then
+            json_error 'dnsproxy не запустил проверку. Проверьте формат адреса и версию пакета.'
+            return
+        fi
+        i=$((i+1)); sleep 1
+    done
+    start="$(date +%s)"
+    dig -r +notcp +ignore +noedns +time=5 +tries=1 "@127.0.0.1" -p "$p" example.org A > "$temp/wire" 2>/dev/null || :
+    if ! awk '/status: NOERROR[, ]/{ok=1} /^example[.]org[.][[:space:]]/ && $4=="A" && $5~/^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$/ {answer=1} END{exit !(ok&&answer)}' "$temp/wire"; then
+        json_error 'Нет рабочего DNS-ответа от этого сервера. Другой протокол автоматически не подставлялся.'
+        return
+    fi
+    end="$(date +%s)"
+    ms="$(awk '$1==";;" && $2=="Query" && $3=="time:" && $4~/^[0-9]+$/ {print $4; exit}' "$temp/wire")"
+    if [ -z "$ms" ]; then ms=$(( (end-start)*1000 )); fi
+    printf '{"ok":true,"protocol":"%s","latency_ms":%s}\n' "$protocol" "$ms"
+)
 
 diagnose_domain_json() {
     local domain qtype answer rc outcome rcode lookup slot names item rules explain engine id label
@@ -7975,13 +8100,14 @@ case "${1:-}" in
     mutation_worker) mutation_worker "$2" "$3" "$4";;
     test_worker) test_worker "$2" "$3";;
     list)
-        printf '{"diagnose_domain":{"domain":"String","qtype":"String"},"local_dns_records":{},"save_local_dns_record":{"name":"String","ip":"String","expected":"String","type":"String","target":"String"},"delete_local_dns_record":{"name":"String","ip":"String","type":"String","target":"String"},"status":{},"runtime":{"flow":0},"connectivity":{},"doh_status":{},"network_status":{"path":0},"lan_devices":{},"set_device_dns":{"mac":"String","slots":"String"},"set_cache":{"total":0,"ttl":0},"time_status":{},"page_meta":{},"catalog":{"category":"String","offset":0,"limit":0,"only_ok":0},"update_check":{"force":0},"update":{},"update_manager":{},"update_hdp":{},"update_catalog":{},"update_all":{},"update_background":{},"test_combined":{},"switch_engine":{"target_engine":"String","mode":"String"},"dnscrypt_test":{},"dnscrypt_latencies":{"ids":"String"},"dnscrypt_cancel":{},"test_page":{"ids":"String"},"test_page_cancel":{},"dnscrypt_log":{},"system_dns_test":{},"set_profile":{"profile":"String"},"set_regional":{"enabled":0},"reset_dns":{"mode":"String"},"uninstall":{},"uninstall_status":{},"set_slot":{"slot":"String","id":"String","expected":"String"},"set_slot_domains":{"slot":"String","domains":"String","use_general":0},"set_dns_query_mode":{"mode":"String"},"set_slot_order":{"order":"String","expected":"String"},"add_custom_dns":{"name":"String","url":"String","protocol":"String"},"delete_custom_dns":{"id":"String"},"set_setting":{"name":"String","enabled":0},"set_bootstrap":{"mode":"String","addresses":"String","preset_ids":"String","extra_addresses":"String"},"set_watchdog_setting":{"name":"String","value":0},"set_watchdog_settings":{"interval":0,"threshold":0,"repair_cooldown":0,"max_restarts":0,"guard_interval":0},"set_ntp":{"preset":"String"},"set_test_age":{"category":"String","hours":0},"test_all":{},"test_current":{},"test_one":{"id":"String"},"test_system":{},"job":{"id":"String"},"job_status":{"id":"String"},"multi":{"calls":"String"},"log":{"lines":0,"search":"String","grouped":"String","view":"String"}}\n'
+        printf '{"probe_upstream":{"upstream":"String"},"diagnose_domain":{"domain":"String","qtype":"String"},"local_dns_records":{},"save_local_dns_record":{"name":"String","ip":"String","expected":"String","type":"String","target":"String"},"delete_local_dns_record":{"name":"String","ip":"String","type":"String","target":"String"},"status":{},"runtime":{"flow":0},"connectivity":{},"doh_status":{},"network_status":{"path":0},"lan_devices":{},"set_device_dns":{"mac":"String","slots":"String"},"set_cache":{"total":0,"ttl":0},"time_status":{},"page_meta":{},"catalog":{"category":"String","offset":0,"limit":0,"only_ok":0},"update_check":{"force":0},"update":{},"update_manager":{},"update_hdp":{},"update_catalog":{},"update_all":{},"update_background":{},"test_combined":{},"switch_engine":{"target_engine":"String","mode":"String"},"dnscrypt_test":{},"dnscrypt_latencies":{"ids":"String"},"dnscrypt_cancel":{},"test_page":{"ids":"String"},"test_page_cancel":{},"dnscrypt_log":{},"system_dns_test":{},"set_profile":{"profile":"String"},"set_regional":{"enabled":0},"reset_dns":{"mode":"String"},"uninstall":{},"uninstall_status":{},"set_slot":{"slot":"String","id":"String","expected":"String"},"set_slot_domains":{"slot":"String","domains":"String","use_general":0},"set_dns_query_mode":{"mode":"String"},"set_slot_order":{"order":"String","expected":"String"},"add_custom_dns":{"name":"String","url":"String","protocol":"String"},"delete_custom_dns":{"id":"String"},"set_setting":{"name":"String","enabled":0},"set_bootstrap":{"mode":"String","addresses":"String","preset_ids":"String","extra_addresses":"String"},"set_watchdog_setting":{"name":"String","value":0},"set_watchdog_settings":{"interval":0,"threshold":0,"repair_cooldown":0,"max_restarts":0,"guard_interval":0},"set_ntp":{"preset":"String"},"set_test_age":{"category":"String","hours":0},"test_all":{},"test_current":{},"test_one":{"id":"String"},"test_system":{},"job":{"id":"String"},"job_status":{"id":"String"},"multi":{"calls":"String"},"log":{"lines":0,"search":"String","grouped":"String","view":"String"}}\n'
         ;;
     call)
         case "${2:-}" in
             local_dns_records) local_record_list_json;;
             save_local_dns_record) INPUT="$(cat 2>/dev/null || true)"; local_record_change_json save;;
             delete_local_dns_record) INPUT="$(cat 2>/dev/null || true)"; local_record_change_json remove;;
+            probe_upstream) INPUT="$(cat 2>/dev/null || true)"; probe_upstream_json;;
             diagnose_domain) INPUT="$(cat 2>/dev/null || true)"; diagnose_domain_json;;
             status) INPUT="$(cat 2>/dev/null || true)"; status_json;;
             doh_status) doh_status_json;;
@@ -8029,7 +8155,7 @@ if [ "${1:-}" = call ] && { [ "${2:-}" = switch_engine ] || [ "${2:-}" = system_
     exec /usr/lib/dns-manager-luci/backend-dnscrypt.sh "$@"
 fi
 if [ "${1:-}" = call ]; then
-    case "${2:-}" in local_dns_records|save_local_dns_record|delete_local_dns_record)
+    case "${2:-}" in probe_upstream|local_dns_records|save_local_dns_record|delete_local_dns_record)
         exec /usr/lib/dns-manager-luci/backend.sh "$@" ;;
     esac
 fi
@@ -8063,8 +8189,8 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.190
-var dmUiLoadedVersion='3.30.190';
+// DNS Manager LuCI common module version: 3.30.191
+var dmUiLoadedVersion='3.30.191';
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -8083,6 +8209,7 @@ function dmRpc(o){
 var callStatus = dmRpc({ object:'dns_manager', method:'status', params:['detail'], expect:{} });
 var callDohStatus = dmRpc({ object:'dns_manager', method:'doh_status', expect:{} });
 var callNetworkStatus = dmRpc({ object:'dns_manager', method:'network_status', params:['path'], expect:{} });
+var callProbeUpstream = dmRpc({ object:'dns_manager', method:'probe_upstream', params:['upstream'], expect:{} });
 var callDiagnoseDomain = dmRpc({ object:'dns_manager', method:'diagnose_domain', params:['domain','qtype'], expect:{} });
 var callLocalRecords = dmRpc({ object:'dns_manager', method:'local_dns_records', expect:{} });
 var callSaveLocalRecord = dmRpc({ object:'dns_manager', method:'save_local_dns_record', params:['name','ip','expected','type','target'], expect:{} });
@@ -10586,6 +10713,35 @@ function currentDnsCheckNotice(test){
     (test.status==='UNKNOWN'?'Результат проверки пока неизвестен.':test.total===0?'Текущих DNS для проверки нет.':'Проверка текущих DNS завершилась с ошибками.');
   return E('div',{'class':'dm-inline-msg dm-current-test-notice '+(running||success?'info':'error')},[message]);
 }
+function advancedUpstreamPanel(){
+  var input=E('input',{'class':'dm-input','type':'text','maxlength':'640','autocomplete':'off','spellcheck':'false','aria-label':'Адрес DNS-сервера','placeholder':'Например, tls://dns.google'});
+  var feedback=E('div',{'role':'status','aria-live':'polite'});
+  var button=btn('Проверить сервер','cbi-button-action',run);
+  var pending=false;
+  function show(message,type){
+    feedback.textContent=message;
+    feedback.className='dm-inline-msg '+type;
+  }
+  function run(){
+    if(pending)return;
+    var upstream=String(input.value||'').trim();
+    if(!upstream){show('Введите адрес DNS-сервера.','error');input.focus();return;}
+    pending=true;button.disabled=true;input.disabled=true;button.setAttribute('aria-busy','true');
+    show('Проверяю ответ через dnsproxy…','info');
+    callProbeUpstream(upstream).then(function(r){
+      if(r&&r.ok){show('DNS отвечает · '+r.latency_ms+' мс','ok');return;}
+      show(r&&r.error||'Не удалось проверить DNS.','error');
+    }).catch(function(){show('Роутер не вернул результат проверки.','error');}).finally(function(){
+      pending=false;button.disabled=false;input.disabled=false;button.removeAttribute('aria-busy');
+    });
+  }
+  input.addEventListener('keydown',function(ev){if(ev.key==='Enter'){ev.preventDefault();run();}});
+  input.addEventListener('input',function(){feedback.textContent='';feedback.className='';});
+  return foldSection('dnsproxy-preview','AdGuard dnsproxy · тест протоколов',E('div',{},[
+    E('p',{'class':'dm-mini'},'IPv4/IPv6, UDP, TCP, DoT, DoQ, DoH, DoH3 и DNS-штампы. Проверяется один сервер; DNS устройств не меняется.'),
+    E('div',{'class':'dm-actions dm-diagnostic-controls'},[input,button]),feedback
+  ]),'dm-advanced-dns-preview');
+}
 function renderDoH(root,st){
   var e=root.querySelector('#dm-doh');if(!e)return;e.innerHTML='';
   var uninstall=root.querySelector('#dm-uninstall');
@@ -10608,6 +10764,7 @@ function renderDoH(root,st){
     ]),
     state.engineNotice&&!(state.engineNoticeType==='setup'&&(engine==='dnscrypt-proxy2'?yes(st.dnscrypt_running):st.doh==='yes'))?E('div',{'class':'dm-inline-msg '+(state.engineNoticeType==='setup'?'info':state.engineNoticeType||'info')+(state.busy&&state.engineNoticeType==='info'?' dm-pending':''),'role':state.busy&&state.engineNoticeType==='info'?'status':null},state.engineNotice):null
   ].filter(Boolean)));
+  e.appendChild(state.advancedUpstreamPanel||(state.advancedUpstreamPanel=advancedUpstreamPanel()));
   resumeEngine(root);
   if(engine==='none'){
     return;
@@ -15019,7 +15176,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.190
+// DNS Manager LuCI version: 3.30.191
 return view.extend({
   load: DM.load,
   render: DM.render,

@@ -21,3 +21,6 @@ jobs:
 
       - name: Verify DoH IPv6 URLs and literal routing
         run: sh tests/doh-ipv6-test.sh
+
+      - name: Verify the isolated dnsproxy preview
+        run: sh tests/dnsproxy-preview-test.sh
