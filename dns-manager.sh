@@ -6,7 +6,7 @@ if [ -t 0 ] && [ ! -t 1 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
     exec </dev/tty >/dev/tty 2>&1
 fi
 MANAGER_PATH="/usr/bin/dns-manager"
-VERSION="4.51.28"
+VERSION="4.51.29"
 # 3.86: make LuCI the primary interface and preserve external DNS on removal.
 # 3.85: revalidate Watchdog settings before recovery.
 # 3.84: cap DNS catalog test concurrency by total RAM on small routers.
@@ -6641,6 +6641,16 @@ package_owner_remove_owned() {
         [ -n "$_pkg" ] || continue
         case "$_pkg" in
             *[!A-Za-z0-9._+:-]*) continue ;;
+            dnsproxy)
+                # Retain if a stock service or modified config has since been adopted.
+                [ -f "$CFG_DIR/dnsproxy-package.sha256" ] &&
+                    [ "$(sha256sum /etc/config/dnsproxy 2>/dev/null)" = "$(cat "$CFG_DIR/dnsproxy-package.sha256")" ] &&
+                    [ "$(uci -q get dnsproxy.global.enabled 2>/dev/null)" = 0 ] &&
+                    [ -z "$(uci -q changes dnsproxy 2>/dev/null)" ] || continue
+                if /etc/init.d/dnsproxy enabled >/dev/null 2>&1 ||
+                   /etc/init.d/dnsproxy running >/dev/null 2>&1 ||
+                   pidof dnsproxy >/dev/null 2>&1; then continue; fi
+                ;;
             https-dns-proxy|luci-app-https-dns-proxy)
                 # Keep the package if any resolver sections remain: another
                 # service or the administrator may still depend on them.

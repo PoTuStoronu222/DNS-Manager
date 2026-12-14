@@ -157,3 +157,21 @@ assert(deviceWarning('https-dns-proxy', 1));
 assert(!deviceWarning('https-dns-proxy', 0));
 assert(!deviceWarning('dnscrypt-proxy2', 1));
 console.log('PASS: device DNS warning follows active Steer interception');
+
+{
+  const c={state:{}};
+  vm.createContext(c);
+  vm.runInContext(section('function dnsproxyDraft(', 'function dnsproxyLines('),c);
+  for (const profile of ['bypass','clean','security','privacy','adblock','family','custom']) {
+    const st={dnscrypt_engine:'dnsproxy',dnsproxy_revision:'rev-'+profile,dnsproxy_profile:profile,dnsproxy_servers:['https://dns.test:443/dns-query']};
+    const draft=c.dnsproxyDraft(st);
+    assert.equal(draft.profile,profile);
+    assert.equal(draft.oldProfile,profile);
+    draft.profile='draft';
+    assert.equal(c.dnsproxyDraft(st).profile,'draft');
+    c.state.dpDraft=null; // simulate reload
+    assert.equal(c.dnsproxyDraft(st).profile,profile);
+  }
+  assert.equal(c.dnsproxyDraft({dnscrypt_engine:'dnscrypt-proxy2'}).profile,'custom');
+  console.log('dnsproxy restores saved profile and preserves unsaved selections');
+}

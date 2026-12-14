@@ -93,3 +93,41 @@ switch_restore_previous
 [ "$(paste -sd' ' "$d/restored")" = 'stop enable start' ]
 [ ! -e "$d/must-not-touch" ]
 echo 'OK: pool change rollback restores the old service and leaves other services alone'
+
+# Package install has its own explicit path; exercise native commands with
+# isolated filesystem and simulated package/service state.
+grep -Fq 'if [ "$mode" = install ]; then' libexec/dns-manager-engine-switch.sh
+grep -Fq "callSwitchEngine('dnsproxy','install'" dns-manager-luci.sh
+(
+   sed "s|/etc/config/dnsproxy|$d/native.conf|g" libexec/dns-manager-dnsproxy.sh > "$d/native.sh"
+   . "$d/native.sh"
+   executable="$d/package"
+   package_is_installed(){ [ -f "$d/installed.$1" ]; }
+   package_owner_record_installed(){ echo "$1" >> "$d/owned"; }
+   uci(){ case "$2" in changes) :;; get) echo 0;; *) return 1;; esac; }
+   df(){ echo 'root 50000 100 49900 5% /'; }
+   apk(){
+      printf '%s\n' "$*" >> "$d/install-log"
+      [ "$1" = add ] && [ "$2" = dnsproxy ] || return 1
+      : > "$d/installed.dnsproxy"
+      : > "$d/native.conf"
+      printf '#!/bin/sh\nexit 0\n' > "$executable"
+      printf '#!/bin/sh\ncase "$1" in enabled) [ ! -e "%s/stopped" ];; disable) touch "%s/stopped";; *) exit 1;; esac\n' "$d" "$d" > "$init_dir/dnsproxy"
+      chmod +x "$init_dir/dnsproxy" "$executable"
+   }
+   PKG_MGR=apk
+   : > "$d/native.conf"
+   if dp_install_packages; then exit 1; fi
+   [ ! -e "$d/install-log" ]
+   rm "$d/native.conf"
+   dp_install_packages
+   dp_install_packages
+   [ "$(cat "$d/install-log")" = 'add dnsproxy' ]
+   [ "$(cat "$d/owned")" = dnsproxy ]
+   [ -s "$config_dir/dnsproxy-package.sha256" ] && [ -f "$d/stopped" ]
+   [ "$(cat "$engine_file")" = dnscrypt-proxy2 ]
+   rm -f "$d/owned"
+   dp_install_packages
+   [ ! -e "$d/owned" ]
+)
+echo 'OK: package-only confirmation, retained config, new ownership, idempotency'

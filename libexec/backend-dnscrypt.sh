@@ -298,7 +298,7 @@ switch_start() {
     target=$(printf '%s' "$input" | jsonfilter -e '@.target_engine' 2>/dev/null || true)
     case "$target" in https-dns-proxy|dnscrypt-proxy2|dnsproxy) ;; *) error 'Неверный DNS-движок'; return;; esac
     switch_mode=$(printf '%s' "$input" | jsonfilter -e '@.mode' 2>/dev/null || true)
-    case "$switch_mode" in '') switch_mode=verify;; verify|setup) ;; *) error 'Неверный режим переключения'; return;; esac
+    case "$switch_mode" in '') switch_mode=verify;; install) [ "$target" = dnsproxy ] || { error 'Пакет не поддерживается'; return; };; verify|setup) ;; *) error 'Неверный режим переключения'; return;; esac
     [ -x "$HELPERS/dns-manager-engine-switch.sh" ] || { error 'Файл переключения отсутствует'; return; }
     mkdir -p "$JOB_DIR/engine" "$RUNTIME_DIR" || { error 'Не удалось подготовить задачу'; return; }
     exec 9>"$RUNTIME_DIR/engine-switch-start.lock" || { error 'Не удалось подготовить блокировку'; return; }
@@ -309,7 +309,7 @@ switch_start() {
         error 'Переключение уже выполняется'; return
     fi
     ubus -t 5 call service delete "{\"name\":\"$SWITCH_SERVICE\"}" >/dev/null 2>&1 || true
-    if [ "$target" = dnsproxy ]; then
+    if [ "$target" = dnsproxy ] && [ "$switch_mode" != install ]; then
         [ "$switch_mode" = verify ] || { error 'Применение dnsproxy требует проверки'; return; }
         profile=$(printf '%s' "$input" | jsonfilter -e '@.profile' 2>/dev/null || :)
         strategy=$(printf '%s' "$input" | jsonfilter -e '@.strategy' 2>/dev/null || :)

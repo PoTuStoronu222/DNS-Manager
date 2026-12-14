@@ -135,3 +135,73 @@ dp_start() {
         [ "$(uci -q get 'dhcp.@dnsmasq[0].server')" = '127.0.0.1#15353' ] &&
         dp_own "$(dp_pid)" 15353 && dp_query 53 example.com +notcp && dp_query 53 example.net +tcp
 }
+# Explicit package-only operation. No engine selection, DNS routing, or firewall
+# edits. Never adopt an existing installation or a retained package config.
+dp_native_add() {
+    local pkg="$1" rc=0
+    case "$pkg" in bind-dig|dnsproxy) ;; *) return 1;; esac
+    package_is_installed "$pkg" && return 1
+    printf 'phase=Установка пакета %s…\n' "$pkg" >> "$job_dir/state"
+    case "$PKG_MGR" in
+        apk) apk add "$pkg" >/dev/null 2>&1 || rc=$? ;;
+        opkg) opkg install "$pkg" >/dev/null 2>&1 || rc=$? ;;
+        *) return 1;;
+    esac
+    if ! package_is_installed "$pkg"; then
+        printf 'phase=Обновление списка пакетов…\n' >> "$job_dir/state"
+        "$PKG_MGR" update >/dev/null 2>&1 || return 1
+        package_is_installed "$pkg" && return 1
+        rc=0
+        case "$PKG_MGR" in
+            apk) apk add "$pkg" >/dev/null 2>&1 || rc=$? ;;
+            opkg) opkg install "$pkg" >/dev/null 2>&1 || rc=$? ;;
+        esac
+    fi
+    package_is_installed "$pkg" || return 1
+    if [ "$pkg" = dnsproxy ]; then
+        # The OpenWrt package ships disabled but postinst may have linked
+        # its stock init script. Only disable our new, unused installation.
+        [ "$(uci -q get dnsproxy.global.enabled 2>/dev/null)" = 0 ] &&
+            [ -x "$init_dir/dnsproxy" ] || return 1
+        if "$init_dir/dnsproxy" running >/dev/null 2>&1; then return 1; fi
+        if "$init_dir/dnsproxy" enabled >/dev/null 2>&1; then
+            "$init_dir/dnsproxy" disable >/dev/null 2>&1 || return 1
+        fi
+        if "$init_dir/dnsproxy" enabled >/dev/null 2>&1; then return 1; fi
+        sha256sum /etc/config/dnsproxy > "$config_dir/dnsproxy-package.sha256" || return 1
+    fi
+    package_owner_record_installed "$pkg" || return 1
+    [ "$rc" = 0 ]
+}
+dp_install_packages() {
+    local fresh=0 available free
+    switch_reason='Не удалось установить dnsproxy. Проверьте репозитории и оставшееся место. Действующий DNS не менялся.'
+    if [ ! -x "$executable" ]; then
+        if package_is_installed dnsproxy || [ -e "$executable" ] || [ -L "$executable" ] ||
+           [ -e "$init_dir/dnsproxy" ] || [ -L "$init_dir/dnsproxy" ] ||
+           [ -e /etc/config/dnsproxy ] || [ -L /etc/config/dnsproxy ] ||
+           [ -n "$(uci -q changes dnsproxy 2>/dev/null || :)" ]; then
+            switch_reason='Не удалось установить dnsproxy: обнаружена существующая конфигурация. Проверьте её в OpenWrt.'
+            return 1
+        fi
+        fresh=1
+    fi
+    if [ "$fresh" = 1 ] || ! command -v dig >/dev/null; then
+        available="$(awk '/^MemAvailable:/{print $2}' /proc/meminfo)"
+        free="$(df -k /usr | awk 'END{print $(NF-2)}')"
+        case "$available:$free" in :*|*:|*[!0-9:]*) return 1;; esac
+        if [ "$available" -lt 42000 ] || [ "$free" -lt $((4096 + fresh * 12288)) ]; then
+            switch_reason='Не удалось установить пакеты: мало свободной памяти или места в /usr.'
+            return 1
+        fi
+    fi
+    if ! command -v dig >/dev/null; then
+        dp_native_add bind-dig && command -v dig >/dev/null || {
+            switch_reason='Не удалось установить bind-dig. Действующий DNS не менялся.'; return 1; }
+    fi
+    if [ "$fresh" = 1 ]; then dp_native_add dnsproxy || return 1; fi
+    [ -x "$executable" ] || return 1
+    switch_outcome='Пакеты dnsproxy готовы. Текущий DNS не изменён.'
+    printf 'phase=%s\n' "$switch_outcome" >> "$job_dir/state"
+    echo "$switch_outcome"
+}

@@ -4,8 +4,8 @@
 set -e
 target=${1:-}
 mode=${2:-verify}
-case "$mode" in verify|setup) ;; *) exit 2;; esac
-case "$target" in dnsproxy) [ "$mode" = verify ] || exit 2;; https-dns-proxy|dnscrypt-proxy2) ;; *) exit 2;; esac
+case "$mode" in install) [ "$target" = dnsproxy ] || exit 2;; verify|setup) ;; *) exit 2;; esac
+case "$target" in dnsproxy) [ "$mode" != setup ] || exit 2;; https-dns-proxy|dnscrypt-proxy2) ;; *) exit 2;; esac
 manager=${DNS_MANAGER_MANAGER:-/usr/bin/dns-manager}
 helpers=${DNS_MANAGER_DNSCRYPT_HELPERS:-/usr/lib/dns-manager-luci/dnscrypt}
 runtime=${DNS_MANAGER_DNSCRYPT_RUNTIME_DIR:-/var/run/dns-manager-luci}
@@ -137,7 +137,7 @@ cleanup() {
         switch_log "Ошибка переключения на $target. $switch_reason $switch_outcome"
         printf 'result=fail\nstatus=failed\n' >> "$job_dir/state"
     else
-        switch_log "Движок $target выбран. $switch_outcome"
+        if [ "$mode" = install ]; then switch_log "$switch_outcome"; else switch_log "Движок $target выбран. $switch_outcome"; fi
         printf 'result=ok\nstatus=done\n' >> "$job_dir/state"
     fi
     printf 'finished=%s\n' "$(date +%s)" >> "$job_dir/state"
@@ -204,6 +204,11 @@ if [ "$target" = dnsproxy ]; then
     package=dnsproxy; executable=/usr/bin/dnsproxy
     . "$helpers/dns-manager-dnsproxy.sh" || exit 1
     switch_pending_check || exit 1
+    if [ "$mode" = install ]; then
+        dp_install_packages || exit 1
+        success=1
+        exit 0
+    fi
     dp_preflight || exit 1
     if [ "$(cat "$engine_file" 2>/dev/null || :)" = dnsproxy ]; then dp_reapply=1; fi
 elif [ "$target" = dnscrypt-proxy2 ]; then

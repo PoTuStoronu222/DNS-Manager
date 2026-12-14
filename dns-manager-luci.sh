@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.193
+# Version: 3.30.194
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.193"
+VERSION="3.30.194"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -1181,7 +1181,7 @@ printf 'Service did not become ready: %s\n' "$target" >&2
 exit 1
 EOF_DNSCRYPT_ASSET_8
     fetch_installer_source "$_dc_stage/backend-dnscrypt.sh" "$SOURCE_BASE/libexec/backend-dnscrypt.sh" || { err "Не удалось скачать backend DNSCrypt из выбранного источника."; return 1; }
-    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "2f80b562e5f54d9918a808e987c23ee40864525d647a4e0e27b4221985106fc9" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
+    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "34c8e9baebb14620d609f42cb8eafada4d291f7f4a285ed88467beb25ab11af3" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
     cat > "$_dc_stage/dns-manager-device-detach.sh" <<'EOF_DNSCRYPT_ASSET_10'
 #!/bin/sh
 # Detach the Manager-owned per-device redirect before stopping its listeners.
@@ -1268,8 +1268,8 @@ EOF_DNSCRYPT_ASSET_10
 set -e
 target=${1:-}
 mode=${2:-verify}
-case "$mode" in verify|setup) ;; *) exit 2;; esac
-case "$target" in dnsproxy) [ "$mode" = verify ] || exit 2;; https-dns-proxy|dnscrypt-proxy2) ;; *) exit 2;; esac
+case "$mode" in install) [ "$target" = dnsproxy ] || exit 2;; verify|setup) ;; *) exit 2;; esac
+case "$target" in dnsproxy) [ "$mode" != setup ] || exit 2;; https-dns-proxy|dnscrypt-proxy2) ;; *) exit 2;; esac
 manager=${DNS_MANAGER_MANAGER:-/usr/bin/dns-manager}
 helpers=${DNS_MANAGER_DNSCRYPT_HELPERS:-/usr/lib/dns-manager-luci/dnscrypt}
 runtime=${DNS_MANAGER_DNSCRYPT_RUNTIME_DIR:-/var/run/dns-manager-luci}
@@ -1401,7 +1401,7 @@ cleanup() {
         switch_log "Ошибка переключения на $target. $switch_reason $switch_outcome"
         printf 'result=fail\nstatus=failed\n' >> "$job_dir/state"
     else
-        switch_log "Движок $target выбран. $switch_outcome"
+        if [ "$mode" = install ]; then switch_log "$switch_outcome"; else switch_log "Движок $target выбран. $switch_outcome"; fi
         printf 'result=ok\nstatus=done\n' >> "$job_dir/state"
     fi
     printf 'finished=%s\n' "$(date +%s)" >> "$job_dir/state"
@@ -1468,6 +1468,11 @@ if [ "$target" = dnsproxy ]; then
     package=dnsproxy; executable=/usr/bin/dnsproxy
     . "$helpers/dns-manager-dnsproxy.sh" || exit 1
     switch_pending_check || exit 1
+    if [ "$mode" = install ]; then
+        dp_install_packages || exit 1
+        success=1
+        exit 0
+    fi
     dp_preflight || exit 1
     if [ "$(cat "$engine_file" 2>/dev/null || :)" = dnsproxy ]; then dp_reapply=1; fi
 elif [ "$target" = dnscrypt-proxy2 ]; then
@@ -2199,6 +2204,76 @@ dp_start() {
     [ "$(uci -q get 'dhcp.@dnsmasq[0].noresolv')" = 1 ] &&
         [ "$(uci -q get 'dhcp.@dnsmasq[0].server')" = '127.0.0.1#15353' ] &&
         dp_own "$(dp_pid)" 15353 && dp_query 53 example.com +notcp && dp_query 53 example.net +tcp
+}
+# Explicit package-only operation. No engine selection, DNS routing, or firewall
+# edits. Never adopt an existing installation or a retained package config.
+dp_native_add() {
+    local pkg="$1" rc=0
+    case "$pkg" in bind-dig|dnsproxy) ;; *) return 1;; esac
+    package_is_installed "$pkg" && return 1
+    printf 'phase=Установка пакета %s…\n' "$pkg" >> "$job_dir/state"
+    case "$PKG_MGR" in
+        apk) apk add "$pkg" >/dev/null 2>&1 || rc=$? ;;
+        opkg) opkg install "$pkg" >/dev/null 2>&1 || rc=$? ;;
+        *) return 1;;
+    esac
+    if ! package_is_installed "$pkg"; then
+        printf 'phase=Обновление списка пакетов…\n' >> "$job_dir/state"
+        "$PKG_MGR" update >/dev/null 2>&1 || return 1
+        package_is_installed "$pkg" && return 1
+        rc=0
+        case "$PKG_MGR" in
+            apk) apk add "$pkg" >/dev/null 2>&1 || rc=$? ;;
+            opkg) opkg install "$pkg" >/dev/null 2>&1 || rc=$? ;;
+        esac
+    fi
+    package_is_installed "$pkg" || return 1
+    if [ "$pkg" = dnsproxy ]; then
+        # The OpenWrt package ships disabled but postinst may have linked
+        # its stock init script. Only disable our new, unused installation.
+        [ "$(uci -q get dnsproxy.global.enabled 2>/dev/null)" = 0 ] &&
+            [ -x "$init_dir/dnsproxy" ] || return 1
+        if "$init_dir/dnsproxy" running >/dev/null 2>&1; then return 1; fi
+        if "$init_dir/dnsproxy" enabled >/dev/null 2>&1; then
+            "$init_dir/dnsproxy" disable >/dev/null 2>&1 || return 1
+        fi
+        if "$init_dir/dnsproxy" enabled >/dev/null 2>&1; then return 1; fi
+        sha256sum /etc/config/dnsproxy > "$config_dir/dnsproxy-package.sha256" || return 1
+    fi
+    package_owner_record_installed "$pkg" || return 1
+    [ "$rc" = 0 ]
+}
+dp_install_packages() {
+    local fresh=0 available free
+    switch_reason='Не удалось установить dnsproxy. Проверьте репозитории и оставшееся место. Действующий DNS не менялся.'
+    if [ ! -x "$executable" ]; then
+        if package_is_installed dnsproxy || [ -e "$executable" ] || [ -L "$executable" ] ||
+           [ -e "$init_dir/dnsproxy" ] || [ -L "$init_dir/dnsproxy" ] ||
+           [ -e /etc/config/dnsproxy ] || [ -L /etc/config/dnsproxy ] ||
+           [ -n "$(uci -q changes dnsproxy 2>/dev/null || :)" ]; then
+            switch_reason='Не удалось установить dnsproxy: обнаружена существующая конфигурация. Проверьте её в OpenWrt.'
+            return 1
+        fi
+        fresh=1
+    fi
+    if [ "$fresh" = 1 ] || ! command -v dig >/dev/null; then
+        available="$(awk '/^MemAvailable:/{print $2}' /proc/meminfo)"
+        free="$(df -k /usr | awk 'END{print $(NF-2)}')"
+        case "$available:$free" in :*|*:|*[!0-9:]*) return 1;; esac
+        if [ "$available" -lt 42000 ] || [ "$free" -lt $((4096 + fresh * 12288)) ]; then
+            switch_reason='Не удалось установить пакеты: мало свободной памяти или места в /usr.'
+            return 1
+        fi
+    fi
+    if ! command -v dig >/dev/null; then
+        dp_native_add bind-dig && command -v dig >/dev/null || {
+            switch_reason='Не удалось установить bind-dig. Действующий DNS не менялся.'; return 1; }
+    fi
+    if [ "$fresh" = 1 ]; then dp_native_add dnsproxy || return 1; fi
+    [ -x "$executable" ] || return 1
+    switch_outcome='Пакеты dnsproxy готовы. Текущий DNS не изменён.'
+    printf 'phase=%s\n' "$switch_outcome" >> "$job_dir/state"
+    echo "$switch_outcome"
 }
 EOF_DP_LIB
     sh -n "$_dc_stage/backend-dnscrypt.sh"
@@ -2948,7 +3023,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.193"
+SELF_VERSION="3.30.194"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -8461,8 +8536,8 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.193
-var dmUiLoadedVersion='3.30.193';
+// DNS Manager LuCI common module version: 3.30.194
+var dmUiLoadedVersion='3.30.194';
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -10990,12 +11065,34 @@ function currentDnsCheckNotice(test){
     (test.status==='UNKNOWN'?'Результат проверки пока неизвестен.':test.total===0?'Текущих DNS для проверки нет.':'Проверка текущих DNS завершилась с ошибками.');
   return E('div',{'class':'dm-inline-msg dm-current-test-notice '+(running||success?'info':'error')},[message]);
 }
+function dnsproxyPackageCard(root,st){
+  var install=btn('Установить пакеты','cbi-button-action',function(){
+    if(state.busy||state.jobRunning)return;
+    confirmAction('Установить пакеты для AdGuard dnsproxy?',[
+      ['OpenWrt','Из системного репозитория будут установлены только недостающие dnsproxy и bind-dig с зависимостями.'],
+      ['Текущий DNS','Движок, профиль и правила останутся прежними. Новый набор нужно будет включить отдельно.']
+    ],function(){
+      if(state.busy||state.jobRunning)return;
+      state.busy=true;state.engineNoticeType='info';state.engineNotice='Устанавливаю пакеты dnsproxy…';
+      renderDoH(root,window.dmState||st);
+      callSwitchEngine('dnsproxy','install','','','','').then(function(r){
+        if(!r||!r.ok||r.job!=='engine')throw new Error((r&&r.error)||'Не удалось начать установку.');
+        watchEngine(root);
+      }).catch(function(err){
+        state.busy=false;state.engineNoticeType='error';state.engineNotice=String(err.message||err);
+        renderDoH(root,window.dmState||st);
+      });
+    },'Установить');
+  },{disabled:!!state.busy||!!state.jobRunning});
+  return card('AdGuard dnsproxy',[E('p',{'class':'dm-hint'},'Для работы нужны пакеты dnsproxy и bind-dig. Переключение доступно после установки.'),install]);
+}
 function dnsproxyDraft(st){
   var rev=st.dnscrypt_engine==='dnsproxy'?st.dnsproxy_revision:(st.dnscrypt_engine||'https-dns-proxy');
   var d=state.dpDraft;
   if(!d||d.rev!==rev){
     var servers=(st.dnsproxy_servers||[]).join('\n'), strategy=st.dnsproxy_mode||'load_balance';
-    d=state.dpDraft={rev:rev,raw:servers,base:servers,strategy:strategy,oldStrategy:strategy,profile:'custom'};
+    var profile=st.dnscrypt_engine==='dnsproxy'&&/^(bypass|clean|security|privacy|adblock|family)$/.test(st.dnsproxy_profile)?st.dnsproxy_profile:'custom';
+    d=state.dpDraft={rev:rev,raw:servers,base:servers,strategy:strategy,oldStrategy:strategy,profile:profile,oldProfile:profile};
   }
   return d;
 }
@@ -11058,10 +11155,19 @@ function dnsproxyEditor(root,st){
   });
   function sync(){
     var list=dnsproxyLines(d),manual=d.profile==='custom',invalid=manual&&(!list.length||list.length>6);
-    input.hidden=!manual;check.hidden=!manual;
+    // Some LuCI themes override the browser's [hidden] rule with !important.
+    function show(node,visible){
+      node.hidden=!visible;
+      if(visible)node.style.removeProperty('display');
+      else node.style.setProperty('display','none','important');
+    }
+    show(input,manual);show(check,manual);
     hint.textContent=manual?(list.length>6?'В наборе может быть не больше шести серверов.':'По одному адресу в строке, до шести. IP с портом, udp://, tcp://, tls://, quic://, https://, h3:// или sdns://. Без схемы используется UDP.'):'Из профиля выбираются первые шесть DoH-адресов каталога. Набор проверяется до применения.';
-    apply.hidden=active&&manual&&d.base===list.join('\n')&&d.strategy===d.oldStrategy;
-    apply.disabled=check.disabled=busy||invalid||!!state.dpChecking;
+    if(!manual&&active&&d.profile===d.oldProfile)hint.textContent='В текущем наборе: '+d.base.split('\n').map(dnsproxyLabel).join(', ')+'.';
+    var unchanged=active&&d.profile===d.oldProfile&&(!manual||d.base===list.join('\n'))&&d.strategy===d.oldStrategy;
+    show(apply,!unchanged);
+    apply.disabled=unchanged||busy||invalid||!!state.dpChecking;
+    check.disabled=!manual||busy||invalid||!!state.dpChecking;
   }
   input.addEventListener('input',function(){d.raw=input.value;note.textContent='';note.className='';sync();});
   mode.addEventListener('change',function(){d.strategy=mode.value;sync();});
@@ -11149,7 +11255,7 @@ function renderDoH(root,st){
   ].filter(Boolean)));
   resumeEngine(root);
   if(engine==='dnsproxy'||state.dpOpen){
-    if(Number(st.dnsproxy_available)===0)e.appendChild(card('AdGuard dnsproxy',[E('p',{'class':'dm-hint'},'Для работы нужны пакеты dnsproxy и bind-dig. Установите их в OpenWrt, оставив отдельную службу dnsproxy выключенной.')]));
+    if(Number(st.dnsproxy_available)===0)e.appendChild(dnsproxyPackageCard(root,st));
     else e.appendChild(dnsproxyEditor(root,st));
     if(engine==='dnsproxy')return;
   }
@@ -14388,10 +14494,12 @@ function watchEngine(root){
       if(j&&j.status==='running'){state.engineNotice=String(j.phase||'Переключение выполняется на роутере…');renderDoH(root,window.dmState||{});window.setTimeout(poll,2000);return;}
       state.engineWatching=false;state.busy=false;
       var ok=j&&j.status==='done'&&j.result==='ok';
-      if(ok){state.dpDraft=null;state.dpOpen=false;clearEngineUiState();}
+      var installed=ok&&/^Пакеты dnsproxy готовы/.test(String(j.phase||''));
+      if(installed){state.dpOpen=true;}
+      else if(ok){state.dpDraft=null;state.dpOpen=false;clearEngineUiState();}
       engineJobNotice(j,ok);
       refresh(root,true);
-      if(ok&&String(j.output||'').indexOf('Набор dnsproxy применён')<0)watchNativeCatalog(root);
+      if(ok&&!installed&&String(j.output||'').indexOf('Набор dnsproxy применён')<0)watchNativeCatalog(root);
     }).catch(function(){
       if(++errors<3){window.setTimeout(poll,2000);return;}
       state.engineWatching=false;state.busy=false;state.engineNoticeType='error';
@@ -15575,7 +15683,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.193
+// DNS Manager LuCI version: 3.30.194
 return view.extend({
   load: DM.load,
   render: DM.render,
