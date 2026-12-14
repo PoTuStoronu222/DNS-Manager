@@ -114,7 +114,7 @@ function node(attrs={}){
  appendChild(child){this.insertBefore(child,null);}
  };
 }
-const nodes = Object.fromEntries(['.dm-flow-sample','.dm-flow-grid','.dm-flow-mode','.dm-flow-result a','.dm-flow-upstream strong','.dm-flow-upstream span','.dm-flow-client strong','.dm-flow-client span','.dm-flow-engine span','.dm-flow-history','.dm-flow-details','.dm-flow-legend-note','.dm-flow-sources','.dm-flow-source'].map(k=>[k,node()]));
+const nodes = Object.fromEntries(['.dm-flow-sample','.dm-flow-grid','.dm-flow-mode','.dm-flow-result a','.dm-flow-upstream strong','.dm-flow-upstream span','.dm-flow-client strong','.dm-flow-client span','.dm-flow-router strong','.dm-flow-router span','.dm-flow-engine span','.dm-flow-history','.dm-flow-details','.dm-flow-legend-note','.dm-flow-sources','.dm-flow-source'].map(k=>[k,node()]));
 const grid=nodes['.dm-flow-grid'], sample=nodes['.dm-flow-sample'];
 const panel=Object.assign(node({'data-dm-flow-enabled':'1','data-dm-flow-engine':'dnscrypt'}),{querySelector:k=>nodes[k]});
 const root={querySelector:s=>s==='.dm-dns-flow'||s===`.dm-dns-flow[data-dm-flow-enabled="${panel.attrs['data-dm-flow-enabled']}"]`?panel:null};
@@ -338,6 +338,9 @@ async function run(){
   sameDomain[1].attrs.click({currentTarget:sameDomain[1]});
   assert.equal(grid.attrs['data-path'],'23');
   assert.match(sample.textContent,/quad9/);
+  assert.equal(nodes['.dm-flow-client strong'].textContent,'Исходный клиент неизвестен');
+  assert.equal(nodes['.dm-flow-router strong'].textContent,'Локальный вход');
+  assert.match(nodes['.dm-flow-router span'].textContent,/^127[.]0[.]0[.]1/);
   assert.doesNotMatch(nodes['.dm-flow-client strong'].textContent,/192[.]168[.]1[.]125/);
   list.hovered=true;
   scope.paintDnsFlow(panel,{...sources,dnscrypt_log_enabled:0,dnsmasq_log:recentLAN+'\n'+hop});
