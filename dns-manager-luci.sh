@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.182
+# Version: 3.30.183
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.182"
+VERSION="3.30.183"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -367,6 +367,72 @@ LC_ALL=C
 export LC_ALL
 
 fail() { printf '%s\n' "Unsupported DoH URL: $1" >&2; exit 1; }
+check_ipv6_authority() (
+    case "$1" in \[*\]*) ;; *) return 1;; esac
+    literal=${1#\[}; literal=${literal%%\]*}
+    suffix=${1#*\]}
+    case "$suffix" in
+        '') ;;
+        :*) port=${suffix#:}
+            case "$port" in ''|*[!0-9]*) return 1;; esac
+            [ "${#port}" -le 5 ] && [ "$port" -gt 0 ] && [ "$port" -le 65535 ] || return 1 ;;
+        *) return 1 ;;
+    esac
+    case "$literal" in ''|*[!0-9a-fA-F:.]*) return 1;; esac
+    printf '%s\n' "$literal" | awk '
+# Normalize IPv6, including compressed and IPv4-mapped notation, without extra tools.
+          function ipv4(s, a,i,n,out) {
+            n=split(s,a,/[.]/)
+            if (n!=4) return ""
+            for (i=1;i<=4;i++) {
+              if (a[i]!~/^[0-9][0-9]?[0-9]?$/ || a[i]+0>255) return ""
+              out=out (i>1?".":"") (a[i]+0)
+            }
+            return out
+          }
+          function ip_key(v, pos,value4,part,n,pair,left,right,l,r,i,j,out) {
+            if (length(v)>45 || v=="") return ""
+            if (index(v,":")==0) {
+              value4=ipv4(v)
+              return value4==""?"":"4/" value4
+            }
+            if (v~/[.]/) {
+              match(v,/[^:]+$/); pos=RSTART
+              if (!pos) return ""
+              value4=ipv4(substr(v,pos))
+              if (value4=="") return ""
+              split(value4,pair,/[.]/)
+              v=substr(v,1,pos-1) sprintf("%x:%x",pair[1]*256+pair[2],pair[3]*256+pair[4])
+            }
+            if (v!~/^[0-9a-f:]+$/) return ""
+            pos=index(v,"::")
+            if (pos) {
+              left=substr(v,1,pos-1); right=substr(v,pos+2)
+              if (index(right,"::") || substr(left,length(left),1)==":" || substr(right,1,1)==":") return ""
+              l=left==""?0:split(left,part,":")
+              r=right==""?0:split(right,pair,":")
+              if (l+r>=8) return ""
+            } else {
+              l=split(v,part,":"); r=0
+              if (l!=8) return ""
+            }
+            out="6/"
+            for (i=1;i<=8;i++) {
+              j=i-(8-r)
+              n=i<=l?part[i]:j>0?pair[j]:"0"
+              if (n!~/^[0-9a-f]+$/ || length(n)>4) return ""
+              sub(/^0+/,"",n)
+              out=out (i>1?":":"") (n==""?"0":n)
+            }
+            return out
+          }
+          { key=ip_key(tolower($0)); if (key !~ /^6\// || key=="6/0:0:0:0:0:0:0:0") exit 1 }
+    '
+)
+if [ "$#" -eq 2 ] && [ "$1" = --ipv6-authority ]; then
+    check_ipv6_authority "$2"
+    exit $?
+fi
 [ "$#" -eq 1 ] || fail 'expected one URL'
 case "$1" in
     sdns://*)
@@ -407,15 +473,16 @@ case "$1" in https://*) rest=${1#https://} ;; *) fail 'HTTPS is required' ;; esa
 case "$rest" in *'?'*|*'#'*|*'@'*|*[![:graph:]]*) fail 'query, fragment, credentials or whitespace' ;; esac
 case "$rest" in */*) host=${rest%%/*}; path=/${rest#*/} ;; *) host=$rest; path=/ ;; esac
 [ -n "$host" ] || fail 'missing hostname'
-case "$host" in *[!a-zA-Z0-9.:-]*|.*|*..*|*:|:*|*:*:*) fail 'invalid hostname or port' ;; esac
 case "$host" in
-    *:*) port=${host##*:}; host_name=${host%:*};
-        case "$port" in ''|*[!0-9]*) fail 'invalid port' ;; esac
-        [ "${#port}" -le 5 ] && [ "$port" -gt 0 ] && [ "$port" -le 65535 ] || fail 'invalid port'
-        ;;
-    *) host_name=$host ;;
+    \[*) check_ipv6_authority "$host" || fail 'invalid IPv6 address or port' ;;
+    *)
+        case "$host" in *[!a-zA-Z0-9.:-]*|.*|*..*|*:|:*|*:*:*) fail 'invalid hostname or port' ;; esac
+        case "$host" in
+            *:*) port=${host##*:}
+                case "$port" in ''|*[!0-9]*) fail 'invalid port' ;; esac
+                [ "${#port}" -le 5 ] && [ "$port" -gt 0 ] && [ "$port" -le 65535 ] || fail 'invalid port' ;;
+        esac ;;
 esac
-[ -n "$host_name" ] || fail 'missing hostname'
 case "$path" in *[!a-zA-Z0-9._~/%!\$\&\'\(\)\*\+,\;=:@-]*) fail 'unsupported path character' ;; esac
 [ "${#host}" -le 255 ] && [ "${#path}" -le 255 ] || fail 'hostname or path too long'
 
@@ -2646,7 +2713,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.182"
+SELF_VERSION="3.30.183"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -2841,19 +2908,30 @@ add_custom_dns_json() {
             json_error "Укажите корректный DNSCrypt stamp в формате sdns://"
             return
         fi
-    elif [ "$_url_len" -gt 512 ] || ! printf '%s' "$DNSMGR_ADD_CUSTOM_URL" | LC_ALL=C grep -Eq '^https://[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$'; then
+    elif [ "$_url_len" -gt 512 ] || ! printf '%s' "$DNSMGR_ADD_CUSTOM_URL" | LC_ALL=C grep -Eq '^https://(\[[0-9A-Fa-f:.]+\](:[0-9]{1,5})?|[A-Za-z0-9._~:@!^https://[][A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$()*+,;=%-]+)([/?#][A-Za-z0-9._~:/?#@!^https://[][A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$()*+,;=%-]*)?$'; then
         release_runtime_lock "$RUNTIME_DIR/custom-catalog.lock"
         json_error "Укажите корректный HTTPS URL DoH без пробелов и служебных символов"
         return
     fi
     if [ "$DNSMGR_ADD_CUSTOM_PROTOCOL" = doh ]; then
         _authority="$(printf '%s' "$DNSMGR_ADD_CUSTOM_URL" | sed -e 's|^https://||' -e 's|[/#?].*$||')"
-        if ! printf '%s' "$_authority" | LC_ALL=C grep -Eq '^([A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)(:[0-9]{1,5})?$'; then
-            release_runtime_lock "$RUNTIME_DIR/custom-catalog.lock"
-            json_error "В HTTPS URL указан некорректный адрес сервера"
-            return
-        fi
         case "$_authority" in
+            \[*)
+                _authority_helper="${DNS_MANAGER_DNSCRYPT_HELPERS:-/usr/lib/dns-manager-luci/dnscrypt}/dns-manager-doh-stamp.sh"
+                if ! sh "$_authority_helper" --ipv6-authority "$_authority" >/dev/null 2>&1; then
+                    release_runtime_lock "$RUNTIME_DIR/custom-catalog.lock"
+                    json_error "Укажите корректный IPv6 в квадратных скобках, например https://[2001:db8::1]/dns-query"
+                    return
+                fi ;;
+            *)
+                if ! printf '%s' "$_authority" | LC_ALL=C grep -Eq '^([A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)(:[0-9]{1,5})?$'; then
+                    release_runtime_lock "$RUNTIME_DIR/custom-catalog.lock"
+                    json_error "В HTTPS URL указан некорректный адрес сервера"
+                    return
+                fi ;;
+        esac
+        case "$_authority" in
+            \[*) ;; # The literal and its optional port were already validated.
             *:*)
                 _port="$(printf '%s' "$_authority" | sed 's/^.*://')"
                 case "$_port" in ''|*[!0-9]*) _port=0;; esac
@@ -7985,8 +8063,8 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.182
-var dmUiLoadedVersion='3.30.182';
+// DNS Manager LuCI common module version: 3.30.183
+var dmUiLoadedVersion='3.30.183';
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -14938,7 +15016,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.182
+// DNS Manager LuCI version: 3.30.183
 return view.extend({
   load: DM.load,
   render: DM.render,

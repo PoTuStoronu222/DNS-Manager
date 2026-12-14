@@ -6,7 +6,7 @@ if [ -t 0 ] && [ ! -t 1 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
     exec </dev/tty >/dev/tty 2>&1
 fi
 MANAGER_PATH="/usr/bin/dns-manager"
-VERSION="4.51.25"
+VERSION="4.51.26"
 # 3.86: make LuCI the primary interface and preserve external DNS on removal.
 # 3.85: revalidate Watchdog settings before recovery.
 # 3.84: cap DNS catalog test concurrency by total RAM on small routers.
@@ -2666,6 +2666,14 @@ validate_dns_message() {
     _header="$(hexdump -n 3 -e '3/1 "%02x"' "$_file" 2>/dev/null)" || return 0
     case "$_header" in ????[89abcdef]?) return 0;; *) return 1;; esac
 }
+doh_curl_for_ip() {
+    local host="$1" port="$2" ip="$3"
+    shift 3
+    case "$host" in
+        *:*) curl -q --globoff --noproxy '*' "$@" ;;
+        *) curl -q --noproxy '*' --resolve "$host:$port:$ip" "$@" ;;
+    esac
+}
 # A prefilter only; applied slots are independently rechecked via dig.
 # The candidate query never changes DNS settings or the shared test status.
 dnssec_probe_doh() (
@@ -2680,7 +2688,7 @@ dnssec_probe_doh() (
     printf '\022\064\001\060\000\001\000\000\000\000\000\000\015dnssec-failed\003org\000\000\001\000\001' > "$_dp_base.cd" || return 1
     for _dp_kind in good bad cd; do
         : > "$_dp_base.body"; : > "$_dp_base.hdr"
-        _dp_code="$(curl -q --noproxy '*' -sS -o "$_dp_base.body" -D "$_dp_base.hdr" -w '%{http_code}' --connect-timeout 1 --max-time 3 --resolve "$_dp_host:$_dp_port:$_dp_ip" -H 'Content-Type: application/dns-message' -H 'Accept: application/dns-message' --data-binary "@$_dp_base.$_dp_kind" "$_dp_url" 2>/dev/null)" || return 1
+        _dp_code="$(doh_curl_for_ip "$_dp_host" "$_dp_port" "$_dp_ip" -sS -o "$_dp_base.body" -D "$_dp_base.hdr" -w '%{http_code}' --connect-timeout 1 --max-time 3 -H 'Content-Type: application/dns-message' -H 'Accept: application/dns-message' --data-binary "@$_dp_base.$_dp_kind" "$_dp_url" 2>/dev/null)" || return 1
         [ "$_dp_code" = 200 ] || return 1
         _dp_type="$(awk -F': *' 'tolower($1)=="content-type"{print tolower($2)}' "$_dp_base.hdr" | tail -n1 | tr -d '\r')"
         case "$_dp_type" in application/dns-message*) ;; *) return 1;; esac
@@ -2716,22 +2724,27 @@ if [ ! -s "$q" ]; then
     }
 fi
 _ips=""
-# Resolve all available A records through the trusted bootstrap DNS set first.
-# Keep the existing per-IP DoH check below; one successful address is enough.
-if [ "$HAS_DIG" = yes ]; then
-    for _bs in $(printf '%s' "$BOOTSTRAP_DNS" | tr ',' ' '); do
-        _chunk="$(dig +short "@$_bs" "$host" A +time=1 +tries=1 2>/dev/null | awk '/^[0-9]+(\.[0-9]+){3}$/ && $0 !~ /^127\./ && $0 != "0.0.0.0" {print}' | head -n 4)"
-        if [ -n "$_chunk" ]; then
-            _ips="$_chunk"
-            break
+case "$host" in
+    *:*) _ips="$host" ;; # IPv6 URL literals do not need bootstrap DNS.
+    *)
+        # Resolve all available A records through the trusted bootstrap DNS set first.
+        # Keep the existing per-IP DoH check below; one successful address is enough.
+        if [ "$HAS_DIG" = yes ]; then
+            for _bs in $(printf '%s' "$BOOTSTRAP_DNS" | tr ',' ' '); do
+                _chunk="$(dig +short "@$_bs" "$host" A +time=1 +tries=1 2>/dev/null | awk '/^[0-9]+(\.[0-9]+){3}$/ && $0 !~ /^127\./ && $0 != "0.0.0.0" {print}' | head -n 4)"
+                if [ -n "$_chunk" ]; then
+                    _ips="$_chunk"
+                    break
+                fi
+            done
         fi
-    done
-fi
-if [ -z "$_ips" ] && [ "$HAS_DIG" = yes ]; then
-    _chunk="$(dig +short +time=3 +tries=1 "$host" A 2>/dev/null | awk '/^[0-9]+(\.[0-9]+){3}$/ && $0 !~ /^127\./ && $0 != "0.0.0.0" {print}' | head -n 4)"
-    [ -n "$_chunk" ] && _ips="$_chunk"
-fi
-[ -n "$_ips" ] || { _one="$(resolve_host_fallback "$host")"; [ -n "$_one" ] && _ips="$_one"; }
+        if [ -z "$_ips" ] && [ "$HAS_DIG" = yes ]; then
+            _chunk="$(dig +short +time=3 +tries=1 "$host" A 2>/dev/null | awk '/^[0-9]+(\.[0-9]+){3}$/ && $0 !~ /^127\./ && $0 != "0.0.0.0" {print}' | head -n 4)"
+            [ -n "$_chunk" ] && _ips="$_chunk"
+        fi
+        [ -n "$_ips" ] || { _one="$(resolve_host_fallback "$host")"; [ -n "$_one" ] && _ips="$_one"; }
+        ;;
+esac
 [ -n "$_ips" ] || { printf '%s|%s|%s|-1|BOOTSTRAP_FAIL\n' "$id" "$cat" "$name" > "$TMP_DIR/t.$id"; rm -f "$body" "$hdr"; return 1; }
 _best_ms=-1; st=CONNECTION_ERROR
 while IFS= read -r ipx; do
@@ -2740,7 +2753,7 @@ while IFS= read -r ipx; do
     # The DNS test must always hit the DoH endpoint directly. In particular,
     # an rpcd/LuCI environment must not inherit HTTP(S)/SOCKS proxy settings or
     # curlrc rules, otherwise a dead resolver can be replaced by a proxy response.
-    result="$(curl -q --noproxy '*' -sS -o "$body" -D "$hdr" -w '%{http_code}|%{time_total}|%{errormsg}'  --connect-timeout 1 --max-time 3 --resolve "$host:$port:$ipx"  -H 'Content-Type: application/dns-message' -H 'Accept: application/dns-message'  --data-binary "@$q" "$url" 2>/dev/null)"
+    result="$(doh_curl_for_ip "$host" "$port" "$ipx" -sS -o "$body" -D "$hdr" -w '%{http_code}|%{time_total}|%{errormsg}'  --connect-timeout 1 --max-time 3  -H 'Content-Type: application/dns-message' -H 'Accept: application/dns-message'  --data-binary "@$q" "$url" 2>/dev/null)"
     code="${result%%|*}"; rest="${result#*|}"; tim="${rest%%|*}"; err="${rest#*|}"
     [ -z "$code" ] && code="000"
     bytes="$(wc -c < "$body" 2>/dev/null | tr -d ' ')"; [ -n "$bytes" ] || bytes=0
