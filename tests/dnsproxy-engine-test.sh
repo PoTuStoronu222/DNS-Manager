@@ -179,3 +179,103 @@ echo 'OK: domain-only slots, shared routing for assigned devices, collision and 
     case "$switch_reason" in *памяти*) :;; *) exit 1;; esac
 )
 echo 'OK: at 90 MiB admit one additional process, reject two without partial startup'
+
+# Test the real profile picker and overall preflight, with only wire I/O
+# replaced. Dead, malformed or duplicate rows must never reach the live set.
+(
+    . ./libexec/dns-manager-dnsproxy.sh
+    chmod +x "$dp_init"
+    rm -f "$dp_pool" "$dp_init" "$init_dir/dnsproxy"
+    printf 'dnscrypt-proxy2\n' > "$engine_file"
+    dp_probe_args(){
+        if [ "$1" != quick ]; then
+            printf '%s\n' "$@" > "$d/verified-pool"
+            return 0
+        fi
+        printf '%s\n' "$@" | grep -Fxq -- '--timeout=2s' || return 1
+        printf '%s\n' "$@" | grep -Fxq -- '9.9.9.9:53' || return 1
+        printf '%s\n' "$@" | grep -E '^https://' >> "$d/attempted"
+        printf '%s\n' "$@" | grep -Eq '^https://up[0-9]+\.test:443/dns-query$'
+    }
+    for profile in bypass clean security privacy adblock family; do
+        cat > "$config_dir/dns-catalog.conf" <<CATALOG
+wrong|gaming|0|unrelated|https://up99.test/dns-query|any|
+malformed|$profile|0|invalid|https://bad@host/dns-query|any|
+CATALOG
+        for n in 1 2 3 4 5 6 7; do
+            echo "x$n|$profile|0|down|https://down$n.test/dns-query|any|" >> "$config_dir/dns-catalog.conf"
+        done
+        printf 'dnscrypt-proxy2\nload_balance\n%s\n\n' "$profile" > "$dp_request"
+        if dp_preflight; then echo 'all-dead profile accepted'; exit 1; fi
+        [ ! -e "$dp_pool" ] && [ ! -e "$dp_init" ]
+        dp_clean
+        for url in https://up1.test/dns-query https://up1.test:443/dns-query; do
+            echo "good|$profile|0|up|$url|any|" >> "$config_dir/dns-catalog.conf"
+        done
+        printf 'dnscrypt-proxy2\nload_balance\n%s\n\n' "$profile" > "$dp_request"
+        : > "$d/attempted"
+        dp_preflight
+        [ "$(grep -c '^server|' "$dp_tmp")" = 1 ]
+        grep -Fxq "profile|$profile" "$dp_tmp"
+        grep -Fxq -- '--upstream-mode=load_balance' "$d/verified-pool"
+        grep -Fxq 'server|https://up1.test:443/dns-query' "$dp_tmp"
+        [ "$(wc -l < "$d/attempted")" = 8 ]
+        dp_clean
+    done
+    for n in 2 3 4 5 6 7 8; do
+        echo "x$n|family|0|up|https://up$n.test/dns-query|any|" >> "$config_dir/dns-catalog.conf"
+    done
+    printf 'dnscrypt-proxy2\nparallel\nfamily\n\n' > "$dp_request"
+    dp_preflight
+    [ "$(grep -c '^server|' "$dp_tmp")" = 6 ]
+    grep -Fxq -- '--upstream-mode=parallel' "$d/verified-pool"
+    if grep -Eq 'down|up99|up7' "$d/verified-pool"; then exit 1; fi
+    dp_clean
+    # A monotonic deadline cuts off failing pools even when addresses remain.
+    dp_now(){ if [ -e "$d/elapsed" ]; then echo 112; else touch "$d/elapsed"; echo 1; fi; }
+    printf 'dnscrypt-proxy2\nparallel\nfamily\n\n' > "$dp_request"
+    : > "$d/attempted"
+    if dp_preflight; then exit 1; fi
+    [ ! -s "$d/attempted" ]
+    dp_clean
+)
+(
+    . ./libexec/dns-manager-dnsproxy.sh
+    dp_ready(){ echo "$dp_child" > "$d/temp-pid"; return 1; }
+    if dp_probe_args quick /bin/sh -c 'exec sleep 8'; then exit 1; fi
+    [ -z "$dp_child" ]
+    if kill -0 "$(cat "$d/temp-pid")" 2>/dev/null; then exit 1; fi
+)
+echo 'OK: all six profiles, one survivor beyond six dead, strategy, cap, timeout and PID cleanup'
+
+(
+    . ./libexec/dns-manager-dnsproxy.sh
+    dp_pid(){ printf 123; }
+    dp_own(){ return 0; }
+    dp_query(){ [ "$1:$3" != 15402:+tcp ]; }
+    printf 'server|tls://dns.one:853\ndevice|2|quic://dns.two:853\ntest|2|quic://dns.two:853\n' > "$dp_pool"
+    dp_ready 15353
+    if dp_bound_ready; then exit 1; fi
+    [ "$dp_failed_port" = 15402 ] && [ "$dp_failed_stage" = 'нет ответа по TCP' ]
+    dp_query(){ return 0; }
+    dp_bound_ready
+)
+echo 'OK: readback distinguishes device listener TCP loss from common DNS'
+
+(
+    # Same threshold in preflight and procd, including the 1 KiB boundary.
+    [ "$(sed -n '/^dp_budget() {$/,/^}$/p' libexec/dns-manager-dnsproxy.sh)" = "$(sed -n '/^dp_budget() {$/,/^}$/p' libexec/dns-manager-dnsproxy.init)" ]
+    . "$d/admit"
+    printf 'device|2|tls://dns.local:853\n' > "$d/one"
+    printf 'server|tls://dns.local:853\n' > "$dp_pool"
+    dp_reclaimable(){ printf 6144; }
+    printf 'MemAvailable: 86015 kB\n' > "$d/test-mem"
+    if dp_admit "$d/one" replacing; then exit 1; fi
+    case "$switch_reason" in *'90 МиБ'*'89 МиБ'*) :;; *) exit 1;; esac
+    printf 'MemAvailable: 86016 kB\n' > "$d/test-mem"
+    dp_admit "$d/one" replacing
+    if dp_admit "$d/one" starting; then exit 1; fi
+    printf 'MemAvailable: 92160 kB\n' > "$d/test-mem"
+    dp_admit "$d/one" starting
+)
+echo 'OK: same apply/start reserve, only verified anonymous RSS credited before stop'

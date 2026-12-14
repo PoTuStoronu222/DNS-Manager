@@ -10,6 +10,14 @@ boot() {
     start "$@"
 }
 
+# Reserve 42 MiB for the router and 24 MiB for each Go process.
+dp_budget() {
+    dp_required=$((43008 + 24576 * ($1 + 1)))
+    dp_available="$(awk '/^MemAvailable:/{print $2; exit}' /proc/meminfo)"
+    case "$dp_available" in ''|*[!0-9]*) dp_available=0;; esac
+    dp_available=$((dp_available + $2))
+    [ "$dp_available" -ge "$dp_required" ]
+}
 start_service() {
     local tag slot addr slots
     dp_instance manager 15353 '' || return 1
@@ -17,8 +25,8 @@ start_service() {
     [ "$slots" -gt 0 ] || return 0
     # procd has not spawned even the common instance yet. Allocate the whole
     # optional group or none; preserve the common path during low-memory boots.
-    if ! awk -v n="$slots" '/^MemAvailable:/{ok=$2>=43008+24576*(n+1)} END{exit !ok}' /proc/meminfo; then
-        logger -t dns-manager 'Недостаточно памяти для DNS-слотов устройств. Работает только общий DNS.'
+    if ! dp_budget "$slots" 0; then
+        logger -t dns-manager "Недостаточно памяти для DNS-слотов устройств: нужно $dp_required КиБ, доступно $dp_available КиБ. Работает только общий DNS."
         return 0
     fi
     while IFS='|' read -r tag slot addr; do

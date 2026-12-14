@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.195
+# Version: 3.30.196
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.195"
+VERSION="3.30.196"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2044,6 +2044,14 @@ boot() {
     start "$@"
 }
 
+# Reserve 42 MiB for the router and 24 MiB for each Go process.
+dp_budget() {
+    dp_required=$((43008 + 24576 * ($1 + 1)))
+    dp_available="$(awk '/^MemAvailable:/{print $2; exit}' /proc/meminfo)"
+    case "$dp_available" in ''|*[!0-9]*) dp_available=0;; esac
+    dp_available=$((dp_available + $2))
+    [ "$dp_available" -ge "$dp_required" ]
+}
 start_service() {
     local tag slot addr slots
     dp_instance manager 15353 '' || return 1
@@ -2051,8 +2059,8 @@ start_service() {
     [ "$slots" -gt 0 ] || return 0
     # procd has not spawned even the common instance yet. Allocate the whole
     # optional group or none; preserve the common path during low-memory boots.
-    if ! awk -v n="$slots" '/^MemAvailable:/{ok=$2>=43008+24576*(n+1)} END{exit !ok}' /proc/meminfo; then
-        logger -t dns-manager 'Недостаточно памяти для DNS-слотов устройств. Работает только общий DNS.'
+    if ! dp_budget "$slots" 0; then
+        logger -t dns-manager "Недостаточно памяти для DNS-слотов устройств: нужно $dp_required КиБ, доступно $dp_available КиБ. Работает только общий DNS."
         return 0
     fi
     while IFS='|' read -r tag slot addr; do
@@ -2122,7 +2130,7 @@ dp_own() {
 }
 dp_query() {
     local port="$1" name="$2" tcp="$3"
-    dig -r +nosearch +noedns +time=5 +tries=1 "$tcp" @127.0.0.1 -p "$port" "$name" A 2>/dev/null |
+    dig -r +nosearch +noedns "+time=${4:-5}" +tries=1 "$tcp" @127.0.0.1 -p "$port" "$name" A 2>/dev/null |
         awk -v name="$name." '/status: NOERROR[, ]/{ok=1} $1==name && $3=="IN" && $4=="A" && $5~/^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$/ && $5!="0.0.0.0"{hit=1} END{exit !(ok&&hit)}'
 }
 dp_pid() {
@@ -2133,12 +2141,20 @@ dp_pid() {
 }
 dp_ready() {
     local i=0 pid port="$1"
-    while [ "$i" -lt 5 ]; do
+    dp_failed_port="$port"
+    dp_failed_stage='нет PID службы'
+    while [ "$i" -lt "${2:-5}" ]; do
         if [ "$port" = 15354 ]; then pid="$dp_child"; else pid="$(dp_pid "$port" || :)"; fi
         if dp_own "$pid" "$port"; then
-            dp_query "$port" example.org +notcp && dp_query "$port" example.net +tcp && dp_own "$pid" "$port"
-            return $?
+            dp_failed_stage='нет ответа по UDP'
+            dp_query "$port" example.org +notcp "${3:-5}" || return 1
+            dp_failed_stage='нет ответа по TCP'
+            dp_query "$port" example.net +tcp "${3:-5}" || return 1
+            dp_failed_stage='владелец порта изменился'
+            dp_own "$pid" "$port" || return 1
+            return 0
         fi
+        if [ -n "$pid" ]; then dp_failed_stage='не подтверждён владелец порта TCP/UDP'; fi
         i=$((i+1)); sleep 1
     done
     return 1
@@ -2196,14 +2212,13 @@ dp_preflight() {
     else
     case "$profile_line" in
         custom) servers="$(sed '1,3d' "$dp_request" | "$helpers/../backend.sh" dnsproxy_normalize)" || return 1 ;;
-        bypass|clean|security|privacy|adblock|family)
-            servers="$(awk -F'|' -v c="$profile_line" '$2==c && $5~/^https:\/\// && !seen[$5]++ {print $5; if(++n==6)exit}' "$config_dir/dns-catalog.conf" | "$helpers/../backend.sh" dnsproxy_normalize)" || {
-                switch_reason='Не удалось найти серверы этого профиля в каталоге DoH.'; return 1; } ;;
+        bypass|clean|security|privacy|adblock|family) servers='' ;;
         *) return 1;;
     esac
     umask 077
     dp_tmp="$(mktemp "$runtime/dnsproxy-candidate.XXXXXX")" || return 1
-    printf 'mode|%s\nprofile|%s\n%s\n' "$mode_line" "$profile_line" "$servers" > "$dp_tmp" || return 1
+    printf 'mode|%s\nprofile|%s\n' "$mode_line" "$profile_line" > "$dp_tmp" || return 1
+    if [ "$profile_line" = custom ]; then printf '%s\n' "$servers" >> "$dp_tmp" || return 1; fi
     bootstrap="$(printf '%s' "$BOOTSTRAP_DNS" | tr ',' '\n' | awk 'NF && !seen[$0]++ {print; if(++n==3)exit}')"
     while IFS= read -r ip; do
         case "$ip" in ''|*[!0-9a-fA-F.:]*|127.*|::1|0.0.0.0|::) return 1;; esac
@@ -2214,6 +2229,10 @@ dp_preflight() {
 $bootstrap
 EOF_DP_BOOT
     [ "$count" -gt 0 ] || return 1
+    if [ "$profile_line" != custom ]; then
+        switch_reason='Не удалось найти серверы этого профиля в каталоге DoH.'
+        dp_select_profile "$profile_line" || return 1
+    fi
     fi
     set -- "$executable" -l 127.0.0.1 -p 15354 --timeout=4s --max-go-routines=16 "--upstream-mode=$mode_line"
     while IFS='|' read -r key entry; do
@@ -2222,6 +2241,7 @@ EOF_DP_BOOT
     printf 'phase=Проверка набора dnsproxy до переключения…\n' >> "$job_dir/state"
     switch_reason='Не удалось проверить набор dnsproxy через UDP и TCP. Текущий DNS не менялся.'
     dp_probe_args "$@" || return 1
+    dp_admit "$dp_tmp" replacing || return 1
     switch_reason='Не удалось применить набор dnsproxy.'
 }
 dp_install_file() {
@@ -2231,10 +2251,19 @@ dp_install_file() {
     rm -f "$tmp"; return 1
 }
 dp_start() {
+    dp_admit "$dp_tmp" starting || return 1
     dp_install_file "$helpers/dns-manager-dnsproxy.init" "$dp_init" 0755 || return 1
     dp_install_file "$dp_tmp" "$dp_pool" 0600 || return 1
     sh "$helpers/dns-manager-engine-services.sh" start dnsproxy || return 1
-    dp_ready 15353 && dp_bound_ready || { switch_reason='Новый движок не ответил на локальном порту dnsproxy.'; return 1; }
+    if ! dp_ready 15353; then
+        switch_reason="Не удалось проверить общий dnsproxy (порт 15353): $dp_failed_stage."
+        return 1
+    fi
+    if ! dp_bound_ready; then
+        dp_admit "$dp_pool" replacing || return 1
+        switch_reason="Не удалось проверить DNS $((dp_failed_port - 15400)) для устройств (порт $dp_failed_port): $dp_failed_stage."
+        return 1
+    fi
     if [ "$dp_reapply" != 1 ]; then
         DNS_MANAGER_IGNORE_REGIONAL=1 sh "$helpers/dns-manager-dnscrypt-dnsmasq.sh" 15353 || return 1
     fi
@@ -2348,23 +2377,100 @@ dp_compile_routes() {
         END {if(!general || i!=n || n<1 || n>6)exit 1}
     ' "$dp_pool" "$dp_request"
 }
+# Named profiles use only DoH from their catalog category. Probe candidates one
+# at a time; the requested strategy is used again for the selected pool.
+dp_now() {
+    awk '{print int($1); exit}' /proc/uptime
+}
+dp_select_profile() {
+    local category="$1" candidates seen='|' url row address key entry total attempted=0 live=0 deadline now
+    candidates="$(LC_ALL=C awk -F'|' -v c="$category" '
+        $1!~/^#/ && $2==c && $5~/^https:\/\// && length($5)<=600 && !seen[$5]++ {
+            print $5; if(++n==32)exit
+        }' "$config_dir/dns-catalog.conf")" || return 1
+    [ -n "$candidates" ] || return 1
+    total="$(printf '%s\n' "$candidates" | wc -l)"
+    now="$(dp_now)" || return 1
+    deadline=$((now + 110))
+    while IFS= read -r url; do
+        # Reserve the last 10 seconds for a final in-progress candidate.
+        now="$(dp_now)" || return 1
+        [ "$((now + 10))" -le "$deadline" ] || break
+        attempted=$((attempted+1))
+        row="$(printf '%s\n' "$url" | "$helpers/../backend.sh" dnsproxy_normalize)" || continue
+        case "$row" in server\|https://*) ;; *) continue;; esac
+        address=${row#server|}
+        case "$seen" in *"|$address|"*) continue;; esac
+        seen="$seen$address|"
+        printf 'phase=Проверка DoH: %s из %s. Отвечают: %s.\n' "$attempted" "$total" "$live" >> "$job_dir/state"
+        set -- "$executable" -l 127.0.0.1 -p 15354 --timeout=2s --max-go-routines=16 -u "$address"
+        while IFS='|' read -r key entry; do
+            if [ "$key" = bootstrap ]; then set -- "$@" -b "$entry"; fi
+        done < "$dp_tmp"
+        if dp_probe_args quick "$@"; then
+            printf '%s\n' "$row" >> "$dp_tmp" || return 1
+            live=$((live+1))
+            [ "$live" -lt 6 ] || break
+        fi
+    done <<EOF_DP_CANDIDATES
+$candidates
+EOF_DP_CANDIDATES
+    if [ "$live" -eq 0 ]; then
+        switch_reason='Ни один проверенный DoH этого профиля не ответил. Текущий DNS не менялся.'
+        return 1
+    fi
+    printf 'Из профиля выбрано отвечающих DoH: %s.\n' "$live"
+}
 dp_probe_args() {
+    local rc=0 attempts=5 seconds=5
+    if [ "$1" = quick ]; then attempts=3; seconds=3; shift; fi
     GOMAXPROCS=2 GOMEMLIMIT=24MiB "$@" --hosts-file-enabled=false </dev/null >/dev/null 2>&1 8>&- &
     dp_child=$!
-    dp_ready 15354 || return 1
-    kill "$dp_child" 2>/dev/null || :
+    dp_ready 15354 "$attempts" "$seconds" || rc=1
+    # Reap failed probes too, before another candidate can bind the same port.
+    kill -KILL "$dp_child" 2>/dev/null || :
     wait "$dp_child" 2>/dev/null || :
     dp_child=''
+    return "$rc"
+}
+# Reserve 42 MiB for the router and 24 MiB for each Go process.
+dp_budget() {
+    dp_required=$((43008 + 24576 * ($1 + 1)))
+    dp_available="$(awk '/^MemAvailable:/{print $2; exit}' /proc/meminfo)"
+    case "$dp_available" in ''|*[!0-9]*) dp_available=0;; esac
+    dp_available=$((dp_available + $2))
+    [ "$dp_available" -ge "$dp_required" ]
+}
+dp_reclaimable() {
+    local pid port="$1"
+    pid="$(dp_pid "$port" || :)"
+    dp_own "$pid" "$port" || return 1
+    # MemAvailable already accounts for reclaimable file cache. Only credit
+    # anonymous resident pages owned by the listener we are about to replace.
+    awk '/^RssAnon:/{print ($2<24576?$2:24576); exit}' "/proc/$pid/status" 2>/dev/null
+}
+dp_admit() {
+    local file="$1" phase="$2" n tag slot rest credit=0 rss
+    n="$(grep -c '^device|' "$file" || :)"
+    [ "$n" -gt 0 ] || return 0
+    if [ "$phase" = replacing ] && [ -r "$dp_pool" ]; then
+        rss="$(dp_reclaimable 15353 || :)"
+        case "$rss" in ''|*[!0-9]*) :;; *) credit=$rss;; esac
+        while IFS='|' read -r tag slot rest; do
+            [ "$tag" = device ] || continue
+            case "$slot" in [1-6]) ;; *) return 1;; esac
+            rss="$(dp_reclaimable "$((15400 + slot))" || :)"
+            case "$rss" in ''|*[!0-9]*) :;; *) credit=$((credit + rss));; esac
+        done < "$dp_pool"
+    fi
+    if ! dp_budget "$n" "$credit"; then
+        switch_reason="Не удалось включить DNS для устройств: недостаточно памяти. Нужно $((dp_required/1024)) МиБ с резервом, доступно $((dp_available/1024)) МиБ."
+        return 1
+    fi
 }
 dp_check_slots() {
-    local tag slot addr key entry n
-    n="$(grep -c '^device|' "$dp_tmp" || :)"
-    if [ "$n" -gt 0 ]; then
-        # No credit for the previous optional listeners before they stop.
-        # Reserve 42 MiB plus 24 MiB per additional process and 8 MiB headroom.
-        awk -v n="$n" '/^MemAvailable:/{ok=$2>=51200+24576*n} END{exit !ok}' /proc/meminfo || {
-            switch_reason='Не удалось создать отдельные DNS для устройств: мало свободной памяти.'; return 1; }
-    fi
+    local tag slot addr key entry
+    dp_admit "$dp_tmp" replacing || return 1
     while IFS='|' read -r tag slot addr; do
         [ "$tag" = test ] || continue
         printf 'phase=Проверка DNS %s для маршрутов…\n' "$slot" >> "$job_dir/state"
@@ -2381,6 +2487,7 @@ dp_bound_ready() {
         [ "$tag" = device ] || continue
         dp_ready "$((15400 + slot))" || return 1
     done < "$dp_pool"
+    return 0
 }
 EOF_DP_LIB
     sh -n "$_dc_stage/backend-dnscrypt.sh"
@@ -3154,7 +3261,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.195"
+SELF_VERSION="3.30.196"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -8741,8 +8848,8 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.195
-var dmUiLoadedVersion='3.30.195';
+// DNS Manager LuCI common module version: 3.30.196
+var dmUiLoadedVersion='3.30.196';
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -11312,7 +11419,7 @@ function dnsproxyAction(root,st,d){
   if(state.busy||state.jobRunning)return;
   var list=dnsproxyLines(d), active=st.dnscrypt_engine==='dnsproxy', profile=d.profile;
   var request=profile==='custom'?list.join('\n'):'';
-  var rows=[['Серверы',profile==='custom'?list.map(dnsproxyLabel).join(', '):profileName(profile)+' · до 6 DoH из каталога'],
+  var rows=[['Серверы',profile==='custom'?list.map(dnsproxyLabel).join(', '):profileName(profile)+' · до 6 проверенных DoH из каталога'],
     ['Режим',d.strategy==='parallel'?'Каждый запрос отправляется всем выбранным серверам.':'Балансировка между выбранными серверами.']];
   if(!active)rows.unshift(['Смена движка','Профили, слоты и привязки текущего движка будут сброшены.']);
   if(profile==='custom'&&list.some(function(url){return !/^(?:https|h3|tls|quic|sdns):\/\//i.test(url);}))
@@ -11367,8 +11474,8 @@ function dnsproxyEditor(root,st){
       else node.style.setProperty('display','none','important');
     }
     show(input,manual);show(check,manual);
-    hint.textContent=manual?(list.length>6?'В наборе может быть не больше шести серверов.':'По одному адресу в строке, до шести. IP с портом, udp://, tcp://, tls://, quic://, https://, h3:// или sdns://. Без схемы используется UDP.'):'Из профиля выбираются первые шесть DoH-адресов каталога. Набор проверяется до применения.';
-    if(!manual&&active&&d.profile===d.oldProfile)hint.textContent='В текущем наборе: '+d.base.split('\n').map(dnsproxyLabel).join(', ')+'.';
+    hint.textContent=manual?(list.length>6?'В наборе может быть не больше шести серверов.':'По одному адресу в строке, до шести. IP с портом, udp://, tcp://, tls://, quic://, https://, h3:// или sdns://. Без схемы используется UDP.'):'В набор войдут только ответившие DoH этого профиля, от 1 до 6. Проверка может занять до двух минут.';
+    if(!manual&&active&&d.profile===d.oldProfile)hint.textContent='В текущем наборе: '+d.base.split('\n').map(dnsproxyLabel).join(', ')+'.'+(d.base.indexOf('\n')<0?' Резервного сервера нет.':'');
     var unchanged=active&&d.profile===d.oldProfile&&(!manual||d.base===list.join('\n'))&&d.strategy===d.oldStrategy;
     show(apply,!unchanged);
     apply.disabled=unchanged||busy||invalid||!!state.dpChecking;
@@ -15959,7 +16066,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.195
+// DNS Manager LuCI version: 3.30.196
 return view.extend({
   load: DM.load,
   render: DM.render,
