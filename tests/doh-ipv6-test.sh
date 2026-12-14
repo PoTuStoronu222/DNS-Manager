@@ -27,15 +27,7 @@ for url in 'https://2001:db8::1/dns-query' 'https://[2001:::1]/dns-query' \
     fi
 done
 encoded=$(sh "$work/stamp" 'https://[2001:db8::1]:8443/dns-query')
-raw=${encoded#sdns://}
-case $((${#raw} % 4)) in 2) raw="$raw==";; 3) raw="$raw=";; esac
-decode_stamp() {
-    if command -v base64 >/dev/null 2>&1; then base64 -d
-    else ucode -e 'import { stdin } from "fs"; print(b64dec(stdin.read("all")));'
-    fi
-}
-host_path=$(printf '%s' "$raw" | tr '_-' '/+' | decode_stamp | tr -cd '[:print:]')
-[ "$host_path" = '[2001:db8::1]:8443/dns-query' ]
+[ "$encoded" = 'sdns://AgAAAAAAAAAAAAASWzIwMDE6ZGI4OjoxXTo4NDQzCi9kbnMtcXVlcnk' ]
 awk '/^(doh_host_is_literal|doh_curl_for_ip|url_host|url_port|test_one_dns)\(\) \{/ {show=1} show{print} /^\}$/ {show=0}' dns-manager.sh > "$work/core"
 . "$work/core"
 TMP_DIR="$work"
