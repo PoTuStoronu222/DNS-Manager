@@ -1462,6 +1462,31 @@ function testCatalogDisclosureMotion(){
   }
 }
 testCatalogDisclosureMotion();
+async function testUpdateVersionReadback(){
+  let reads=0,invalidations=0,paints=0,reloads=0;
+  let installed='3.30.166';
+  const root={},prev=Object.create(null);
+  const ctx={state:{},window:{dmCurrentRoot:root,location:{reload(){reloads++;}},setTimeout(fn){fn();}},
+    document:{hidden:false},sessionStorage:{getItem:k=>prev[k],setItem:(k,v)=>{prev[k]=v;}},
+    dmUiLoadedVersion:'3.30.166',rootAlive:()=>true,currentRoute:()=>'dashboard',
+    backgroundRequest:f=>f(),invalidateRouteCaches:()=>{invalidations++;},
+    ensureStatusPromise:async function(route){assert.equal(route,'dashboard');reads++;return {luci_version:installed,ok:true};},
+    applyStatusToCurrentRoot:(reported)=>{assert.equal(reported.luci_version,installed);paints++;}};
+  vm.createContext(ctx);
+  vm.runInContext(extract('function refreshAfterPackageUpdate(','function watchBackground('),ctx);
+  await ctx.refreshAfterPackageUpdate(root,true);
+  assert.equal(paints,1,'no-op update repaints fresh versions');
+  assert.equal(invalidations,1,'do not reuse status requested before update');
+  installed='3.30.167';
+  ctx.document.hidden=true;
+  await ctx.refreshAfterPackageUpdate(root,true);
+  assert.equal(reloads,0,'hidden page must not be reloaded');
+  ctx.document.hidden=false;
+  assert.equal((await ctx.refreshAfterPackageUpdate(root,true)).reloading,true);
+  assert.equal((await ctx.refreshAfterPackageUpdate(root,true)).outdatedPage,true);
+  assert.equal(reloads,1,'reload at most once for this version');
+  assert.equal(reads,4);
+}
 async function testUpdatedPageReload(){
   for(const mode of ['own','overlap','passive','hidden','failed','other-root','no-luci']){
     let reloads=0,notices=[];
@@ -1471,7 +1496,9 @@ async function testUpdatedPageReload(){
       document:{hidden:mode==='hidden'},rootAlive:()=>true,setTimeout,clearTimeout,
       callJob:()=>Promise.resolve({ok:true,status:done==='ok'?'done':'failed',result:done,output:
         JSON.stringify({reload:mode!=='no-luci',message:'Готово'})}),
-      globalUpdateNotice:m=>notices.push(m),renderOverview:()=>{},refresh:()=>Promise.resolve()};
+      globalUpdateNotice:m=>notices.push(m),renderOverview:()=>{},refresh:()=>Promise.resolve(),
+      currentRoute:()=>'dashboard',invalidateRouteCaches:()=>{},ensureStatusPromise:()=>Promise.resolve({luci_version:'3.30.166'}),
+      dmUiLoadedVersion:'3.30.166',applyStatusToCurrentRoot:()=>{}};
     vm.createContext(ctx);
     vm.runInContext(extract('function backgroundRequest(fn){','function updateEngine(root){'),ctx);
     if(mode==='overlap')ctx.watchBackground(root,'update');
@@ -1509,4 +1536,4 @@ function testOperationFeedbackLifetime(){
 }
 testOperationFeedbackLifetime();
 testCustomCatalogFormsMatchEngine();
-Promise.all([testUpdatedPageReload(),testReopenNamedJobs(),testReopenDnscryptPool(),testDomainDiagnosticStaleResult(),testRecentJobUsesSingleRequest(),testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testCanceledOverviewStatus(),testBackgroundStartsAfterStatus(),testAdditionalRouteCache(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testJournalReadModes(),testLogAutoRefresh(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});
+Promise.all([testUpdatedPageReload(),testUpdateVersionReadback(),testReopenNamedJobs(),testReopenDnscryptPool(),testDomainDiagnosticStaleResult(),testRecentJobUsesSingleRequest(),testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testCanceledOverviewStatus(),testBackgroundStartsAfterStatus(),testAdditionalRouteCache(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testJournalReadModes(),testLogAutoRefresh(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});
