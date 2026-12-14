@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.163
+# Version: 3.30.164
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.163"
+VERSION="3.30.164"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2646,7 +2646,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.163"
+SELF_VERSION="3.30.164"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7669,7 +7669,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.163
+// DNS Manager LuCI common module version: 3.30.164
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -9520,9 +9520,31 @@ function versionStepProgress(check,step,enabled){
   return {kind:'dm-muted',label:'Ожидает проверки'};
 }
 
+function versionUpdateOptions(st){
+  return {manager:!!hasAvailableUpdates(st),engine:yes(st.hdp_check_ok)&&yes(st.hdp_update_available)};
+}
+
+function openVersionUpdates(root){
+  if(state.updatingAll||state.updatingEngine||state.busy||(state.versionCheck&&state.versionCheck.running))return;
+  var options=versionUpdateOptions(window.dmState||{});
+  var choices=[];
+  function option(label,detail,action,attrs){
+    return E('div',{'class':'dm-hint'},[
+      E('p',{'class':'dm-mini'},detail),
+      btn(label,'cbi-button-positive',function(){hideDnsModal();action(root);},attrs)
+    ]);
+  }
+  if(options.manager)choices.push(option('Обновить менеджер и каталог','DNS Manager, LuCI и каталог DNS. Пакет DNS-движка не меняется.',updateAll,{'data-dm-version-manager':''}));
+  if(options.engine)choices.push(option('Обновить DNS-движок','Обновляется только пакет DNS-движка. DNS может ненадолго прерваться.',updateEngine,{'data-dm-version-engine':''}));
+  if(!choices.length)return;
+  showDnsModal('Доступные обновления',choices.concat([
+    E('div',{'class':'right dm-actions'},[btn('Отмена','cbi-button-neutral',hideDnsModal)])
+  ]));
+}
+
 function buildVersionsCard(root,st){
   var check=state.versionCheck, running=!!(check&&check.running), progress=versionProgressParts(check);
-  var updateManager=state.updatingAll||hasAvailableUpdates(st);
+  var options=versionUpdateOptions(st), updating=!!(state.updatingAll||state.updatingEngine);
   var refreshNativeCatalog=Number(st.native_catalog_updater)===1;
   function step(id,name,enabled,renderResult){
     var live=versionStepProgress(check,id,enabled);
@@ -9562,13 +9584,10 @@ function buildVersionsCard(root,st){
     ].filter(Boolean)),
     E('div',{'class':'dm-actions','data-dm-version-actions':''},[
       btn(running?'Проверяю актуальность…':'Проверить актуальность','cbi-button-neutral',function(){checkUpdate(root,true);},{'data-dm-version-check':'','aria-describedby':refreshNativeCatalog?'dm-version-native-catalog-scope':null,'aria-disabled':state.updatingAll||state.updatingEngine||running?'true':null,busy:running}),
-      (state.updatingEngine||yes(st.hdp_check_ok)&&yes(st.hdp_update_available)) ? btn(state.updatingEngine?'Обновляю DNS-движок…':'Обновить DNS-движок','cbi-button-positive',function(){updateEngine(root);},{'data-dm-version-engine':'','aria-disabled':state.updatingEngine||state.updatingAll||state.busy||running?'true':null,busy:!!state.updatingEngine}) : null,
-      updateManager ?
-        btn(state.updatingAll?'Обновляю менеджер и каталог…':'Обновить менеджер и каталог','cbi-button-positive',function(){updateAll(root);},{'data-dm-version-update':'','aria-describedby':'dm-version-update-scope','aria-disabled':state.updatingAll||state.updatingEngine||state.busy||running?'true':null,busy:!!state.updatingAll}) :
-        null
+      updating||options.manager||options.engine ?
+        btn(updating?(state.updatingEngine?'Обновляю DNS-движок…':'Обновляю менеджер и каталог…'):'Обновить…','cbi-button-positive',function(){openVersionUpdates(root);},{'data-dm-version-update':'','aria-haspopup':'dialog','aria-disabled':updating||state.busy||running?'true':null,busy:updating}) : null
     ].filter(Boolean)),
     E('div',{'data-dm-version-scope':''},[
-      updateManager?E('div',{'id':'dm-version-update-scope','class':'dm-muted'},'DNS Manager, LuCI и каталог DNS. DNS-движок обновляется отдельно.'):null,
       refreshNativeCatalog?E('div',{'id':'dm-version-native-catalog-scope','class':'dm-muted'},'Проверка актуальности также обновляет каталог DNSCrypt.'):null
     ].filter(Boolean)),
     E('div',{'data-dm-version-notices':''},[
@@ -9603,9 +9622,9 @@ function repaintVersionsCard(root,st){
     var node=old.querySelector(sel), updated=next.querySelector(sel);
     if(!node.isEqualNode(updated))node.replaceWith(updated);
   });
-  // The three actions retain their DOM nodes, handlers and focus on status changes.
+  // Keep the action nodes and focus while status changes.
   var actions=old.querySelector('[data-dm-version-actions]');
-  ['[data-dm-version-check]','[data-dm-version-engine]','[data-dm-version-update]'].forEach(function(sel,i){
+  ['[data-dm-version-check]','[data-dm-version-update]'].forEach(function(sel){
     var button=actions.querySelector(sel), updated=next.querySelector(sel);
     if(!updated){
       if(button){
@@ -9615,8 +9634,7 @@ function repaintVersionsCard(root,st){
       return;
     }
     if(!button){
-      // The engine action precedes the general update action.
-      actions.insertBefore(updated,i===1?actions.querySelector('[data-dm-version-update]'):null);
+      actions.appendChild(updated);
       return;
     }
     if(button.textContent!==updated.textContent)button.textContent=updated.textContent;
@@ -14415,7 +14433,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.163
+// DNS Manager LuCI version: 3.30.164
 return view.extend({
   load: DM.load,
   render: DM.render,
