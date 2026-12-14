@@ -813,7 +813,9 @@ async function testBackgroundNavigation(){
   for(const id of ['update','combined']){
     let response={ok:true,status:'running'}, timers=[], notices=[], starts=0;
     const root={alive:true},state={updatingAll:false,jobRunning:false,busy:false,pageNotice:{}};
-    const ctx={state,window:{dmState:{},setTimeout:fn=>timers.push(fn)},rootAlive:r=>r.alive,
+    const ctx={state,window:{dmCurrentRoot:root,dmState:{},setTimeout:fn=>timers.push(fn)},currentRoute:()=>'dashboard',
+      ensureStatusPromise:()=>Promise.resolve({ok:true,luci_version:'3.30.167'}),invalidateRouteCaches:()=>{},applyStatusToCurrentRoot:()=>{},
+      dmUiLoadedVersion:'3.30.167',document:{hidden:false},rootAlive:r=>r.alive,
       setTimeout,clearTimeout,callJob:()=>Promise.resolve(response),globalUpdateNotice:(m,k)=>notices.push([m,k]),
       renderOverview:()=>{},renderDoH:()=>{},refresh:()=>Promise.resolve(),
       displayDnsRows:()=>[{slot:'1',id:'one'}],callBackgroundUpdate:()=>{starts++;return Promise.resolve({ok:true});},
@@ -823,7 +825,7 @@ async function testBackgroundNavigation(){
     if(id==='update'){ctx.updateAll(root);ctx.updateAll(root);}else{ctx.testCurrent(root);ctx.testCurrent(root);}
     await delay();if(starts!==1||!timers.length)throw Error(id+' did not start once or show progress');
     root.alive=false;timers.shift()();response={ok:true,status:'done',result:'ok',output:'{"message":"Готово"}'};
-    const next={alive:true};ctx.watchBackground(next,id);await delay();
+    const next={alive:true};ctx.window.dmCurrentRoot=next;ctx.watchBackground(next,id);await delay();
     if(state.updatingAll||state.jobRunning)throw Error(id+' remained locked after return');
     if(id==='update'&&!notices.some(n=>n[0].includes('Готово')))throw Error('update result missing after return');
     if(id==='combined'&&state.currentTest.status!=='DONE')throw Error('DNS result missing after return');
@@ -1464,11 +1466,11 @@ function testCatalogDisclosureMotion(){
 testCatalogDisclosureMotion();
 async function testUpdateVersionReadback(){
   let reads=0,invalidations=0,paints=0,reloads=0;
-  let installed='3.30.166';
+  let installed='3.30.167';
   const root={},prev=Object.create(null);
   const ctx={state:{},window:{dmCurrentRoot:root,location:{reload(){reloads++;}},setTimeout(fn){fn();}},
     document:{hidden:false},sessionStorage:{getItem:k=>prev[k],setItem:(k,v)=>{prev[k]=v;}},
-    dmUiLoadedVersion:'3.30.166',rootAlive:()=>true,currentRoute:()=>'dashboard',
+    dmUiLoadedVersion:'3.30.167',rootAlive:()=>true,currentRoute:()=>'dashboard',
     backgroundRequest:f=>f(),invalidateRouteCaches:()=>{invalidations++;},
     ensureStatusPromise:async function(route){assert.equal(route,'dashboard');reads++;return {luci_version:installed,ok:true};},
     applyStatusToCurrentRoot:(reported)=>{assert.equal(reported.luci_version,installed);paints++;}};
@@ -1477,7 +1479,7 @@ async function testUpdateVersionReadback(){
   await ctx.refreshAfterPackageUpdate(root,true);
   assert.equal(paints,1,'no-op update repaints fresh versions');
   assert.equal(invalidations,1,'do not reuse status requested before update');
-  installed='3.30.167';
+  installed='3.30.168';
   ctx.document.hidden=true;
   await ctx.refreshAfterPackageUpdate(root,true);
   assert.equal(reloads,0,'hidden page must not be reloaded');
@@ -1497,8 +1499,8 @@ async function testUpdatedPageReload(){
       callJob:()=>Promise.resolve({ok:true,status:done==='ok'?'done':'failed',result:done,output:
         JSON.stringify({reload:mode!=='no-luci',message:'Готово'})}),
       globalUpdateNotice:m=>notices.push(m),renderOverview:()=>{},refresh:()=>Promise.resolve(),
-      currentRoute:()=>'dashboard',invalidateRouteCaches:()=>{},ensureStatusPromise:()=>Promise.resolve({luci_version:'3.30.166'}),
-      dmUiLoadedVersion:'3.30.166',applyStatusToCurrentRoot:()=>{}};
+      currentRoute:()=>'dashboard',invalidateRouteCaches:()=>{},ensureStatusPromise:()=>Promise.resolve({luci_version:'3.30.167'}),
+      dmUiLoadedVersion:'3.30.167',applyStatusToCurrentRoot:()=>{}};
     vm.createContext(ctx);
     vm.runInContext(extract('function backgroundRequest(fn){','function updateEngine(root){'),ctx);
     if(mode==='overlap')ctx.watchBackground(root,'update');
