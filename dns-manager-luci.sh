@@ -11763,7 +11763,7 @@ function localDnsNamesPanel(){
       feedback,list,E('div',{'class':'dm-actions'},[add])
     ])
   ]);
-  panel.addEventListener('toggle',function(){
+  if(panel.addEventListener)panel.addEventListener('toggle',function(){
     if(!panel.open||busy||loaded)return;
     busy=true;notice('Загружаю записи…','info');
     callLocalRecords().then(function(r){applyResult(r);notice('','info');add.disabled=false;})
