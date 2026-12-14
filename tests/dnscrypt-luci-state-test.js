@@ -114,7 +114,7 @@ assert.equal(choices.length, 2);
 assert.equal(choices[0].text[0].text[1].text, 'Установить');
 assert.equal(choices[1].text[0].text[1].text, 'Установить');
 assert.equal(panel.children.length, 1);
-assert(panel.children[0].children.some(x => x && x.key==='dnsproxy-preview'));
+assert(panel.children[0].children.some(x => x && x.attrs && /(^| )dm-advanced-dns-preview( |$)/.test(x.attrs.class || '')));
 assert.equal(uninstall.children[0].title, 'Удаление DNS Manager');
 assert(common.includes("doh:['dm-header','dm-doh','dm-profiles','dm-uninstall']"));
 assert.equal(panel.children[0].title, 'DNS-движок');
