@@ -20,8 +20,224 @@ HDP_INIT=${DNS_MANAGER_HDP_INIT:-/etc/init.d/https-dns-proxy}
 umask 077
 
 error() { printf '{"ok":false,"error":"%s"}\n' "$1"; }
+# Names only, never raw TOML, wildcard routes, URLs, stamps or shell fragments.
+relay_parse() {
+    case "$1" in relay:odoh:*:*|relay:anon:*:*) ;; *) return 1;; esac
+    relay_args=${1#relay:}
+    relay_kind=${relay_args%%:*}
+    relay_args=${relay_args#*:}
+    relay_target=${relay_args%%:*}
+    relay_via=${relay_args#*:}
+    for relay_id in "$relay_target" "$relay_via"; do
+        case "$relay_id" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9_.-]*) return 1;; esac
+        [ "${#relay_id}" -le 80 ] || return 1
+    done
+    [ "$relay_target" != "$relay_via" ] || return 1
+    case "$relay_kind:$relay_via" in
+        odoh:odohrelay-?*) relay_servers=odoh-servers; relay_relays=odoh-relays; relay_odoh=true;;
+        anon:anon-?*) relay_servers=public-resolvers; relay_relays=relays; relay_odoh=false;;
+        *) return 1;;
+    esac
+}
+relay_supported() (
+    binary=${DNS_MANAGER_DNSCRYPT_BIN:-/usr/sbin/dnscrypt-proxy}
+    [ -x "$binary" ] && command -v dig >/dev/null 2>&1 || return 1
+    # Gate on a tested upstream release, not OpenWrt's package revision.
+    key=$(stat -c '%i.%s.%Y' "$binary" 2>/dev/null || :)
+    cache="$RUNTIME_DIR/dnscrypt-relay-version"
+    if [ -n "$key" ] && [ -f "$cache" ] && [ ! -L "$cache" ] && grep -Fxq "$key" "$cache"; then return 0; fi
+    "$binary" -version 2>/dev/null | awk -F. 'NF>=3 && $1=="2" && $2~/^[0-9]+$/ && $3~/^[0-9]+$/ && ($2+0>1 || ($2+0==1 && $3+0>=15)){ok=1} END{exit !ok}' || return 1
+    if [ -n "$key" ] && [ -d "$RUNTIME_DIR" ] && [ ! -L "$cache" ]; then
+        printf '%s\n' "$key" > "$cache" || :
+    fi
+    return 0
+)
+relay_hash() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
+relay_path_ok() {
+    engine_selected && [ "$(uci -q get 'dhcp.@dnsmasq[0].noresolv')" = 1 ] &&
+        [ "$(uci -q get 'dhcp.@dnsmasq[0].server')" = '127.0.0.1#5053' ] &&
+        [ -z "$(uci -q changes dhcp)$(uci -q changes dns-manager)" ] || return 1
+    case "$(uci -q get dns-manager.global.dnscrypt_regional_mode)" in ''|doh) return 0;; *) return 1;; esac
+}
+relay_pid() {
+    ubus -t 3 call service list '{"name":"dnscrypt-proxy"}' 2>/dev/null |
+        jsonfilter -e "@['dnscrypt-proxy'].instances['dns-manager'].pid" 2>/dev/null
+}
+relay_owns() {
+    local pid="$1" port="$2" hex transport inode fd matched
+    case "$pid" in ''|0|*[!0-9]*) return 1;; esac
+    [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$binary" ] || return 1
+    hex=$(printf '%04X' "$port")
+    for transport in tcp udp; do
+        inode=$(awk -v addr="0100007F:$hex" '$2==addr && ($4=="0A" || $4=="07") && $10>0 {n++; id=$10} END {if(n==1) print id}' "/proc/net/$transport")
+        [ -n "$inode" ] || return 1
+        matched=0
+        for fd in /proc/"$pid"/fd/*; do
+            if [ "$(readlink "$fd" 2>/dev/null)" = "socket:[$inode]" ]; then matched=1; break; fi
+        done
+        [ "$matched" = 1 ] || return 1
+    done
+}
+relay_query() {
+    dig -r +nosearch +noedns +time=4 +tries=1 "$3" @127.0.0.1 -p "$1" "$2" A 2>/dev/null |
+        awk -v q="$2." '/status: NOERROR[, ]/{ok=1} $1==q && $3=="IN" && $4=="A" && $5~/^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$/ && $5!~/^(0|127)[.]/{hit=1} END{exit !(ok&&hit)}'
+}
+relay_probe_stop() {
+    [ -n "$probe" ] || return 0
+    kill "$probe" 2>/dev/null || :
+    sleep 1
+    kill -KILL "$probe" 2>/dev/null || :
+    wait "$probe" 2>/dev/null || :
+    probe=''
+}
+relay_live() {
+    local i=0 pid
+    while [ "$i" -lt 18 ]; do
+        pid=$(relay_pid)
+        if [ "$pid" != "$1" ] && relay_owns "$pid" 5053 &&
+           relay_query 5053 example.org +notcp && relay_query 5053 example.net +tcp &&
+           relay_query 53 example.com +notcp && relay_query 53 openwrt.org +tcp &&
+           relay_owns "$pid" 5053; then return 0; fi
+        [ "$(( $(cut -d. -f1 /proc/uptime) - $2 ))" -lt 25 ] || break
+        sleep 1
+        i=$((i+1))
+    done
+    return 1
+}
+# The proxy itself checks both v3 minisign signatures. Check names and protocol
+# tags in those same cache files as well as the actual route in its startup log.
+relay_member() {
+    [ -s "$cache/$1.md.minisig" ] && [ -s "$cache/$1.md" ] || return 1
+    awk -v id="$2" -v tag="$3" '
+        /^## /{inside=($2==id); if(inside) n++}
+        inside && /^sdns:\/\// {stamps++; if(substr($1,8,2) ~ tag) good++}
+        END{exit !(n==1 && stamps==1 && good==1)}' "$cache/$1.md"
+}
+relay_verified() {
+    grep -Fq "Anonymizing queries for [$relay_target] via [$relay_via]" "$stage/probe.log" || return 1
+    if [ "$relay_kind" = odoh ]; then
+        relay_member odoh-servers "$relay_target" '^B[QRST]$' && relay_member odoh-relays "$relay_via" '^h[QRST]$'
+    else
+        relay_member public-resolvers "$relay_target" '^A[QRST]$' && relay_member relays "$relay_via" '^g[QRST]$'
+    fi
+}
+relay_config() {
+    # Reuse the validated bootstrap parser and cache/blocking preferences.
+    DNS_MANAGER_AUTO_CATALOG=1 DNS_MANAGER_SOURCE_CACHE="$cache" DNS_MANAGER_PROTOCOL=mixed \
+        DNS_MANAGER_QUERY_LOG=0 sh "$HELPERS/dns-manager-dnscrypt-config.sh" 5053 '' "$BOOTSTRAP_DNS" > "$stage/base" || return 1
+    [ -s "$stage/base" ] && grep -q '^bootstrap_resolvers = ' "$stage/base" || return 1
+    printf "server_names = ['%s']\nlisten_addresses = ['127.0.0.1:5053']\n" "$relay_target"
+    printf 'max_clients = 64\nipv4_servers = true\nipv6_servers = false\ndnscrypt_servers = true\ndoh_servers = false\nodoh_servers = %s\n' "$relay_odoh"
+    printf 'require_dnssec = true\nrequire_nolog = false\nrequire_nofilter = false\ntimeout = 3500\nkeepalive = 20\nnetprobe_timeout = 0\n'
+    sed -n '/^cache[_ ]/p; /^block_/p; /^bootstrap_resolvers = /p; /^ignore_system_dns = /p' "$stage/base"
+    if [ "$relay_kind" = anon ]; then printf 'force_tcp = true\n'; else sed -n '/^force_tcp = /p' "$stage/base"; fi
+    if [ "$(uci -q get dns-manager.global.dc_query_log)" = 1 ]; then
+        printf "log_files_max_size = 1\nlog_files_max_backups = 1\n[query_log]\nfile = '/tmp/dns-manager-dnscrypt-query.log'\nformat = 'ltsv'\n"
+    fi
+    printf "[anonymized_dns]\nroutes = [{ server_name = '%s', via = ['%s'] }]\nskip_incompatible = true\ndirect_cert_fallback = false\n" "$relay_target" "$relay_via"
+    for src in "$relay_servers" "$relay_relays"; do
+        printf "[sources.'%s']\nurls = ['https://raw.githubusercontent.com/DNSCrypt/dnscrypt-resolvers/master/v3/%s.md', 'https://download.dnscrypt.info/resolvers-list/v3/%s.md']\n" "$src" "$src" "$src"
+        printf "cache_file = '%s/%s.md'\nminisign_key = 'RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3'\nrefresh_delay = 24\n" "$cache" "$src"
+    done
+}
+# Called with the Manager mutation lock. Change only the already active,
+# Manager-owned service. dnsmasq, network and firewall are never rewritten.
+relay_apply() (
+    relay_parse "$1" || return 1
+    binary=${DNS_MANAGER_DNSCRYPT_BIN:-/usr/sbin/dnscrypt-proxy}
+    config=${DNS_MANAGER_DNSCRYPT_CONFIG:-/etc/dnscrypt-proxy2/dnscrypt-proxy.toml}
+    cache="$CONFIG_DIR/dnscrypt-relay-v3"
+    case "$cache" in /*) ;; *) return 1;; esac
+    case "$cache" in *[!A-Za-z0-9_./-]*) return 1;; esac
+    relay_supported || { echo 'Нужны dnscrypt-proxy 2.1.15 или новее и bind-dig.'; return 1; }
+    relay_path_ok || { echo 'Сначала отключите прямые региональные маршруты и примените обычный профиль DNSCrypt.'; return 1; }
+    old_pid=$(relay_pid)
+    [ -f "$config" ] && [ ! -L "$config" ] && [ -f "$STATE_FILE" ] && [ ! -L "$STATE_FILE" ] &&
+        "$DNSCRYPT_INIT" enabled && relay_owns "$old_pid" 5053 ||
+        { echo 'Сначала включите DNSCrypt и примените рабочий профиль в DNS Manager.'; return 1; }
+    awk '/^MemAvailable:/{ok=$2>=49152} END{exit !ok}' /proc/meminfo &&
+        df -Pk "$CONFIG_DIR" | awk 'END{exit !(NR>1 && $4>=2048)}' ||
+        { echo 'Для проверки требуется 48 МБ доступной памяти и 2 МБ свободного места.'; return 1; }
+    [ ! -L "$cache" ] && mkdir -p "$cache" && chmod 700 "$cache" || return 1
+    for src in "$relay_servers" "$relay_relays"; do
+        [ ! -L "$cache/$src.md" ] && [ ! -L "$cache/$src.md.minisig" ] || return 1
+    done
+    stage=$(mktemp -d "$RUNTIME_DIR/relay.XXXXXX") || return 1
+    probe='' candidate='' meta='' changed=0
+    relay_cleanup() {
+        trap '' HUP INT TERM
+        relay_probe_stop
+        if [ "$changed" = 1 ]; then
+            failed_pid=$(relay_pid)
+            if cp -p "$stage/old" "$candidate" && mv -f "$candidate" "$config" &&
+               cp -p "$stage/state" "$meta" && mv -f "$meta" "$STATE_FILE" &&
+               "$DNSCRYPT_INIT" restart >/dev/null 2>&1 &&
+               relay_live "$failed_pid" "$(cut -d. -f1 /proc/uptime)" && relay_path_ok; then
+                echo 'Прежний профиль восстановлен, DNS отвечает.'
+            else
+                echo "Не удалось подтвердить восстановление DNS. Резервные копии: $stage"
+                return 1
+            fi
+        fi
+        rm -f "$candidate" "$meta"
+        rm -rf "$stage"
+    }
+    trap relay_cleanup EXIT
+    trap 'exit 1' HUP INT TERM
+    cp -p "$config" "$stage/old" && cp -p "$STATE_FILE" "$stage/state" || return 1
+    relay_config > "$stage/new" || { echo 'Некорректные адреса Bootstrap DNS.'; return 1; }
+    # Never use the live query log, bind port 53 or cache test queries.
+    sed -e "s/127[.]0[.]0[.]1:5053/127.0.0.1:15497/" -e 's/^cache = .*/cache = false/' \
+        -e 's/^max_clients = .*/max_clients = 8/' -e '/^log_files_/d' \
+        -e '/^\[query_log\]$/d' -e '/^file = /d' -e '/^format = /d' "$stage/new" > "$stage/probe" || return 1
+    [ "${2:-}" = tuning ] || job_write phase 'Проверяю подписи каталогов, ретранслятор и ответ DNS'
+    (ulimit -f 1024 || exit 1; export GOMEMLIMIT=24MiB GOMAXPROCS=1
+     exec "$binary" -config "$stage/probe") > "$stage/probe.log" 2>&1 </dev/null &
+    probe=$!
+    i=0
+    verified=0
+    while [ "$i" -lt 38 ] && kill -0 "$probe" 2>/dev/null; do
+        if grep -Fq 'Anonymizing queries for [' "$stage/probe.log" &&
+           relay_owns "$probe" 15497 && relay_verified; then
+            if relay_query 15497 example.org +notcp && relay_query 15497 example.net +tcp && relay_owns "$probe" 15497; then
+                verified=1; break
+            fi
+            [ "$i" -lt 10 ] || break
+            i=10
+        fi
+        sleep 1
+        i=$((i+1))
+    done
+    relay_probe_stop
+    if [ "$verified" != 1 ]; then
+        echo 'Не подтверждены подписанные каталоги или ответ через выбранную пару. DNS не менялся.'
+        return 1
+    fi
+    # Re-check everything after network I/O; no stale overwrite on external edits.
+    relay_path_ok && [ "$(relay_pid)" = "$old_pid" ] && relay_owns "$old_pid" 5053 &&
+        [ ! -L "$config" ] && [ ! -L "$STATE_FILE" ] &&
+        [ "$(relay_hash "$config")" = "$(relay_hash "$stage/old")" ] &&
+        [ "$(relay_hash "$STATE_FILE")" = "$(relay_hash "$stage/state")" ] ||
+        { echo 'Настройки изменились за время проверки. Повторите применение.'; return 1; }
+    hash=$(relay_hash "$stage/new")
+    [ "${#hash}" = 64 ] || return 1
+    candidate=$(mktemp "$config.relay.XXXXXX") && meta=$(mktemp "$STATE_FILE.relay.XXXXXX") || return 1
+    printf 'profile=%s\nprotocol=mixed\nstrategy=%s\nrelay_sha256=%s\n' "$1" "$(dnscrypt_configured_strategy)" "$hash" > "$meta" &&
+        cp "$stage/new" "$candidate" && chmod 0600 "$candidate" "$meta" || return 1
+    [ "${2:-}" = tuning ] || job_write phase 'Проверяю новый маршрут на портах 5053 и 53'
+    changed=1
+    mv -f "$candidate" "$config" && "$DNSCRYPT_INIT" restart >/dev/null 2>&1 &&
+        relay_live "$old_pid" "$(cut -d. -f1 /proc/uptime)" && relay_path_ok &&
+        [ "$(relay_hash "$config")" = "$hash" ] && mv -f "$meta" "$STATE_FILE" &&
+        grep -Fxq "profile=$1" "$STATE_FILE" && grep -Fxq "relay_sha256=$hash" "$STATE_FILE" ||
+        { echo 'Не удалось подтвердить новый маршрут. Восстанавливаю профиль.'; return 1; }
+    changed=0
+    echo "Проверено: $relay_via → $relay_target."
+)
+
 valid_profile() (
  case "$1" in
+ relay:*) relay_parse "$1"; return $?;;
  options:*)
     options=${1#options:}; proto=${options%%:*}; options=${options#*:}
     strategy=${options%%:*}; target=${options#*:}
@@ -84,6 +300,15 @@ dnscrypt_tuning_apply() (
     key="dns-manager.global.$name"
     previous=$(uci -q get "$key" 2>/dev/null || :)
     [ -r "$STATE_FILE" ] || return 1
+    current=$(sed -n 's/^profile=//p' "$STATE_FILE" | head -n1)
+    if relay_parse "$current"; then
+        [ "$name" != dc_force_tcp ] && [ -z "$(uci -q changes dns-manager)" ] || return 1
+        uci set "$key=$enabled" && uci commit dns-manager || { uci -q revert "$key"; return 1; }
+        if relay_apply "$current" tuning; then return 0; fi
+        if [ -n "$previous" ]; then uci set "$key=$previous"; else uci -q delete "$key"; fi
+        uci commit dns-manager
+        return 1
+    fi
     urls=$(mktemp "$RUNTIME_DIR/dnscrypt-tuning.XXXXXX") || return 1
     trap 'rm -f "$urls"' EXIT HUP INT TERM
     sed -n 's/^server=[^|]*|//p' "$STATE_FILE" > "$urls"
@@ -488,7 +713,9 @@ profile_worker() {
         fi
         restore_persistent_test_results >/dev/null 2>&1 || true
         refresh_runtime_capabilities >/dev/null 2>&1 || true
-        if [ -r "$HELPERS/dns-manager-dnscrypt-profile.sh" ] &&
+        if relay_parse "$goal"; then
+            if relay_apply "$goal"; then rc=0; fi
+        elif [ -r "$HELPERS/dns-manager-dnscrypt-profile.sh" ] &&
            [ -r "$HELPERS/dns-manager-dnscrypt-profile-apply.sh" ]; then
             . "$HELPERS/dns-manager-dnscrypt-profile.sh"
             . "$HELPERS/dns-manager-dnscrypt-profile-apply.sh"
@@ -991,7 +1218,7 @@ diagnostic_worker() {
     if [ "$method" = dnscrypt_test ] && engine_selected && [ -r "$STATE_FILE" ]; then
         rm -f "$RUNTIME_DIR/dnscrypt-server-checks"
         # Automatic mode has no statically configured endpoints to probe.
-        if ! grep -Fxq 'auto_catalog=1' "$STATE_FILE"; then
+        if ! grep -Eq '^(auto_catalog=1$|profile=relay:)' "$STATE_FILE"; then
             dnscrypt_check_pool || reply='{"ok":false,"output":"Не удалось проверить серверы DNSCrypt."}'
         fi
     fi
@@ -1052,6 +1279,8 @@ regional_worker() {
     old_ips=$(uci -q get dns-manager.global.dnscrypt_regional_ips || :)
     if ! engine_selected || ! "$DNSCRYPT_INIT" running >/dev/null 2>&1; then
         echo 'DNSCrypt не запущен.'
+    elif grep -q '^profile=relay:' "$STATE_FILE" 2>/dev/null; then
+        if [ "$refresh" = 1 ]; then rc=0; else echo 'При работе через ретранслятор прямой региональный DNS отключён.'; fi
     else
         case "$requested" in 0) mode=doh;; 2) mode=yandex;; 3) mode=isp;; refresh) mode=$old_mode;; *) mode=invalid;; esac
         ips=''
@@ -1253,6 +1482,16 @@ EOF_LATENCY_TIME
     valid_profile "$profile" || profile=none
     auto_catalog=$(sed -n 's/^auto_catalog=//p' "$STATE_FILE" 2>/dev/null | head -n1)
     case "$auto_catalog" in 1) profile=auto;; *) auto_catalog=0;; esac
+    if relay_supported; then json_add_int dnscrypt_relay_supported 1; fi
+    if relay_parse "$profile"; then
+        json_add_string dnscrypt_relay "$profile"
+        expected=$(sed -n 's/^relay_sha256=//p' "$STATE_FILE" | head -n1)
+        if [ "${#expected}" != 64 ] ||
+           [ "$(relay_hash "${DNS_MANAGER_DNSCRYPT_CONFIG:-/etc/dnscrypt-proxy2/dnscrypt-proxy.toml}")" != "$expected" ] ||
+           ! relay_path_ok || [ "$running" != 1 ]; then
+            json_add_int dnscrypt_relay_unconfirmed 1
+        fi
+    fi
     json_add_string dnscrypt_profile "$profile"
     json_add_int dnscrypt_auto_catalog "$auto_catalog"
     protocol=$(sed -n 's/^protocol=//p' "$STATE_FILE" 2>/dev/null | head -n1)
