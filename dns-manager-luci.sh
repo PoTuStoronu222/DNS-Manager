@@ -6605,17 +6605,18 @@ log_json() {
             }
             return out
           }
-          function ip_key(v, pos,part,n,pair,left,right,l,r,i,j,count,out) {
+          function ip_key(v, pos,value4,part,n,pair,left,right,l,r,i,j,out) {
             if (length(v)>45 || v=="") return ""
             if (index(v,":")==0) {
-              part=ipv4(v)
-              return part==""?"":"4/" part
+              value4=ipv4(v)
+              return value4==""?"":"4/" value4
             }
             if (v~/[.]/) {
               match(v,/[^:]+$/); pos=RSTART
-              part=ipv4(substr(v,pos))
-              if (!pos || part=="") return ""
-              split(part,pair,/[.]/)
+              if (!pos) return ""
+              value4=ipv4(substr(v,pos))
+              if (value4=="") return ""
+              split(value4,pair,/[.]/)
               v=substr(v,1,pos-1) sprintf("%x:%x",pair[1]*256+pair[2],pair[3]*256+pair[4])
             }
             if (v!~/^[0-9a-f:]+$/) return ""
