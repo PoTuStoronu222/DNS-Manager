@@ -11718,7 +11718,7 @@ function localDnsNamesPanel(){
   }
   function editor(record,remove){
     var name=E('input',{'type':'text','maxlength':'253','aria-label':'Локальное имя','placeholder':'nas.lan','value':record?record.name:''});
-    var ip=E('input',{'type':'text','maxlength':'45','aria-label':'IP-адрес устройства','placeholder':'192.168.1.10 или fd00::10','value':record?record.ip:''});
+    var ip=E('input',{'type':'text','maxlength':'45','aria-label':'IP-адрес устройства','placeholder':'IPv4 или IPv6','value':record?record.ip:''});
     if(record)name.readOnly=true;
     var status=E('div',{'class':'dm-mini','role':'status','aria-live':'polite'});
     var confirm=btn(remove?'Удалить запись':record?'Сохранить запись':'Добавить запись',remove?'cbi-button-negative':'cbi-button-positive',submit);
