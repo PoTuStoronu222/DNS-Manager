@@ -31,6 +31,18 @@ export PATH="$tmp/bin:$PATH"
 export DNS_MANAGER_MANAGER="$tmp/manager"
 export DNS_MANAGER_DNSCRYPT_HELPERS="$tmp/helpers"
 export DNS_MANAGER_HDP_BIN=/bin/true DNS_MANAGER_DNSCRYPT_BIN=/bin/true
+sed -e 's/^switch_snapshot() {/unused_switch_snapshot() {/' \
+    -e 's/^switch_restore_previous() {/unused_switch_restore_previous() {/' \
+    -e 's/^switch_probe_upstreams() (/unused_switch_probe_upstreams() (/' \
+    -e 's/^switch_log() {/unused_switch_log() {/' libexec/dns-manager-engine-switch.sh > "$tmp/switch-original"
+awk '/^trap cleanup EXIT/ && !done {
+    print "switch_snapshot() { touch \"$AUDIT_CASE/snapshot\"; }"
+    print "switch_restore_previous() { touch \"$AUDIT_CASE/restored\"; }"
+    print "switch_probe_upstreams() { touch \"$AUDIT_CASE/probed\"; [ \"${BLOCK_PROBE:-0}\" = 0 ]; }"
+    print "switch_log() { :; }"
+    done=1
+} {print}' "$tmp/switch-original" > "$tmp/switch"
+
 for engine in https-dns-proxy dnscrypt-proxy2; do
     for package in firewall https-dns-proxy dhcp dns-manager none; do
         AUDIT_CASE="$tmp/$engine-$package"
@@ -38,12 +50,13 @@ for engine in https-dns-proxy dnscrypt-proxy2; do
         DNS_MANAGER_DNSCRYPT_RUNTIME_DIR="$AUDIT_CASE/run"
         DNS_MANAGER_DNSCRYPT_CONFIG_DIR="$AUDIT_CASE/config"
         export AUDIT_CASE PENDING_CONFIG DNS_MANAGER_DNSCRYPT_RUNTIME_DIR DNS_MANAGER_DNSCRYPT_CONFIG_DIR
-        if sh libexec/dns-manager-engine-switch.sh "$engine"; then
+        if sh "$tmp/switch" "$engine"; then
             echo "unexpected successful engine switch" >&2; exit 1
         fi
         output="$DNS_MANAGER_DNSCRYPT_RUNTIME_DIR/jobs/engine/output"
         if [ "$package" = none ]; then
-            [ -e "$AUDIT_CASE/reached-watchdog" ] || exit 1
+            [ -e "$AUDIT_CASE/reached-watchdog" ] && [ -e "$AUDIT_CASE/snapshot" ] &&
+                [ -e "$AUDIT_CASE/restored" ] && [ -e "$AUDIT_CASE/probed" ] || exit 1
         else
             [ ! -e "$AUDIT_CASE/reached-watchdog" ] || exit 1
             grep -Fq "UCI: $package" "$output"
@@ -51,11 +64,20 @@ for engine in https-dns-proxy dnscrypt-proxy2; do
         ! grep -Fq 'Удаляю привязки устройств.' "$output"
     done
 done
+AUDIT_CASE="$tmp/verify-offline"; DNS_MANAGER_DNSCRYPT_RUNTIME_DIR="$AUDIT_CASE/run"; DNS_MANAGER_DNSCRYPT_CONFIG_DIR="$AUDIT_CASE/config"
+export AUDIT_CASE DNS_MANAGER_DNSCRYPT_RUNTIME_DIR DNS_MANAGER_DNSCRYPT_CONFIG_DIR
+if BLOCK_PROBE=1 sh "$tmp/switch" https-dns-proxy verify; then exit 1; fi
+[ -e "$AUDIT_CASE/probed" ] && [ ! -e "$AUDIT_CASE/snapshot" ] && [ ! -e "$AUDIT_CASE/reached-watchdog" ]
+grep -Fq 'Текущий DNS не менялся.' "$AUDIT_CASE/run/jobs/engine/output"
+AUDIT_CASE="$tmp/setup-offline"; DNS_MANAGER_DNSCRYPT_RUNTIME_DIR="$AUDIT_CASE/run"; DNS_MANAGER_DNSCRYPT_CONFIG_DIR="$AUDIT_CASE/config"
+export AUDIT_CASE DNS_MANAGER_DNSCRYPT_RUNTIME_DIR DNS_MANAGER_DNSCRYPT_CONFIG_DIR
+if BLOCK_PROBE=1 sh "$tmp/switch" https-dns-proxy setup; then exit 1; fi
+[ ! -e "$AUDIT_CASE/probed" ] && [ -e "$AUDIT_CASE/snapshot" ] && [ -e "$AUDIT_CASE/reached-watchdog" ]
 printf 'OK: engine switches reject staged changes before resetting DNS\n'
 
 # Read-only probe on the exact script: no routers or services involved.
 body="$tmp/verify.sh"
-awk '/^verify_engine_dns_path\(\) \{/,/^}/' libexec/dns-manager-engine-switch.sh > "$body"
+awk '/^[[:space:]]*verify_engine_dns_path\(\) \{/,/^}/' libexec/dns-manager-engine-switch.sh > "$body"
 [ -s "$body" ]
 . "$body"
 local_dns_query_ok() {
@@ -76,7 +98,7 @@ check_probes 1 '53' '5053 5054' https-dns-proxy 5053 5054
 check_probes 1 '5053' '5053 53' https-dns-proxy 5053 5054
 check_probes 0 '53' '53' dnscrypt-proxy2
 check_probes 1 '' '53' dnscrypt-proxy2
-probe_line=$(grep -n '^verify_engine_dns_path "\$target"' libexec/dns-manager-engine-switch.sh | cut -d: -f1)
+probe_line=$(grep -n '^[[:space:]]*verify_engine_dns_path "\$target"' libexec/dns-manager-engine-switch.sh | cut -d: -f1)
 commit_line=$(grep -n '^uci commit dns-manager' libexec/dns-manager-engine-switch.sh | cut -d: -f1)
 [ "$probe_line" -lt "$commit_line" ]
 printf 'OK: engine switches require live proxy and router DNS readback\n'

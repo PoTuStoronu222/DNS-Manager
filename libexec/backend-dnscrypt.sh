@@ -245,6 +245,8 @@ switch_start() {
     input=$(cat)
     target=$(printf '%s' "$input" | jsonfilter -e '@.target_engine' 2>/dev/null || true)
     case "$target" in https-dns-proxy|dnscrypt-proxy2) ;; *) error 'Неверный DNS-движок'; return;; esac
+    switch_mode=$(printf '%s' "$input" | jsonfilter -e '@.mode' 2>/dev/null || true)
+    case "$switch_mode" in '') switch_mode=verify;; verify|setup) ;; *) error 'Неверный режим переключения'; return;; esac
     [ -x "$HELPERS/dns-manager-engine-switch.sh" ] || { error 'Файл переключения отсутствует'; return; }
     mkdir -p "$JOB_DIR/engine" "$RUNTIME_DIR" || { error 'Не удалось подготовить задачу'; return; }
     exec 9>"$RUNTIME_DIR/engine-switch-start.lock" || { error 'Не удалось подготовить блокировку'; return; }
@@ -259,7 +261,7 @@ switch_start() {
     # reader must not terminate a live package manager on the action timeout.
     printf 'status=running\nstarted=%s\nmode=update\nname=switch_engine\n' "$(date +%s)" > "$JOB_DIR/engine/state"
     : > "$JOB_DIR/engine/output"
-    request="{\"name\":\"$SWITCH_SERVICE\",\"instances\":{\"main\":{\"command\":[\"/bin/sh\",\"/usr/lib/dns-manager-luci/dnscrypt/dns-manager-engine-switch.sh\",\"$target\"]}}}"
+    request="{\"name\":\"$SWITCH_SERVICE\",\"instances\":{\"main\":{\"command\":[\"/bin/sh\",\"/usr/lib/dns-manager-luci/dnscrypt/dns-manager-engine-switch.sh\",\"$target\",\"$switch_mode\"]}}}"
     if ! ubus -t 5 call service set "$request" >/dev/null 2>&1; then
         printf 'result=fail\nstatus=failed\nfinished=%s\n' "$(date +%s)" >> "$JOB_DIR/engine/state"
         error 'Не удалось запустить переключение'; return

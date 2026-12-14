@@ -1261,11 +1261,11 @@ async function testEngineCardsBothDirections(){
   }
 }
 async function testEngineSwitchConfirmation(){
-  for(const target of ['https-dns-proxy','dnscrypt-proxy2']){
-    let confirm,requests=[],watching=0;const root={},state={busy:false,jobRunning:false},ctx={state,window:{dmState:{engine_installed:1,profile:'clean'}},displayDnsRows:()=>[{id:'dns'}],confirmAction:(message,rows,accept)=>{confirm=accept;},clearEngineUiState:()=>{},renderDoH:()=>{},callSwitchEngine:id=>{requests.push(id);return Promise.resolve({ok:true,job:'engine'});},watchEngine:()=>{watching++;},withRpcError:(s,e)=>s+e.message};
+  for(const target of ['https-dns-proxy','dnscrypt-proxy2'])for(const mode of ['verify','setup']){
+    let confirm,alternative,requests=[],watching=0;const root={},state={busy:false,jobRunning:false},ctx={state,window:{dmState:{engine_installed:1,profile:'clean'}},displayDnsRows:()=>[{id:'dns'}],confirmAction:(message,rows,accept,label,danger,other)=>{confirm=accept;alternative=other;},clearEngineUiState:()=>{},renderDoH:()=>{},callSwitchEngine:(id,mode)=>{requests.push(id+':'+mode);return Promise.resolve({ok:true,job:'engine'});},watchEngine:()=>{watching++;},withRpcError:(s,e)=>s+e.message};
     vm.createContext(ctx);vm.runInContext(extract('function switchEngine(target,root){','function resetDnsCore(root,mode){'),ctx);
     ctx.switchEngine(target,root);if(requests.length||typeof confirm!=='function')throw Error('engine switch did not require confirmation');
-    confirm();await delay();if(requests.join(',')!==target||watching!==1||!state.busy)throw Error('engine switch did not start '+target);
+    if(mode==='verify')confirm();else alternative.select();await delay();if(requests.join(',')!==target+':'+mode||watching!==1||!state.busy)throw Error('engine switch did not start '+target);
   }
 }
 async function testSystemDnsSuccessNotice(){
