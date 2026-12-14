@@ -51,7 +51,9 @@ awk -F'|' '
   $1=="dns_pub" && $5=="https://doh.pub/dns-query" {tencent++}
   $1=="comss_bypass" && $5=="https://dns.comss.one/dns-query" {comss++}
   $1=="yo1nk" && $5=="https://dns.yo1nk.app/dns-query" {yo1nk++}
-  END {exit !(luma==1 && standard==1 && family==1 && ads==1 && canada==3 && old==0 && tencent==1 && comss==1 && yo1nk==1)}
+  $1=="blahdns_de" && $2=="adblock" && $5=="https://doh-de.blahdns.com/dns-query" {blah++}
+  $1=="ledns" && $2=="privacy" && $5=="https://ledns.eu/dns-query" {le++}
+  END {exit !(luma==1 && standard==1 && family==1 && ads==1 && canada==3 && old==0 && tencent==1 && comss==1 && yo1nk==1 && blah==1 && le==1)}
 ' "$DNS_CATALOG"
 cmp "$CONFIG_FILE" "$tmp/before"
 grep -q '^bebas_unfiltered|clean|[^|]*|[^|]*|https://unfiltered.dns.bebasid.com/dns-query|' "$DNS_CATALOG"
