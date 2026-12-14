@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.178
+# Version: 3.30.179
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.178"
+VERSION="3.30.179"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2646,7 +2646,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.178"
+SELF_VERSION="3.30.179"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -4416,31 +4416,43 @@ browser_dns_status_json() {
 }
 
 diagnose_reverse_dns_json() {
-    local address="$1" key raw rcode ptr outcome=unknown rc=0
-    # This is deliberately a local diagnostic for every IP, not a recursive PTR lookup.
+    local address="$1" key ptr outcome=local_miss path now
+    # Discover an address only from local state. Even a non-recursive DNS
+    # request can be forwarded by some resolvers; do not send one at all.
     case "$address" in ''|*[!0-9a-fA-F:.]*) json_error 'Введите IPv4 или IPv6 без порта и зоны интерфейса.'; return;; esac
     key="$(local_dns_ip_key "$address")"
     [ -n "$key" ] || { json_error 'Введите корректный IPv4 или IPv6.'; return; }
-    command -v dig >/dev/null 2>&1 || { json_error 'Для поиска имени по IP нужен пакет bind-dig.'; return; }
     address="${key#*/}"
-    raw="$(LC_ALL=C dig +nosearch +norecurse +time=2 +tries=1 +noall +comments +answer @127.0.0.1 -x "$address" 2>&1)" || rc=$?
-    rcode="$(printf '%s\n' "$raw" | sed -n 's/^;; ->>HEADER<<- .*status: \([A-Z0-9]*\),.*/\1/p' | head -n1)"
-    ptr=''
-    if [ "$rc" -eq 0 ]; then
-        case "$rcode" in
-            NOERROR)
-                ptr="$(printf '%s\n' "$raw" | awk '$0 !~ /^;/ && $3=="IN" && $4=="PTR" && $5!="" && !seen[$5]++ && n++<16 { print $5 }')"
-                if [ -n "$ptr" ]; then outcome=record; else outcome=local_miss; fi
-                ;;
-            NXDOMAIN|REFUSED) outcome=local_miss;;
-            '') outcome=unknown;;
-            *) outcome=dns_error;;
-        esac
-    fi
-    if [ "$outcome" = unknown ] && printf '%s\n' "$raw" | grep -qiE 'timed out|no servers could be reached|connection refused'; then outcome=timeout; fi
+    now="$(date +%s)"
+    ptr="$(
+        {
+            for path in /etc/hosts /tmp/hosts/*; do
+                [ -f "$path" ] && [ -r "$path" ] || continue
+                awk '{sub(/#.*/,""); if(NF>1) for(i=2;i<=NF;i++) print $1,$i}' "$path"
+            done
+            if [ -r /tmp/dhcp.leases ]; then
+                awk -v now="$now" '$1~/^[0-9]+$/ && ($1==0||$1>now) && $4!="*" { print $3,$4 }' /tmp/dhcp.leases
+            fi
+            uci -q show dhcp | awk -F= '
+                { key=$1; val=substr($0,index($0,"=")+1); gsub(/\047/,"",val)
+                  if(key~/^dhcp[.][^.]+$/) types[key]=val
+                  else if(key~/[.]ip$/){sub(/[.]ip$/,"",key);ips[key]=val}
+                  else if(key~/[.]name$/){sub(/[.]name$/,"",key);names[key]=val}
+                }
+                END{for(key in ips) if((types[key]=="domain"||types[key]=="host")&&names[key]!="") print ips[key],names[key]}
+            '
+        } | awk -v want="$key" "$(local_dns_address_awk)"'
+          NF==2 && ip_key(tolower($1))==want {
+            name=tolower($2); sub(/[.]$/,"",name)
+            if(length(name)<=253 && name~/^[a-z0-9_][a-z0-9_.-]*$/ && !seen[name]++) {
+                print name; if(++n==16) exit
+            }
+          }
+        '
+    )"
+    [ -z "$ptr" ] || outcome=record
     printf '{"ok":true,"qtype":"PTR","scope":"local","address":'; json_quote "$address"
     printf ',"outcome":'; json_quote "$outcome"
-    printf ',"rcode":'; json_quote "$rcode"
     printf ',"answer":'; json_quote "$ptr"
     printf '}\n'
 }
@@ -7973,8 +7985,8 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.178
-var dmUiLoadedVersion='3.30.178';
+// DNS Manager LuCI common module version: 3.30.179
+var dmUiLoadedVersion='3.30.179';
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -11937,7 +11949,7 @@ function domainDiagnosticCard(){
     }
   }
   var type=E('select',{'class':'cbi-input-select','aria-label':'Тип DNS-записи'},[
-    ['A','A · IPv4'],['AAAA','AAAA · IPv6'],['PTR','PTR · имя по IP'],['CNAME','CNAME · алиас'],['MX','MX · почта'],['TXT','TXT · текст'],['HTTPS','HTTPS'],['SVCB','SVCB']
+    ['A','A · IPv4'],['AAAA','AAAA · IPv6'],['PTR','Имя по IP · локально'],['CNAME','CNAME · алиас'],['MX','MX · почта'],['TXT','TXT · текст'],['HTTPS','HTTPS'],['SVCB','SVCB']
   ].map(function(item){return E('option',{'value':item[0]},[item[1]]);}));
   if(input.addEventListener)input.addEventListener('input',function(){syncAddressType();clearResult();});
   if(type.addEventListener)type.addEventListener('change',function(){automaticType=null;clearResult();});
@@ -11954,13 +11966,13 @@ function domainDiagnosticCard(){
       if((r.qtype||'A')!==qtype){feedback('DNS-тип не подтверждён сервером. Обновите DNS Manager и перезагрузите страницу.','error');return;}
       if(qtype==='PTR'){
         if(r.scope!=='local'){feedback('Роутер не подтвердил локальный режим PTR.','error');return;}
-        var ptrOutcomes={record:['Найдено локальное имя для '+domain+'.','ok'],local_miss:['Локальная PTR-запись не найдена.','info'],
+        var ptrOutcomes={record:['Найдено локальное имя для '+domain+'.','ok'],local_miss:['Локальное имя для этого IP не найдено.','info'],
           timeout:['Локальный DNS не ответил вовремя.','error'],dns_error:['Локальный DNS вернул ошибку.','error'],unknown:['Не удалось разобрать ответ локального DNS.','error']};
         var ptrStatus=ptrOutcomes[r.outcome]||ptrOutcomes.unknown;
         changeResult(function(){
           result.replaceChildren(message(ptrStatus[0],ptrStatus[1]),
             r.answer?E('pre',{},[r.answer]):E('span',{},[]),
-            E('p',{'class':'dm-mini'},'Проверен только DNS роутера, без запроса к внешним серверам.'));
+            E('p',{'class':'dm-mini'},'По локальным DNS-записям, hosts и DHCP. Сетевой запрос не отправлялся.'));
         });
         return;
       }
@@ -11977,7 +11989,7 @@ function domainDiagnosticCard(){
       });
     }).catch(function(){button.disabled=false;button.classList.remove('dm-pending');button.removeAttribute('aria-busy');if(isCurrent())feedback('Не удалось выполнить проверку.','error');});
   });
-  return card('Диагностика DNS',[E('p',{'class':'dm-mini'},'Домен: запись и правила DNS. IP-адрес: имя по PTR, только локально. Для типов кроме A и AAAA нужен bind-dig.'),E('div',{'class':'dm-actions dm-diagnostic-controls'},[input,type,button]),result]);
+  return card('Диагностика DNS',[E('p',{'class':'dm-mini'},'Домен: запись и правила DNS. IP-адрес: имя из локальных записей роутера. Для DNS-типов кроме A и AAAA нужен bind-dig.'),E('div',{'class':'dm-actions dm-diagnostic-controls'},[input,type,button]),result]);
 }
   var e=root.querySelector('#dm-network');if(!e)return;
   var diagnostic=state.domainDiagnosticCard||(state.domainDiagnosticCard=domainDiagnosticCard());
@@ -14925,7 +14937,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.178
+// DNS Manager LuCI version: 3.30.179
 return view.extend({
   load: DM.load,
   render: DM.render,
