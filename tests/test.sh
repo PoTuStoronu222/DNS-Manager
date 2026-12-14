@@ -343,7 +343,7 @@ node tests/json-quote-test.js "$tmp/backend.sh" || fail "backend JSON quoting"
 awk '/^json_quote\(\) \{/,/^}/' "$tmp/backend.sh" > "$tmp/log_header.sh"
 awk '/^page_header_json\(\) \{/,/^}/' "$tmp/backend.sh" >> "$tmp/log_header.sh"
 awk '/^dns_flow_engine\(\) \{/,/^}/; /^dns_flow_query_enabled\(\) \{/,/^}/' "$tmp/backend.sh" >> "$tmp/log_header.sh"
-awk '/^dnscrypt_query_normalize\(\) \{/,/^}/; /^log_json\(\) \{/,/^}/' "$tmp/backend.sh" >> "$tmp/log_header.sh"
+awk '/^local_dns_address_awk\(\) \{/,/^}/; /^dnscrypt_query_normalize\(\) \{/,/^}/; /^log_json\(\) \{/,/^}/' "$tmp/backend.sh" >> "$tmp/log_header.sh"
 sed -e "s|/var/log/dns-manager.log|$tmp/log-fixture|g" -e "s|/tmp/dns-manager-dnscrypt-query.log|$tmp/dnscrypt-query-fixture|g" "$tmp/log_header.sh" > "$tmp/log_header_test.sh"
 printf '%s\n' '[2026-11-02 08:53:15] Удаляется DNS-секция: https://example.test/' '[2026-11-02 08:53:21] Перезапуск dnsmasq: udhcpc: no lease, failing' > "$tmp/log-fixture"
 mkdir -p "$tmp/log-state" "$tmp/log-persist"
@@ -369,7 +369,7 @@ printf '%s\n' '2026-11-19 first.example A' '2026-11-19 second.example AAAA' '202
     test_engine=dnscrypt-proxy2; test_query_logging=1
     read_installed_luci_version() { printf 2.26; }
     cfg_get() { :; }
-    logread() { case "$2" in 'https-dns-proxy') printf '%s\n' 'https-dns-proxy: connection failed';; 'dnsmasq.*query\[') printf '%s\n' 'dnsmasq[1]: query[A] example.test from 192.168.1.2' 'dnsmasq[1]: query[A] example.test from 192.168.1.2' 'dnsmasq[1]: query[A] example.test from 192.168.1.3';; esac; }
+    logread() { case "$2" in 'https-dns-proxy') printf '%s\n' 'https-dns-proxy: connection failed';; 'dnsmasq.*query\[') printf '%s\n' 'dnsmasq[1]: query[A] prefix.example.test from 192.168.1.20' 'dnsmasq[1]: query[AAAA] ipv6.example.test from fd00::a' 'dnsmasq[1]: query[A] example.test from 192.168.1.2' 'dnsmasq[1]: query[A] example.test from 192.168.1.2' 'dnsmasq[1]: query[A] example.test from 192.168.1.3';; esac; }
     uci() {
         [ "$1" = -q ] && [ "$2" = get ] || return 1
         case "$3" in
@@ -387,6 +387,8 @@ printf '%s\n' '2026-11-19 first.example A' '2026-11-19 second.example AAAA' '202
     printf '[t1]\t127.0.0.1\tsources.example\tA\tPASS\t5ms\tresolver-one\tcached:0\n[t2]\t127.0.0.1\tsources.example\tA\tPASS\t4ms\tresolver-two\tcached:0\n[t3]\t127.0.0.1\tsources.example\tA\tPASS\t6ms\tresolver-one\tcached:0\n[t4]\t127.0.0.1\tsources.example\tA\tPASS\t0ms\t-\tcached:1\n' > "$tmp/dnscrypt-query-fixture"
     log_json 5 'sources' 1 > "$tmp/query-log-sources.json"
     log_json 5 'EXAMPLE' 1 devices > "$tmp/query-log-devices.json"
+    log_json 20 '192.168.1.2' 1 all > "$tmp/query-log-ip4.json"
+    log_json 20 'FD00:0:0:0:0:0:0:000A' 1 all > "$tmp/query-log-ip6.json"
     test_query_logging=0
     log_json 2 > "$tmp/query-log-disabled.json"
     log_json 2 '' 1 devices > "$tmp/query-log-devices-disabled.json"
@@ -414,6 +416,8 @@ if(devices.log_engine!=="dnscrypt" || devices.query_engine!=="dnsmasq" || device
    !devices.query_log.includes("192.168.1.3") || devices.query_log.includes("sources.example") ||
    devOff.query_status!=="disabled" || devOff.query_log)process.exit(1);
 const sources=read("query-log-sources"), sourceRows=sources.query_log.split("\n");
+const ip4=read("query-log-ip4").query_log, ip6=read("query-log-ip6").query_log;
+if(!/from 192[.]168[.]1[.]2\s+·\s+запросов: 2$/.test(ip4)||ip4.includes("prefix.example")||ip4.includes("resolver-one")||!ip6.includes("ipv6.example.test from fd00::a"))process.exit(1);
 if(sources.query_engine!=="dnscrypt" || other.query_engine!=="dnsmasq" || sourceRows.length!==3 ||
   !sourceRows.some(line=>line.includes("resolver-one  ·  запросов: 2")) ||
   !sourceRows.some(line=>line.endsWith("resolver-two")) || !sourceRows.some(line=>line.endsWith("кэш DNSCrypt"))) process.exit(1);
