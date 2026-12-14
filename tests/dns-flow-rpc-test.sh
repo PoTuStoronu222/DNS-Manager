@@ -320,7 +320,7 @@ echo 'DNS port 53: confirmed sockets, nftables path and protocol scope OK'
 # A single journal stream preserves independent rows and never reads a disabled source.
 awk '/^dns_flow_engine\(\) \{/,/^}/' dns-manager-luci.sh > "$tmp/journal-engine"
 . "$tmp/journal-engine"
-awk '/^merge_query_log_rows\(\) \{/,/^}/; /^log_json\(\) \{/,/^}/' dns-manager-luci.sh |
+awk '/^local_dns_address_awk\(\) \{/,/^}/; /^merge_query_log_rows\(\) \{/,/^}/; /^log_json\(\) \{/,/^}/' dns-manager-luci.sh |
     sed "s@/tmp/dns-manager-dnscrypt-query.log@$tmp/crypt.log@g; s@/var/log/dns-manager.log@$tmp/manager.log@g" > "$tmp/journal"
 . "$tmp/journal"
 : > "$tmp/manager.log"
