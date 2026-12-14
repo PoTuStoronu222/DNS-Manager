@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.164
+# Version: 3.30.165
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.164"
+VERSION="3.30.165"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2646,7 +2646,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.164"
+SELF_VERSION="3.30.165"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -5002,6 +5002,7 @@ status_json() {
     _luci_avail="$(sed -n 's/^available=//p' "$UPDATE_STATE" 2>/dev/null | head -n1)"; [ -n "$_luci_avail" ] || _luci_avail=0
     _luci_checked_at="$(sed -n 's/^checked_at=//p' "$UPDATE_STATE" 2>/dev/null | head -n1)"; [ -n "$_luci_checked_at" ] || _luci_checked_at=0
     _luci_error="$(sed -n 's/^error=//p' "$UPDATE_STATE" 2>/dev/null | head -n1)"
+    if [ "$_luci_avail" = 1 ] && [ -n "$_luci_latest" ] && [ -n "$_luciv" ] && ! version_gt "$_luci_latest" "$_luciv"; then _luci_avail=0; fi
     _luci_checked=0; [ "$_luci_checked_at" -gt 0 ] 2>/dev/null && _luci_checked=1 || true
     _manager_latest="$(sed -n 's/^manager_latest=//p' "$UPDATE_STATE" 2>/dev/null | head -n1)"
     _manager_avail="$(sed -n 's/^manager_available=//p' "$UPDATE_STATE" 2>/dev/null | head -n1)"; [ -n "$_manager_avail" ] || _manager_avail=0
@@ -5026,6 +5027,7 @@ status_json() {
     _hdp_package="$(sed -n 's/^hdp_package=//p' "$UPDATE_STATE" 2>/dev/null | head -n1)"
     _hdp_error="$(sed -n 's/^hdp_error=//p' "$UPDATE_STATE" 2>/dev/null | head -n1)"
     [ "$_hdp_package" = "$_engine_package" ] || { _hdp_checked=0; _hdp_avail=0; _hdp_error=""; }
+    [ -n "$_hdp_latest" ] && [ "$_hdp_latest" = "$_hdp_installed" ] && _hdp_avail=0
     _components_checked_at="$(sed -n 's/^components_checked_at=//p' "$UPDATE_STATE" 2>/dev/null | head -n1)"
     _ntp_enabled="$(uci -q get system.ntp.enabled 2>/dev/null || true)"; [ -n "$_ntp_enabled" ] || _ntp_enabled=0
     _ntp_use_dhcp="$(uci -q get system.ntp.use_dhcp 2>/dev/null || true)"; [ -n "$_ntp_use_dhcp" ] || _ntp_use_dhcp=0
@@ -7669,7 +7671,8 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.164
+// DNS Manager LuCI common module version: 3.30.165
+var dmUiLoadedVersion='3.30.165';
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -13102,6 +13105,39 @@ function showUpdateResult(root,job,msg){
     if(state.updateNotice===notice){state.updateNotice=null;if(rootAlive(root))renderOverview(root,window.dmState||{});}
   },8000);
 }
+function refreshAfterPackageUpdate(root,allowReload){
+  invalidateRouteCaches();
+  function fetch(attempt){
+    if(!rootAlive(root)||window.dmCurrentRoot!==root||currentRoute()!=='dashboard')return Promise.resolve({left:true});
+    return backgroundRequest(function(){return ensureStatusPromise('dashboard');}).then(function(st){
+      if(!rootAlive(root)||window.dmCurrentRoot!==root||currentRoute()!=='dashboard')return {left:true};
+      if(allowReload&&st.luci_version&&st.luci_version!==dmUiLoadedVersion){
+        var key='dm-update-page-'+dmUiLoadedVersion+'-'+st.luci_version;
+        var seen=state.updatePageReloadKey===key;
+        try{seen=seen||sessionStorage.getItem(key)==='1';}catch(e){}
+        if(!seen){
+          state.updatePageReloadKey=key;
+          try{sessionStorage.setItem(key,'1');}catch(e){}
+          window.location.reload();
+          return {reloading:true};
+        }
+        applyStatusToCurrentRoot(st,'dashboard');
+        return {outdatedPage:true};
+      }
+      applyStatusToCurrentRoot(st,'dashboard');
+      return {};
+    }).catch(function(err){
+      if(attempt<2){
+        // A completed installer may still be restarting rpcd.
+        invalidateRouteCaches();
+        return new Promise(function(resolve){window.setTimeout(resolve,1300);}).then(function(){return fetch(attempt+1);});
+      }
+      return {stale:true};
+    });
+  }
+  return fetch(0);
+}
+
 function watchBackground(root,id,reloadAfter){
   if(!rootAlive(root))return;
   var watch=root.__dmBackgroundWatch;
@@ -13115,26 +13151,37 @@ function watchBackground(root,id,reloadAfter){
       if(!j||!j.ok){root.__dmBackgroundWatch=null;if(id==='update'&&state.updatingAll){state.updatingAll=false;globalUpdateNotice('Не удалось получить состояние обновления; проверьте версии перед повтором.','error');renderOverview(root,window.dmState||{});}else if(id==='combined'&&state.jobRunning){state.jobRunning=false;state.currentTest={status:'UNKNOWN',message:'Не удалось получить состояние проверки. Она может продолжаться на роутере.'};renderDoH(root,window.dmState||{});}return;}
       errors=0;var running=String(j.status||'')==='running';
       if(id==='update'){
-        state.updatingAll=running;
+        var wasUpdating=state.updatingAll;
         var msg=j.name?'Проверяю и при необходимости обновляю: '+j.name+'…':'Обновление выполняется на роутере…';
-        if(running&&j.name==='LuCI')msg+=' Панель может ненадолго потерять связь. Не закрывайте страницу.';
-        if(!running){
-          try {
-            var result=JSON.parse(j.output||'{}');
-            msg=result.message||result.error||(j.result==='ok'?'Обновление завершено.':'Не удалось завершить обновление.');
-            if(result.reload===true){
-              if(j.result==='ok'&&watch.reloadAfter&&window.dmCurrentRoot===root&&!document.hidden){
-                window.location.reload();
-                return;
-              }
-              if(watch.reloadAfter||j.result!=='ok')msg+=' Обновите страницу для загрузки нового интерфейса.';
-            }
-          } catch(e) {msg=j.result==='ok'?'Обновление завершено.':'Не удалось завершить обновление.';}
+        if(running){
+          state.updatingAll=true;watch.sawRunning=true;
+          if(j.name==='LuCI')msg+=' Панель может ненадолго потерять связь.';
+          globalUpdateNotice(msg,'info');
+          renderOverview(root,window.dmState||{});
+        }else{
+          var result={};
+          try{result=JSON.parse(j.output||'{}')||{};}catch(e){}
+          msg=result.message||result.error||(j.result==='ok'?'Обновление завершено.':'Не удалось завершить обновление.');
+          var fresh=j.finished&&Date.now()/1000-Number(j.finished)<300;
+          if(wasUpdating||watch.reloadAfter||watch.sawRunning||(fresh&&result.reload===true)){
+            state.updatingAll=true;
+            globalUpdateNotice('Обновляю данные о версиях…','info');
+            renderOverview(root,window.dmState||{});
+            return refreshAfterPackageUpdate(root,true).then(function(readback){
+              root.__dmBackgroundWatch=null;state.updatingAll=false;
+              if(readback.reloading||readback.left)return;
+              if(readback.stale)globalUpdateNotice(msg+' Не удалось подтвердить версии на экране. Нажмите «Проверить актуальность».','error');
+              else if(readback.outdatedPage)globalUpdateNotice(msg+' Перезагрузите страницу для загрузки нового интерфейса.','info');
+              else if(j.result==='ok')showUpdateResult(root,j,msg);
+              else globalUpdateNotice(msg,'error');
+              renderOverview(root,window.dmState||{});
+            });
+          }
+          root.__dmBackgroundWatch=null;state.updatingAll=false;
+          if(j.result==='ok')showUpdateResult(root,j,msg);
+          renderOverview(root,window.dmState||{});
+          return;
         }
-        if(running)globalUpdateNotice(msg,'info');
-        else if(j.result==='ok')showUpdateResult(root,j,msg);
-        else globalUpdateNotice(msg,'error');
-        renderOverview(root,window.dmState||{});
       }else{
         state.jobRunning=running;state.currentTest={status:running?'RUNNING':(j.result==='ok'?'DONE':'FAILED'),result:j.result||''};
         renderDoH(root,window.dmState||{});
@@ -13160,7 +13207,14 @@ function updateEngine(root){
       if(j&&(j.status==='done'||j.status==='failed')){
         var result;try{result=JSON.parse(String(j.output||'').split('\n')[0]);}catch(e){result=null;}
         if(j.result!=='ok'||!result||!result.ok)throw new Error(result&&result.error||'Не удалось обновить DNS-движок');
-        state.updatingEngine=false;globalUpdateNotice(result.updated?'DNS-движок обновлён. DNS отвечает.':'Пакет уже актуален. DNS отвечает.','ok');return refresh(root,true);
+        globalUpdateNotice('Обновляю данные о версиях…','info');renderOverview(root,window.dmState||{});
+        return refreshAfterPackageUpdate(root,false).then(function(readback){
+          state.updatingEngine=false;
+          if(readback.left)return;
+          var message=result.updated?'DNS-движок обновлён. DNS отвечает.':'Пакет уже актуален. DNS отвечает.';
+          globalUpdateNotice(readback.stale?message+' Не удалось подтвердить версии на экране.':message,readback.stale?'error':'ok');
+          renderOverview(root,window.dmState||{});
+        });
       }
       throw new Error('Результат пока неизвестен: проверьте состояние позже');
     });}return poll();
@@ -14433,7 +14487,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.164
+// DNS Manager LuCI version: 3.30.165
 return view.extend({
   load: DM.load,
   render: DM.render,
