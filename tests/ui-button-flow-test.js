@@ -419,12 +419,12 @@ async function testProfileStatus(){
 }
 async function testSlotDraft(){
   const ctx={state:{busy:false,pageNotice:{}},window:{dmState:{}},slotLabel:x=>'DNS '+x,renderSlots:()=>{},refresh:()=>Promise.resolve(),setAction:()=>{},withRpcError:(s,e)=>s+e.message,awaitSettingResult:r=>Promise.resolve(r),callSlotDomains:()=>Promise.resolve({ok:false,error:'bad domain'})};
-  vm.createContext(ctx);vm.runInContext(extract('function saveSlotDomains(slot,input,root){','function refreshDeviceDnsPanels(root){'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function saveSlotDomains(slot,input,general,root){','function refreshDeviceDnsPanels(root){'),ctx);
   vm.runInContext(extract('function localOperationFeedback(','function setSettingFeedback('),ctx);
-  ctx.saveSlotDomains('1',{value:'bad domain'},{});await delay();
-  if(ctx.state.slotDomainDrafts['1']!=='bad domain'||ctx.state.slotDomainNotice.text!=='bad domain'||ctx.state.slotDomainNotice.type!=='error'||ctx.state.slotDomainNotice.id!=='1')throw Error('domain draft or error lost');
-  ctx.callSlotDomains=()=>Promise.resolve({ok:true});ctx.saveSlotDomains('1',{value:'example.com'},{});await delay();
-  if(Object.prototype.hasOwnProperty.call(ctx.state.slotDomainDrafts,'1'))throw Error('saved domain draft was not cleared');
+  ctx.saveSlotDomains('1',{value:'bad domain'},{checked:true},{});await delay();
+  if(ctx.state.slotDomainDrafts['1']!=='bad domain'||ctx.state.slotGeneralDrafts['1']!==1||ctx.state.slotDomainNotice.text!=='bad domain'||ctx.state.slotDomainNotice.type!=='error'||ctx.state.slotDomainNotice.id!=='1')throw Error('domain draft or error lost');
+  ctx.callSlotDomains=(slot,domains,general)=>{if(slot!=='1'||domains!=='example.com'||general!==0)throw Error('wrong DNS slot payload');return Promise.resolve({ok:true});};ctx.saveSlotDomains('1',{value:'example.com'},{checked:false},{});await delay();
+  if((Object.prototype.hasOwnProperty.call(ctx.state.slotDomainDrafts,'1')||Object.prototype.hasOwnProperty.call(ctx.state.slotGeneralDrafts,'1')))throw Error('saved domain draft was not cleared');
 }
 async function testDeviceSave(){
   let renders=[];

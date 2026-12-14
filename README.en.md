@@ -116,6 +116,8 @@ For `.ru`, `.su`, `.рф`, `.by`, `.kz`, and selected domains used by Russian se
 - The hint that asks compatible browsers and devices to use the router's DNS is a separate option. It does not override manual client settings.
 - If Steer or another service intercepts a query first, its rules also affect the route. Device assignments to DoH slots may then not apply. DNS encryption does not route queries through a VPN by itself.
 
+For HTTPS DNS Proxy, open **DNS servers → Domains via DNS N**. By default, the slot is used only for the listed domains and their subdomains. Enable **Also use for ordinary queries** to include the slot in the default pool as well. The manager refuses to leave the default pool empty.
+
 ## Logs and diagnostics
 
 **Log → DNS queries** shows incoming dnsmasq queries and DNSCrypt records in one timeline when both logs are enabled. These records are independent: the app does not match resolver replies to devices by domain or timestamp. For either engine, use **Network → DNS log → Log DNS queries**. The Overview map uses both sources without a source selector. Names come from the router’s current DHCP and IPv4/IPv6 neighbor data; unknown or ambiguous names fall back to IP addresses. Queries that bypass dnsmasq cannot be attributed to a device.

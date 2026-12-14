@@ -197,12 +197,13 @@ if grep -Fqx '127.0.0.1#5054' "$expected" || grep -Fqx '127.0.0.1#5055' "$expect
 EOF_WATCHDOG_DOMAIN_EXPECTED
 chmod +x "$tmp/watchdog_expected_domains_runner.sh"
 "$tmp/watchdog_expected_domains_runner.sh" "$tmp/watchdog-domain-state" "$tmp/slot_domains_get.sh" "$tmp/watchdog_expected_servers.sh" || fail "Watchdog expected-domain rules"
+sh tests/slot-general-dns-test.sh || fail "per-slot default pool opt-in and rollback"
 grep -Fq 'val="/$_domain/127.0.0.1#$p"' dns-manager.sh || fail "dnsmasq does not route configured domains to their slot port"
 grep -Fq 'SLOT_1_DOMAINS=$(shell_quote "$SLOT_1_DOMAINS")' dns-manager.sh || fail "domain assignments are not persisted"
 grep -Fq 'SLOT_6_DOMAINS=$(shell_quote "$SLOT_6_DOMAINS")' dns-manager.sh || fail "domain assignments are not persisted for every slot"
 grep -Fq 'set_slot_domains)' dns-manager-luci.sh || fail "LuCI domain update RPC is missing"
 grep -Fq "method:'set_slot_domains'" dns-manager-luci.sh || fail "LuCI domain save call is missing"
-grep -Fq 'Домены только через ' dns-manager-luci.sh || fail "LuCI slot domain editor is missing"
+grep -Fq 'Домены через ' dns-manager-luci.sh || fail "LuCI slot domain editor is missing"
 ok "dnsmasq and Watchdog preserve per-slot domain routes"
 
 
@@ -450,6 +451,7 @@ sh tests/dns-flow-rpc-test.sh || fail "DNS flow bounded log RPC"
 node tests/catalog-background-display-test.js "$tmp/common.js" || fail "automatic catalog refresh"
 node tests/catalog-single-feedback-test.js "$tmp/common.js" || fail "single DNS check feedback"
 sh tests/single-dns-missing-test.sh || fail "stale catalog single DNS check"
+sh tests/single-dns-publication-test.sh || fail "atomic single DNS result publication"
 sh tests/catalog-status-race-test.sh || fail "catalog status completion race"
 ok "button result and error display across dashboard, profiles and catalog"
 awk '/^function awaitSettingResult\(reply\)/,/^function setSetting\(name,en,root\)/' "$tmp/common.js" | sed '$d' > "$tmp/setting-result.js"

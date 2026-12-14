@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.141
+# Version: 3.30.142
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.141"
+VERSION="3.30.142"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2458,7 +2458,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.141"
+SELF_VERSION="3.30.142"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -4604,6 +4604,7 @@ doh_status_json() {
     fi
     printf ',"dnsmasq_allservers":'; json_quote "$_allservers_state"
     printf ',"doh_instances":[%s],"slots":[' "$_doh_instances"
+    _slot_general_list="$(cfg_get SLOT_GENERAL_DNS)"
     _first=1
     for _s in 1 2 3 4 5 6 RU; do
         _id="$(cfg_get SLOT_"$_s")"; _port="$(cfg_get PORT_"$_s")"; _domains="$(cfg_get "SLOT_${_s}_DOMAINS")"
@@ -4622,7 +4623,7 @@ doh_status_json() {
         [ -n "$_name" ] || _name='Не задан'
         _st=""; case "$_rawst" in OK) _st=OK;; RUNNING) _st=RUNNING;; '') ;; *) _st=FAIL;; esac
         [ "$_first" = 1 ] || printf ','; _first=0
-        printf '{"slot":'; json_quote "$_s"; printf ',"id":'; json_quote "$_id"; printf ',"name":'; json_quote "$_name"; printf ',"category":'; json_quote "$_cat"; printf ',"port":'; json_quote "$_port"; printf ',"ping":'; json_quote "$_ms"; printf ',"status":'; json_quote "$_st"; printf ',"last_check":'; json_quote "$_last_check"; printf ',"domains":'; json_quote "$_domains"; printf '}'
+        printf '{"slot":'; json_quote "$_s"; printf ',"id":'; json_quote "$_id"; printf ',"name":'; json_quote "$_name"; printf ',"category":'; json_quote "$_cat"; printf ',"port":'; json_quote "$_port"; printf ',"ping":'; json_quote "$_ms"; printf ',"status":'; json_quote "$_st"; printf ',"last_check":'; json_quote "$_last_check"; printf ',"domains":'; json_quote "$_domains"; case "$_s:$_domains" in RU:*|*:) printf ',"use_general":0';; *) case " $_slot_general_list " in *" $_s "*) printf ',"use_general":1';; *) printf ',"use_general":0';; esac;; esac; printf '}'
     done
     printf '],"system_dns_count":%s' "$_system_dns_total"
     printf ',"profile_job_status":'; json_quote "$_pjs"; printf ',"profile_job_result":'; json_quote "$_pjr"; printf ',"profile_job_profile":'; json_quote "$_pjp"; printf ',"profile_job_started":'; json_quote "$_pjsd"; printf ',"profile_job_finished":'; json_quote "$_pjf"; printf ',"profile_job_message":'; json_quote "$_pjm"
@@ -5042,6 +5043,7 @@ status_json() {
     printf ']'
     printf ",\"system_dns_count\":%s" "$_system_dns_total"
     printf ',"slots":['
+    _slot_general_list="$(cfg_get SLOT_GENERAL_DNS)"
     _first=1
     for _s in 1 2 3 4 5 6 RU; do
         _id="$(cfg_get "SLOT_${_s}")"; _cat="$(catalog_field "$_id" 2>/dev/null || true)"; _port="$(cfg_get "PORT_${_s}")"; _domains="$(cfg_get "SLOT_${_s}_DOMAINS")"
@@ -5051,7 +5053,7 @@ status_json() {
         _ms="$(printf '%s' "$_r" | awk -F'|' 'NF>=5 {print $4;exit}')"; _rawst="$(printf '%s' "$_r" | awk -F'|' 'NF>=5 {print $5;exit}')"
         _st=""; case "$_rawst" in OK) _st=OK;; RUNNING) _st=RUNNING;; '') ;; *) _st=FAIL;; esac
         [ "$_first" = 1 ] || printf ','; _first=0
-        printf '{"slot":'; json_quote "$_s"; printf ',"id":'; json_quote "$_id"; printf ',"name":'; json_quote "$_name"; printf ',"category":'; json_quote "$_cat"; printf ',"port":'; json_quote "$_port"; printf ',"ping":'; json_quote "$_ms"; printf ',"status":'; json_quote "$_st"; printf ',"last_check":'; json_quote "$(last_check_for_id "$_id")"; printf ',"domains":'; json_quote "$_domains"; printf '}'
+        printf '{"slot":'; json_quote "$_s"; printf ',"id":'; json_quote "$_id"; printf ',"name":'; json_quote "$_name"; printf ',"category":'; json_quote "$_cat"; printf ',"port":'; json_quote "$_port"; printf ',"ping":'; json_quote "$_ms"; printf ',"status":'; json_quote "$_st"; printf ',"last_check":'; json_quote "$(last_check_for_id "$_id")"; printf ',"domains":'; json_quote "$_domains"; case "$_s:$_domains" in RU:*|*:) printf ',"use_general":0';; *) case " $_slot_general_list " in *" $_s "*) printf ',"use_general":1';; *) printf ',"use_general":0';; esac;; esac; printf '}'
     done
     printf ']}'
 }
@@ -6121,10 +6123,10 @@ job_execute_test_one() {
     (
         exec >>"$JOB_DIR/$DNSMGR_SINGLE_TEST_JOB_ID/output" 2>&1
         if ! load_manager; then
-            job_write "$DNSMGR_SINGLE_TEST_JOB_ID" status failed; job_write "$DNSMGR_SINGLE_TEST_JOB_ID" result fail; job_write "$DNSMGR_SINGLE_TEST_JOB_ID" finished "$(date +%s)"; exit 1
+            job_write "$DNSMGR_SINGLE_TEST_JOB_ID" result fail; job_write "$DNSMGR_SINGLE_TEST_JOB_ID" finished "$(date +%s)"; job_write "$DNSMGR_SINGLE_TEST_JOB_ID" status failed; exit 1
         fi
         if ! acquire_test_lock; then
-            job_write "$DNSMGR_SINGLE_TEST_JOB_ID" status failed; job_write "$DNSMGR_SINGLE_TEST_JOB_ID" result fail; job_write "$DNSMGR_SINGLE_TEST_JOB_ID" finished "$(date +%s)"; exit 1
+            job_write "$DNSMGR_SINGLE_TEST_JOB_ID" result fail; job_write "$DNSMGR_SINGLE_TEST_JOB_ID" finished "$(date +%s)"; job_write "$DNSMGR_SINGLE_TEST_JOB_ID" status failed; exit 1
         fi
         # A stale browser card can outlive catalog refresh or deletion. Do
         # not try to resolve an empty URL or publish a false network failure.
@@ -6152,12 +6154,12 @@ job_execute_test_one() {
             job_write "$DNSMGR_SINGLE_TEST_JOB_ID" ping "$DNSMGR_SINGLE_TEST_MS"
             job_write "$DNSMGR_SINGLE_TEST_JOB_ID" dns_status "$DNSMGR_SINGLE_TEST_STATUS"
             if ! commit_single_test_result "$DNSMGR_SINGLE_TEST_DNS_ID" "$DNSMGR_SINGLE_TEST_RESULT_FILE"; then
-                job_write "$DNSMGR_SINGLE_TEST_JOB_ID" status failed
                 job_write "$DNSMGR_SINGLE_TEST_JOB_ID" result fail
                 job_write "$DNSMGR_SINGLE_TEST_JOB_ID" finished "$(date +%s)"
                 job_write "$DNSMGR_SINGLE_TEST_JOB_ID" error "Не удалось сохранить результат одиночной проверки в общий журнал DNS."
                 rm -f "$DNSMGR_SINGLE_TEST_RESULT_FILE" 2>/dev/null || true
                 release_test_lock
+                job_write "$DNSMGR_SINGLE_TEST_JOB_ID" status failed
                 exit 1
             fi
             # Only after the common result was verified do we advance the
@@ -6166,19 +6168,20 @@ job_execute_test_one() {
             set_check_stamp "$DNSMGR_SINGLE_TEST_DNS_ID" "$DNSMGR_SINGLE_TEST_STAMP" || true
             rm -f "$DNSMGR_SINGLE_TEST_RESULT_FILE" 2>/dev/null || true
             release_test_lock
-            job_write "$DNSMGR_SINGLE_TEST_JOB_ID" status done
+            # Terminal status is the publication barrier for readers of job_status.
             if [ "$DNSMGR_SINGLE_TEST_STATUS" = "OK" ]; then
                 job_write "$DNSMGR_SINGLE_TEST_JOB_ID" result ok
             else
                 job_write "$DNSMGR_SINGLE_TEST_JOB_ID" result fail
             fi
             job_write "$DNSMGR_SINGLE_TEST_JOB_ID" finished "$DNSMGR_SINGLE_TEST_STAMP"
+            job_write "$DNSMGR_SINGLE_TEST_JOB_ID" status done
             exit 0
         fi
         release_test_lock
-        job_write "$DNSMGR_SINGLE_TEST_JOB_ID" status failed
         job_write "$DNSMGR_SINGLE_TEST_JOB_ID" result fail
         job_write "$DNSMGR_SINGLE_TEST_JOB_ID" finished "$(date +%s)"
+        job_write "$DNSMGR_SINGLE_TEST_JOB_ID" status failed
     ) &
     DNSMGR_SINGLE_TEST_PID=$!
     job_record_pid "$DNSMGR_SINGLE_TEST_JOB_ID" "$DNSMGR_SINGLE_TEST_PID"
@@ -6252,7 +6255,7 @@ job_json() {
     printf ',"finished":'; json_quote "$(sed -n 's/^finished=//p' "$_d/state" 2>/dev/null | tail -n1)"
     printf ',"error":'; json_quote "$(sed -n 's/^error=//p' "$_d/state" 2>/dev/null | tail -n1)"
     printf ',"output":'; printf '"'; tail -n 80 "$_d/output" 2>/dev/null | sed '/^__DONE__ [01]$/d' | sed 's/\\/\\\\/g; s/"/\\"/g; s/\r/ /g; s/\t/\\t/g' | awk 'NR>1 {printf "\\n"} {printf "%s", $0}'; printf '"'
-    printf '}' 
+    printf '}'
 }
 # Reuse the journal's read ACL without collecting status or manager events on
 # every dashboard refresh. Never read query records when logging is disabled.
@@ -7068,10 +7071,16 @@ run_action() {
             [ "$_rc" -eq 0 ] && json_ok || json_error "DNS не удалось применить"
             ;;
         set_slot_domains)
-            RPC_SLOT="$(jget slot)"; RPC_DOMAINS="$(jget domains)"
+            RPC_SLOT="$(jget slot)"; RPC_DOMAINS="$(jget domains)"; RPC_USE_GENERAL="$(jget use_general)"
             case "$RPC_SLOT" in 1|2|3|4|5|6) ;; *) json_error "Неверный слот DNS"; return;; esac
             load_manager || { json_error "DNS Manager недоступен"; return; }
-            if slot_domains_apply "$RPC_SLOT" "$RPC_DOMAINS"; then
+            if [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null)" = dnscrypt-proxy2 ]; then
+                json_error "Правила слотов доступны только в HTTPS DNS Proxy"; return
+            fi
+            if [ -n "$RPC_USE_GENERAL" ] && ! command -v slot_general_enabled >/dev/null 2>&1; then
+                json_error "Обновите DNS Manager вместе с LuCI"; return
+            fi
+            if slot_domains_apply "$RPC_SLOT" "$RPC_DOMAINS" "$RPC_USE_GENERAL"; then
                 json_ok
             else
                 json_error "${SLOT_DOMAINS_ERROR:-Не удалось применить список доменов}"
@@ -7248,7 +7257,7 @@ case "${1:-}" in
     mutation_worker) mutation_worker "$2" "$3" "$4";;
     test_worker) test_worker "$2" "$3";;
     list)
-        printf '{"diagnose_domain":{"domain":"String","qtype":"String"},"status":{},"runtime":{"flow":0},"connectivity":{},"doh_status":{},"network_status":{"path":0},"lan_devices":{},"set_device_dns":{"mac":"String","slots":"String"},"set_cache":{"total":0,"ttl":0},"time_status":{},"page_meta":{},"catalog":{"category":"String","offset":0,"limit":0,"only_ok":0},"update_check":{"force":0},"update":{},"update_manager":{},"update_hdp":{},"update_catalog":{},"update_all":{},"update_background":{},"test_combined":{},"switch_engine":{"target_engine":"String"},"dnscrypt_test":{},"dnscrypt_latencies":{"ids":"String"},"dnscrypt_cancel":{},"test_page":{"ids":"String"},"test_page_cancel":{},"dnscrypt_log":{},"system_dns_test":{},"set_profile":{"profile":"String"},"set_regional":{"enabled":0},"reset_dns":{"mode":"String"},"uninstall":{},"uninstall_status":{},"set_slot":{"slot":"String","id":"String","expected":"String"},"set_slot_domains":{"slot":"String","domains":"String"},"add_custom_dns":{"name":"String","url":"String","protocol":"String"},"delete_custom_dns":{"id":"String"},"set_setting":{"name":"String","enabled":0},"set_bootstrap":{"mode":"String","addresses":"String","preset_ids":"String","extra_addresses":"String"},"set_watchdog_setting":{"name":"String","value":0},"set_watchdog_settings":{"interval":0,"threshold":0,"repair_cooldown":0,"max_restarts":0,"guard_interval":0},"set_ntp":{"preset":"String"},"set_test_age":{"category":"String","hours":0},"test_all":{},"test_current":{},"test_one":{"id":"String"},"test_system":{},"job":{"id":"String"},"job_status":{"id":"String"},"multi":{"calls":"String"},"log":{"lines":0,"search":"String","grouped":"String","view":"String"}}\n'
+        printf '{"diagnose_domain":{"domain":"String","qtype":"String"},"status":{},"runtime":{"flow":0},"connectivity":{},"doh_status":{},"network_status":{"path":0},"lan_devices":{},"set_device_dns":{"mac":"String","slots":"String"},"set_cache":{"total":0,"ttl":0},"time_status":{},"page_meta":{},"catalog":{"category":"String","offset":0,"limit":0,"only_ok":0},"update_check":{"force":0},"update":{},"update_manager":{},"update_hdp":{},"update_catalog":{},"update_all":{},"update_background":{},"test_combined":{},"switch_engine":{"target_engine":"String"},"dnscrypt_test":{},"dnscrypt_latencies":{"ids":"String"},"dnscrypt_cancel":{},"test_page":{"ids":"String"},"test_page_cancel":{},"dnscrypt_log":{},"system_dns_test":{},"set_profile":{"profile":"String"},"set_regional":{"enabled":0},"reset_dns":{"mode":"String"},"uninstall":{},"uninstall_status":{},"set_slot":{"slot":"String","id":"String","expected":"String"},"set_slot_domains":{"slot":"String","domains":"String","use_general":0},"add_custom_dns":{"name":"String","url":"String","protocol":"String"},"delete_custom_dns":{"id":"String"},"set_setting":{"name":"String","enabled":0},"set_bootstrap":{"mode":"String","addresses":"String","preset_ids":"String","extra_addresses":"String"},"set_watchdog_setting":{"name":"String","value":0},"set_watchdog_settings":{"interval":0,"threshold":0,"repair_cooldown":0,"max_restarts":0,"guard_interval":0},"set_ntp":{"preset":"String"},"set_test_age":{"category":"String","hours":0},"test_all":{},"test_current":{},"test_one":{"id":"String"},"test_system":{},"job":{"id":"String"},"job_status":{"id":"String"},"multi":{"calls":"String"},"log":{"lines":0,"search":"String","grouped":"String","view":"String"}}\n'
         ;;
     call)
         case "${2:-}" in
@@ -7328,7 +7337,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.141
+// DNS Manager LuCI common module version: 3.30.142
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7372,7 +7381,7 @@ var callSwitchEngine = dmRpc({ object:'dns_manager', method:'switch_engine', par
 var callUninstall = dmRpc({ object:'dns_manager', method:'uninstall', expect:{} });
 var callUninstallStatus = rpc.declare({ object:'dns_manager', method:'uninstall_status', expect:{} });
 var callSlot = dmRpc({ object:'dns_manager', method:'set_slot', params:['slot','id','expected'], expect:{} });
-var callSlotDomains = dmRpc({ object:'dns_manager', method:'set_slot_domains', params:['slot','domains'], expect:{} });
+var callSlotDomains = dmRpc({ object:'dns_manager', method:'set_slot_domains', params:['slot','domains','use_general'], expect:{} });
 var callAddCustomDns = dmRpc({ object:'dns_manager', method:'add_custom_dns', params:['name','url','protocol'], expect:{} });
 var callDeleteCustomDns = dmRpc({ object:'dns_manager', method:'delete_custom_dns', params:['id'], expect:{} });
 var callSetting = dmRpc({ object:'dns_manager', method:'set_setting', params:['name','enabled'], expect:{} });
@@ -9886,19 +9895,23 @@ function assign(id,slot,root,nextName){
     }).catch(function(){state.busy=false;setAction(false,'DNS не удалось применить.');state.pageNotice[noticeKey]='DNS не удалось применить.';refresh(root,true);});
   });
 }
-function saveSlotDomains(slot,input,root){
+function saveSlotDomains(slot,input,general,root){
   if(state.busy||!input)return;
   var raw=String(input.value||'');
   var value=raw.replace(/\r/g,'').split(/[\s,]+/).filter(Boolean).join(',');
   state.slotDomainDrafts=state.slotDomainDrafts||{};
   state.slotDomainDrafts[String(slot)]=raw;
+  state.slotGeneralDrafts=state.slotGeneralDrafts||{};
+  var useGeneral=value&&general.checked?1:0;
+  state.slotGeneralDrafts[String(slot)]=useGeneral;
   state.busy=true;
   state.pageNotice.slots='';localOperationFeedback('slot-domains','Применяю список доменов для '+slotLabel(slot)+'…','info',String(slot));
   renderSlots(root,window.dmState||{});
-  callSlotDomains(slot,value).then(awaitSettingResult).then(function(r){
+  callSlotDomains(slot,value,useGeneral).then(awaitSettingResult).then(function(r){
     state.busy=false;
     if(r&&r.ok){
       delete state.slotDomainDrafts[String(slot)];
+      delete state.slotGeneralDrafts[String(slot)];
       setAction(true,'Домены для '+slotLabel(slot)+' сохранены.');
       localOperationFeedback('slot-domains','Маршруты доменов для '+slotLabel(slot)+' обновлены.','ok',String(slot));
     }else{
@@ -10458,13 +10471,28 @@ function renderSlots(root,st){
       var domainInput=E('textarea',domainAttrs);
       domainInput.value=initial;
       domainInput.addEventListener('input',function(){state.slotDomainDrafts=state.slotDomainDrafts||{};state.slotDomainDrafts[String(d.slot)]=domainInput.value;});
-      children.push(foldSection('slot-'+d.slot,'Домены только через '+slotLabel(d.slot),E('div',{'class':'dm-slot-domain-panel'},[
+      var slotKey=String(d.slot);
+      var generalInput=E('input',{'type':'checkbox'});
+      var generalDraft=state.slotGeneralDrafts||{};
+      generalInput.checked=Object.prototype.hasOwnProperty.call(generalDraft,slotKey)?!!generalDraft[slotKey]:String(d.use_general)==='1';
+      function updateGeneralControl(){
+        var hasDomains=domainInput.value.split(/[\s,]+/).some(Boolean);
+        generalInput.disabled=!assigned||!!state.busy||!!state.jobRunning||!hasDomains;
+      }
+      generalInput.addEventListener('change',function(){
+        state.slotGeneralDrafts=state.slotGeneralDrafts||{};
+        state.slotGeneralDrafts[slotKey]=generalInput.checked?1:0;
+      });
+      domainInput.addEventListener('input',updateGeneralControl);
+      updateGeneralControl();
+      children.push(foldSection('slot-'+d.slot,'Домены через '+slotLabel(d.slot),E('div',{'class':'dm-slot-domain-panel'},[
         E('div',{'class':'dm-slot-domains-help'},assigned
-          ? 'Один домен на строку. Этот DNS будет использоваться только для указанных доменов и их поддоменов. Для остальных запросов нужен другой DNS без списка доменов. Для кириллицы используйте Punycode.'
+          ? 'Один домен на строку. Правило также применяется к поддоменам. Для кириллицы используйте Punycode.'
           : 'Чтобы привязать сайты к этому DNS, сначала нажмите «Выбрать» и назначьте резолвер в слот.'),
+        domainInput,
+        E('label',{'class':'dm-device-dns-option'},[generalInput,E('span',{},'Также использовать для обычных запросов')]),
         E('div',{'class':'dm-slot-domain-controls'},[
-          domainInput,
-          btn(state.busy&&state.slotDomainNotice&&state.slotDomainNotice.id===String(d.slot)?'Применяю…':'Сохранить домены','cbi-button-neutral',function(){saveSlotDomains(d.slot,domainInput,root);},{disabled:!assigned||!!state.busy||!!state.jobRunning,busy:state.busy&&state.slotDomainNotice&&state.slotDomainNotice.id===String(d.slot)})
+          btn(state.busy&&state.slotDomainNotice&&state.slotDomainNotice.id===String(d.slot)?'Применяю…':'Сохранить домены','cbi-button-neutral',function(){saveSlotDomains(d.slot,domainInput,generalInput,root);},{disabled:!assigned||!!state.busy||!!state.jobRunning,busy:state.busy&&state.slotDomainNotice&&state.slotDomainNotice.id===String(d.slot)})
         ]),
         state.slotDomainNotice&&state.slotDomainNotice.id===String(d.slot)?renderLocalOperationFeedback('slot-domains',state.slotDomainNotice):null
       ])));
@@ -10473,7 +10501,7 @@ function renderSlots(root,st){
   });
   if(!rows.length)rows.push(E('div',{'class':'dm-hint'},'DNS пока не настроены.'));
   var sch=[
-    E('div',{'class':'dm-mini'},'DNS 1–6 без списка доменов используются для обычных запросов. Если указать домены, DNS этого слота будет использоваться только для них и их поддоменов. RU — отдельный региональный слот: в него выбирается DNS из категории «Региональные DNS».'),
+    E('div',{'class':'dm-mini'},'DNS 1–6 без списка доменов используются для обычных запросов. DNS с привязкой тоже может обслуживать обычные запросы, если включить галочку в его настройках. RU — отдельный региональный слот: в него выбирается DNS из категории «Региональные DNS».'),
     E('div',{'class':'dm-slot-table'},rows)
   ];
   if(state.pageNotice.slots){
@@ -13776,7 +13804,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.141
+// DNS Manager LuCI version: 3.30.142
 return view.extend({
   load: DM.load,
   render: DM.render,

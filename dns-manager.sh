@@ -6,7 +6,7 @@ if [ -t 0 ] && [ ! -t 1 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
     exec </dev/tty >/dev/tty 2>&1
 fi
 MANAGER_PATH="/usr/bin/dns-manager"
-VERSION="4.51.20"
+VERSION="4.51.21"
 # 3.86: make LuCI the primary interface and preserve external DNS on removal.
 # 3.85: revalidate Watchdog settings before recovery.
 # 3.84: cap DNS catalog test concurrency by total RAM on small routers.
@@ -1142,6 +1142,7 @@ bootstrap_apply_selection() {
 load_config() {
 local _slot
 _had_dns_profile=0
+SLOT_GENERAL_DNS=""
 BOOTSTRAP_DNS_SELECTED=""
 BOOTSTRAP_PRESET_IDS=""; BOOTSTRAP_EXTRA=""; BOOTSTRAP_METADATA_SNAPSHOT=""
 [ -f "$CONFIG_FILE" ] && grep -q '^DNS_PROFILE=' "$CONFIG_FILE" 2>/dev/null && _had_dns_profile=1
@@ -1284,6 +1285,7 @@ SLOT_5=$(shell_quote "$SLOT_5")
 SLOT_5_DOMAINS=$(shell_quote "$SLOT_5_DOMAINS")
 SLOT_6=$(shell_quote "$SLOT_6")
 SLOT_6_DOMAINS=$(shell_quote "$SLOT_6_DOMAINS")
+SLOT_GENERAL_DNS=$(shell_quote "${SLOT_GENERAL_DNS:-}")
 SLOT_RU=$(shell_quote "$SLOT_RU")
 REGIONAL_SAVED_ID=$(shell_quote "${REGIONAL_SAVED_ID:-}")
 REGIONAL_MODE=$(shell_quote "${REGIONAL_MODE:-doh}")
@@ -2400,6 +2402,14 @@ normalize_slot_domains() {
     done
     printf '%s' "$_sd_out"
 }
+# Only opt-in slots may serve both domain rules and ordinary queries.
+slot_general_enabled() {
+    case "$1" in 1|2|3|4|5|6) ;; *) return 1;; esac
+    case " ${SLOT_GENERAL_DNS:-} " in *" $1 "*) return 0;; *) return 1;; esac
+}
+slot_serves_general() {
+    [ -z "$2" ] || slot_general_enabled "$1"
+}
 slot_domains_get() {
     case "$1" in
         1) printf '%s' "${SLOT_1_DOMAINS:-}" ;;
@@ -2424,8 +2434,10 @@ slot_domains_set() {
 }
 slot_domains_apply() {
     local _sd_slot _sd_raw _sd_new _sd_old _sd_id _sd_port _sd_other _sd_other_domains _sd_domain _sd_has_general _sd_other_id _sd_other_port
+    local _sd_general _sd_old_general _sd_new_general _sd_dhcp_changes
     _sd_slot="$1"
     _sd_raw="${2:-}"
+    _sd_general="${3:-}"
     SLOT_DOMAINS_ERROR=""
     case "$_sd_slot" in 1|2|3|4|5|6) ;; *) SLOT_DOMAINS_ERROR="Неверный слот DNS."; return 1;; esac
     acquire_mutation_lock || { SLOT_DOMAINS_ERROR="Другая операция DNS Manager уже выполняется."; return 1; }
@@ -2434,12 +2446,39 @@ slot_domains_apply() {
         release_mutation_lock
         return 1
     }
+    if [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null || true)" = dnscrypt-proxy2 ]; then
+        SLOT_DOMAINS_ERROR="Правила слотов доступны только в HTTPS DNS Proxy."
+        release_mutation_lock
+        return 1
+    fi
+    if ! _sd_dhcp_changes="$(uci -q changes dhcp 2>/dev/null)" || [ -n "$_sd_dhcp_changes" ]; then
+        SLOT_DOMAINS_ERROR="Сначала примените или отмените незавершённые настройки DHCP в LuCI."
+        release_mutation_lock
+        return 1
+    fi
     _sd_new="$(normalize_slot_domains "$_sd_raw")" || {
         SLOT_DOMAINS_ERROR="Некорректный список доменов. Укажите домены вида example.com, по одному на строку или через запятую."
         release_mutation_lock
         return 1
     }
     _sd_old="$(slot_domains_get "$_sd_slot")"
+    _sd_old_general="${SLOT_GENERAL_DNS:-}"
+    case "$_sd_general" in
+        '') if slot_general_enabled "$_sd_slot"; then _sd_general=1; else _sd_general=0; fi ;;
+        0|1) ;;
+        *) SLOT_DOMAINS_ERROR="Неверный режим обычных DNS-запросов."; release_mutation_lock; return 1 ;;
+    esac
+    # A slot without domain rules is already in the ordinary DNS pool.
+    [ -n "$_sd_new" ] || _sd_general=0
+    _sd_new_general=""
+    for _sd_other in 1 2 3 4 5 6; do
+        if [ "$_sd_other" = "$_sd_slot" ]; then
+            [ "$_sd_general" = 1 ] || continue
+        else
+            slot_general_enabled "$_sd_other" || continue
+        fi
+        _sd_new_general="${_sd_new_general:+$_sd_new_general }$_sd_other"
+    done
     if [ -n "$_sd_new" ]; then
         case "$_sd_slot" in
             1) _sd_id="${SLOT_1:-}"; _sd_port="${PORT_1:-}" ;;
@@ -2467,31 +2506,33 @@ slot_domains_apply() {
                 esac
             done
         done
-        _sd_has_general=0
+        _sd_has_general="$_sd_general"
         for _sd_other in 1 2 3 4 5 6; do
             [ "$_sd_other" = "$_sd_slot" ] && continue
             eval '_sd_other_id=${SLOT_'"$_sd_other"':-} _sd_other_port=${PORT_'"$_sd_other"':-}'
             [ -n "$_sd_other_id" ] && [ -n "$_sd_other_port" ] || continue
-            [ -n "$(slot_domains_get "$_sd_other")" ] || _sd_has_general=1
+            slot_serves_general "$_sd_other" "$(slot_domains_get "$_sd_other")" && _sd_has_general=1
         done
         if [ "$_sd_has_general" = 0 ]; then
-            SLOT_DOMAINS_ERROR="Оставьте хотя бы один DNS без списка доменов для остальных запросов."
+            SLOT_DOMAINS_ERROR="Оставьте хотя бы один DNS для обычных запросов: без списка доменов или с включённой галочкой."
             release_mutation_lock
             return 1
         fi
     fi
-    [ "$_sd_old" = "$_sd_new" ] && { release_mutation_lock; return 0; }
+    [ "$_sd_old" = "$_sd_new" ] && [ "$_sd_old_general" = "$_sd_new_general" ] && { release_mutation_lock; return 0; }
     slot_domains_set "$_sd_slot" "$_sd_new" || {
         SLOT_DOMAINS_ERROR="Не удалось сохранить список доменов."
         release_mutation_lock
         return 1
     }
+    SLOT_GENERAL_DNS="$_sd_new_general"
     if save_config >/dev/null 2>&1 && reconcile_dnsmasq >/dev/null 2>&1 && APPLY_OUTPUT_QUIET=1 dnsmasq_restart_checked >/dev/null 2>&1 && refresh_device_dns_runtime >/dev/null 2>&1; then
         log_msg "Маршруты DNS для слота $_sd_slot обновлены."
         release_mutation_lock
         return 0
     fi
     slot_domains_set "$_sd_slot" "$_sd_old" || true
+    SLOT_GENERAL_DNS="$_sd_old_general"
     save_config >/dev/null 2>&1 || true
     if reconcile_dnsmasq >/dev/null 2>&1; then
         /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
@@ -3513,10 +3554,10 @@ reconcile_dnsmasq() {
         eval '_rd_id=${SLOT_'"$_rd_slot"':-} _rd_port=${PORT_'"$_rd_slot"':-}'
         [ -n "$_rd_id" ] && [ -n "$_rd_port" ] || continue
         _rd_any=1
-        [ -n "$(slot_domains_get "$_rd_slot")" ] || _rd_general=1
+        slot_serves_general "$_rd_slot" "$(slot_domains_get "$_rd_slot")" && _rd_general=1
     done
     if [ "$_rd_any" = 1 ] && [ "$_rd_general" = 0 ]; then
-        err_msg "Оставьте хотя бы один DNS без списка доменов для остальных запросов."
+        err_msg "Оставьте хотя бы один DNS для обычных запросов: без списка доменов или с включённой галочкой."
         return 1
     fi
     # On a clean OpenWrt baseline DNS Manager is authoritative for upstream DNS.
@@ -3528,7 +3569,7 @@ reconcile_dnsmasq() {
         eval "id=\${SLOT_$s}"; eval "p=\${PORT_$s}"
         [ -n "$id" ] && [ -n "$p" ] || continue
         _slot_domains="$(slot_domains_get "$s")" || return 1
-        if [ -z "$_slot_domains" ]; then
+        if slot_serves_general "$s" "$_slot_domains"; then
             val="127.0.0.1#$p"
             exact_list_has "dhcp.$sec.server" "$val" || {
                 uci add_list "dhcp.$sec.server=$val" || return 1
@@ -5184,6 +5225,7 @@ rollback_firewall_targeted() {
 }
 
 clear_dns_core_runtime_state() {
+    SLOT_GENERAL_DNS=""
     SLOT_1=""; SLOT_2=""; SLOT_3=""; SLOT_4=""; SLOT_5=""; SLOT_6=""
     SLOT_RU=""
     REGIONAL_MODE=doh
@@ -6999,7 +7041,7 @@ watchdog_expected_servers() {
         [ -n "$_wid" ] || continue
         [ -n "$_wp" ] || continue
         _ws_domains="$(slot_domains_get "$_ws")" || return 1
-        [ -n "$_ws_domains" ] || printf '127.0.0.1#%s\n' "$_wp" >> "$_out"
+        if slot_serves_general "$_ws" "$_ws_domains"; then printf '127.0.0.1#%s\n' "$_wp" >> "$_out"; fi
         if [ -n "$_ws_domains" ]; then
             _ws_domains="$(normalize_slot_domains "$_ws_domains")" || return 1
             _regional_custom_domains="$_regional_custom_domains $_ws_domains"
