@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.143
+# Version: 3.30.144
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.143"
+VERSION="3.30.144"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2458,7 +2458,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.143"
+SELF_VERSION="3.30.144"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7337,7 +7337,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.143
+// DNS Manager LuCI common module version: 3.30.144
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -8232,14 +8232,17 @@ function injectStyle(root){
   css += '.dm-wrap .dm-profile-seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,max(165px,calc((100% - 24px) / 4))),1fr));gap:8px;margin:9px 0 0}.dm-wrap .dm-profile-seg>.dm-profile-tile{box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:4px;min-width:0;min-height:84px;margin:0;padding:10px 11px;text-align:left;white-space:normal;line-height:1.35;overflow-wrap:anywhere}.dm-profile-seg>.dm-profile-tile.active::before{display:none}.dm-profile-name{display:block;font-weight:750;hyphens:manual}.dm-profile-tile-desc{display:block;font-size:11.5px;font-weight:450;opacity:.87}.dm-profile-tile-meta{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin-top:auto;padding-top:3px;font-size:10.5px;font-weight:650}.dm-profile-current-mark,.dm-profile-draft-mark{padding:1px 5px;border-radius:4px;color:inherit;background:color-mix(in srgb,currentColor 12%,transparent)}.dm-profile-seg>.dm-policy-draft{border-color:var(--dm-ui-focus,var(--dm-catalog-accent))!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dm-ui-focus,var(--dm-catalog-accent)) 32%,transparent)}.dm-profile-lead,.dm-profile-regional-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px 12px}.dm-profile-lead p,.dm-profile-regional-head p{margin:0}.dm-profile-active{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:11.5px}.dm-profile-actions{padding-top:9px;border-top:1px solid var(--design-line)}.dm-policy-pending{color:var(--dm-catalog-accent);margin:0}.dm-profile-catalog-note{margin:7px 0 0}.dm-profile-active .dm-badge.dm-ok,.dm-profile-regional-head .dm-badge.dm-ok{color:var(--dm-ui-selected-ink,inherit)}html[data-dm-palette=dark] .dm-profile-regional-head .dm-badge.dm-warn{color:#ffd590}html[data-dm-palette=light] .dm-profile-regional-head .dm-badge.dm-warn{color:#654405}.dm-profile-recovery{margin-top:9px}.dm-profile-dnscrypt-options{margin:11px 0 0}.dm-profile-dnscrypt-options>summary{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}.dm-profile-dnscrypt-options>summary:before{margin-right:2px}.dm-profile-dnscrypt-options .dm-strategy-options{margin:0 0 8px}.dm-profile-region p{margin:6px 0;line-height:1.55}.dm-profile-region .dm-seg{margin:9px 0}.dm-profile-regional-route{padding:8px 10px;border-left:3px solid var(--design-line);overflow-wrap:anywhere}.dm-profile-regional-route[data-dm-cleartext]{border-left-color:var(--dm-warn-ink,#ab783c)}.dm-profile-danger{display:flex;gap:8px 14px;flex-wrap:wrap;justify-content:space-between;align-items:center}.dm-profile-danger p,.dm-uninstall-card p{margin:0}'+
     '@media(max-width:410px){.dm-wrap .dm-profile-seg{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.dm-wrap .dm-profile-seg>.dm-profile-tile{padding:9px}.dm-profile-tile-meta{font-size:10px}.dm-wrap .dm-profile-seg>.dm-profile-tile:last-child{grid-column:span 2;min-height:60px}}@media(max-width:340px){.dm-wrap .dm-profile-seg{grid-template-columns:minmax(0,1fr)}.dm-wrap .dm-profile-seg>.dm-profile-tile:last-child{grid-column:auto}}@media(prefers-reduced-motion:no-preference){.dm-policy-pending{animation:dm-feedback-in 1.58s var(--dm-motion-ease) both}}';
   // Keep the Manager's surfaces and controls on one palette, including LuCI's off-root modal.
-  css += 'html[data-dm-palette]{--dm-ui-bg:#f6f7f8;--dm-ui-text:#202831;--dm-ui-control:#eef1f4;--dm-ui-border:#aab4be;--dm-ui-action:#075eb1;--dm-ui-action-ink:#fff;--dm-ui-danger:#9d2338;--dm-ui-danger-ink:#fff;--dm-ui-selected:#d9ecdf;--dm-ui-selected-ink:#17452a;--dm-ui-focus:#0765bd}'+
-    'html[data-dm-palette="dark"]{--dm-ui-bg:#101318;--dm-ui-text:#edf0f5;--dm-ui-control:#2b3441;--dm-ui-border:#586676;--dm-ui-action:#91c8ff;--dm-ui-action-ink:#102740;--dm-ui-danger:#ff9daf;--dm-ui-danger-ink:#460c19;--dm-ui-selected:#234835;--dm-ui-selected-ink:#d0f9dc;--dm-ui-focus:#8bc5ff}'+
+  // Use the full background property: LuCI Bootstrap sets a gradient image over the background color.
+  css += 'html[data-dm-palette]{--dm-ui-bg:#f6f7f8;--dm-ui-text:#202831;--dm-ui-control:#eef1f4;--dm-ui-border:#aab4be;--dm-ui-action:#075eb1;--dm-ui-action-ink:#fff;--dm-ui-danger:#fff1f3;--dm-ui-danger-ink:#882238;--dm-ui-danger-edge:#b87280;--dm-ui-danger-hover:#f9dce2;--dm-ui-selected:#d9ecdf;--dm-ui-selected-ink:#17452a;--dm-ui-focus:#0765bd}'+
+    'html[data-dm-palette="dark"]{--dm-ui-bg:#101318;--dm-ui-text:#edf0f5;--dm-ui-control:#2b3441;--dm-ui-border:#586676;--dm-ui-action:#91c8ff;--dm-ui-action-ink:#102740;--dm-ui-danger:#442532;--dm-ui-danger-ink:#ffd0da;--dm-ui-danger-edge:#ac687e;--dm-ui-danger-hover:#592d3e;--dm-ui-selected:#234835;--dm-ui-selected-ink:#d0f9dc;--dm-ui-focus:#8bc5ff}'+
     'html[data-dm-palette] .dm-wrap.dm-dashboard{background:var(--dm-ui-bg);color:var(--dm-ui-text)}'+
     'html[data-dm-palette] .dm-wrap.dm-dashboard .dm-card>h3{background:transparent!important;color:var(--dm-ui-text)!important}'+
-    'html[data-dm-palette] :is(.dm-wrap.dm-dashboard,#modal_overlay>.modal.dm-animated-dialog) .cbi-button{--dm-btn-bg:var(--dm-ui-control);--dm-btn-ink:var(--dm-ui-text);background-color:var(--dm-btn-bg)!important;color:var(--dm-btn-ink)!important;text-shadow:none!important;border-color:var(--dm-ui-border);text-transform:none}'+
+    'html[data-dm-palette] :is(.dm-wrap.dm-dashboard,#modal_overlay>.modal.dm-animated-dialog) .cbi-button{--dm-btn-bg:var(--dm-ui-control);--dm-btn-ink:var(--dm-ui-text);background:var(--dm-btn-bg)!important;color:var(--dm-btn-ink)!important;text-shadow:none!important;border-color:var(--dm-ui-border);text-transform:none}'+
     'html[data-dm-palette] :is(.dm-wrap.dm-dashboard,#modal_overlay>.modal.dm-animated-dialog) :is(.cbi-button-action,.cbi-button-apply,.cbi-button-save){--dm-btn-bg:var(--dm-ui-action);--dm-btn-ink:var(--dm-ui-action-ink)}'+
-    'html[data-dm-palette] :is(.dm-wrap.dm-dashboard,#modal_overlay>.modal.dm-animated-dialog) :is(.cbi-button-negative,.cbi-button-remove,.cbi-button-reset){--dm-btn-bg:var(--dm-ui-danger);--dm-btn-ink:var(--dm-ui-danger-ink)}'+
-    'html[data-dm-palette] .dm-wrap.dm-dashboard .cbi-button:is(.active,[aria-pressed="true"]){--dm-btn-bg:var(--dm-ui-selected);--dm-btn-ink:var(--dm-ui-selected-ink)}'+
+    'html[data-dm-palette] :is(.dm-wrap.dm-dashboard,#modal_overlay>.modal.dm-animated-dialog) .cbi-button:is(.cbi-button-negative,.cbi-button-remove,.cbi-button-reset){--dm-btn-bg:var(--dm-ui-danger);--dm-btn-ink:var(--dm-ui-danger-ink);border-color:var(--dm-ui-danger-edge)!important}'+
+    'html[data-dm-palette] :is(.dm-wrap.dm-dashboard,#modal_overlay>.modal.dm-animated-dialog) .cbi-button:is(.cbi-button-negative,.cbi-button-remove,.cbi-button-reset):hover:not(:disabled){--dm-btn-bg:var(--dm-ui-danger-hover)}'+
+    'html[data-dm-palette] :is(.dm-wrap.dm-dashboard,#modal_overlay>.modal.dm-animated-dialog) .cbi-button:is(.cbi-button-negative,.cbi-button-remove,.cbi-button-reset):disabled{opacity:.76}'+
+    'html[data-dm-palette] .dm-wrap.dm-dashboard .cbi-button:is(.active,[aria-pressed="true"]):not(.cbi-button-negative,.cbi-button-remove,.cbi-button-reset){--dm-btn-bg:var(--dm-ui-selected);--dm-btn-ink:var(--dm-ui-selected-ink)}'+
     'html[data-dm-palette] :is(.dm-wrap.dm-dashboard,#modal_overlay>.modal.dm-animated-dialog) .cbi-button:focus-visible{outline:2px solid var(--dm-ui-focus);outline-offset:2px}'+
     'html[data-dm-palette] #modal_overlay>.modal.dm-animated-dialog{background:var(--dm-ui-bg)!important;color:var(--dm-ui-text)!important}';
   // Argon and Material put their sidebar above the application navigation.
@@ -13827,7 +13830,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.143
+// DNS Manager LuCI version: 3.30.144
 return view.extend({
   load: DM.load,
   render: DM.render,
