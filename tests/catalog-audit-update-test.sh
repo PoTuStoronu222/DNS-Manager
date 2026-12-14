@@ -24,7 +24,7 @@ sed -e 's@^# DNSCATREV=.*@# DNSCATREV=3@' -e 's@^# ENTRIES=.*@# ENTRIES=120@' -e
     -e 's@https://familyshield.opendns.com/dns-query@https://doh.familyshield.opendns.com/dns-query@' \
     -e 's@https://doh.pub/dns-query@https://dns.pub/dns-query@' \
     catalogs/dns-8.8-FULL-CONFIG-CLEAN.conf > "$DNS_CATALOG"
-retired="quic_best mafioznik mafioznik_xyz magicdns oszx meatdns mullvad_family mullvad_all comss_ru"
+retired="quic_best mafioznik mafioznik_xyz magicdns oszx meatdns mullvad_family mullvad_all comss_ru dns_surfshark blokada"
 for id in $retired; do
     printf "%s|clean|doh|Old DNS|https://%s.example/dns-query|any|old\n" "$id" "$id" >> "$DNS_CATALOG"
 done
@@ -47,7 +47,7 @@ awk -F'|' '
   $1=="opendns_family" && $2=="family" && $5=="https://familyshield.opendns.com/dns-query" {family++}
   $1=="18bit_cn" && $2=="adblock" {ads++}
   $1 ~ /^cira_/ && $6=="ca" && $4 ~ /\[CA\]$/ {canada++}
-  $1 ~ /^(quic_best|mafioznik|mafioznik_xyz|magicdns|oszx|meatdns|mullvad_family|mullvad_all|comss_ru)$/ {old++}
+  $1 ~ /^(quic_best|mafioznik|mafioznik_xyz|magicdns|oszx|meatdns|mullvad_family|mullvad_all|comss_ru|dns_surfshark|blokada)$/ {old++}
   $1=="dns_pub" && $5=="https://doh.pub/dns-query" {tencent++}
   $1=="comss_bypass" && $5=="https://dns.comss.one/dns-query" {comss++}
   $1=="yo1nk" && $5=="https://dns.yo1nk.app/dns-query" {yo1nk++}
@@ -67,7 +67,7 @@ done
 [ -e "$DNS_CHECK_STAMP_DIR/cloudflare_clean" ]
 for id in $retired; do [ ! -e "$DNS_CHECK_STAMP_DIR/$id" ]; done
 # Old IDs survive; only the named, audited URL migrations may change.
-awk -F'|' 'NR==FNR {if ($1 !~ /^#/ && NF>=5 && $1!="cznic_odvr" &&  $1!="cznic_odvr_doh" && $1 !~ /^(quic_best|mafioznik|mafioznik_xyz|magicdns|oszx|meatdns|mullvad_family|mullvad_all|comss_ru)$/) {url[$1]=$5; count++}; next}
+awk -F'|' 'NR==FNR {if ($1 !~ /^#/ && NF>=5 && $1!="cznic_odvr" &&  $1!="cznic_odvr_doh" && $1 !~ /^(quic_best|mafioznik|mafioznik_xyz|magicdns|oszx|meatdns|mullvad_family|mullvad_all|comss_ru|dns_surfshark|blokada)$/) {url[$1]=$5; count++}; next}
   $1 in url {if ($1!="shecan" && $1!="bebas_unfiltered" && $1!="libredns_ads" && $1!="opendns_standard" && $1!="opendns_family" && $1!="dns_pub" && $5!=url[$1]) bad=1; seen++}
   END {exit (bad || seen!=count)}' catalogs/dns-8.7-RU-NOSOCIAL.conf "$DNS_CATALOG"
 # The formerly shared Zapret endpoint moves selected slots to the new ID.

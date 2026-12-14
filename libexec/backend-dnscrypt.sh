@@ -38,6 +38,13 @@ valid_profile() (
  for id do case "$seen" in *",$id,"*) return 1;; esac; seen="$seen$id,"; done;;
  *) return 1;; esac
 )
+# The bundled family resolver keeps its existing public ID after deduplication.
+dnscrypt_catalog_canonical_id() {
+    case "$1" in
+        official_0b8b2775549d60c0bd027cc22bedc6a9931c3dc3f4c5abd952e18e4b40a64b3e) printf '%s\n' native_cleanbrowsing_family;;
+        *) printf '%s\n' "$1";;
+    esac
+}
 # A manually selected server must come from the current pool, never from RPC input.
 dnscrypt_pool_records() {
     [ -r "$STATE_FILE" ] || return 1
@@ -336,8 +343,14 @@ profile_worker() {
                         case "$goal" in pool:*)
  dnscrypt_select_profile() (
  set -f; IFS=,; set -- ${goal#pool:}
+ family_seen=0
  for chosen do
- url=$(awk -F '|' -v id="$chosen" '$1==id {print $5; exit}' "$NATIVE_CATALOG" 2>/dev/null)
+ canonical=$(dnscrypt_catalog_canonical_id "$chosen")
+ if [ "$canonical" = native_cleanbrowsing_family ]; then
+     [ "$family_seen" = 0 ] || continue
+     family_seen=1
+ fi
+ url=$(awk -F '|' -v id="$canonical" '$1==id {print $5; exit}' "$NATIVE_CATALOG" 2>/dev/null)
  [ -n "$url" ] || url=$(normalize_url "$(dns_url "$chosen")")
  case "$url" in https://*|sdns://*) ;; *) return 1;; esac
  case "$url" in *'|'*|*[![:graph:]]*) return 1;; esac
@@ -1144,7 +1157,7 @@ EOF_POOL
                 name=$(awk -F '|' -v id="$id" '$1 == id {print $4; exit}' "$catalog")
                 [ -z "$name" ] || break
             done
-            case "$id:$name" in cloudflare_clean:) name='Cloudflare';; google_clean:) name='Google Public DNS';; esac
+            case "$(dnscrypt_catalog_canonical_id "$id"):$name" in native_cleanbrowsing_family:) name='CleanBrowsing Family';; cloudflare_clean:) name='Cloudflare';; google_clean:) name='Google Public DNS';; esac
             json_add_string "$id" "${name:-$id}"
         done < "$STATE_FILE"
     fi

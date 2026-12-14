@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.159
+# Version: 3.30.160
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.159"
+VERSION="3.30.160"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -1104,7 +1104,7 @@ printf 'Service did not become ready: %s\n' "$target" >&2
 exit 1
 EOF_DNSCRYPT_ASSET_8
     fetch_installer_source "$_dc_stage/backend-dnscrypt.sh" "$SOURCE_BASE/libexec/backend-dnscrypt.sh" || { err "Не удалось скачать backend DNSCrypt из выбранного источника."; return 1; }
-    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "c2926f2c537464bff469539a12bc3b1513a068a71c5bc08f773cf633048dbdea" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
+    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "30ec59a89bc17dc629764e92992b3ce8a0e4fb1b1eb1a1c8ad49b2f22f22ec85" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
     cat > "$_dc_stage/dns-manager-device-detach.sh" <<'EOF_DNSCRYPT_ASSET_10'
 #!/bin/sh
 # Detach the Manager-owned per-device redirect before stopping its listeners.
@@ -1658,7 +1658,7 @@ native_scaleway_fr|clean|dnscrypt|Scaleway France (DNSCrypt)|sdns://AQcAAAAAAAAA
 native_quad9_privacy|privacy|dnscrypt|Quad9 без фильтрации · резерв|sdns://AQcAAAAAAAAAEzE0OS4xMTIuMTEyLjEwOjg0NDMgZ8hHuMh1jNEgJFVDvnVnRt803x2EwAuMRwNo34Idhj4ZMi5kbnNjcnlwdC1jZXJ0LnF1YWQ5Lm5ldA|any|official
 native_cryptostorm_fr|privacy|dnscrypt|CryptoStorm France (DNSCrypt)|sdns://AQcAAAAAAAAADTE2My4xNzIuMzQuNTYgMTNyrVlWMsJBa4cvCY-FG925ZShMbL6aTxkJZDDbqVoeMi5kbnNjcnlwdC1jZXJ0LmNyeXB0b3N0b3JtLmlz|fr|official
 native_adguard_family_2|family|dnscrypt|AdGuard DNS семейный 2 (DNSCrypt)|sdns://AQMAAAAAAAAAETk0LjE0MC4xNS4xNjo1NDQzILgxXdexS27jIKRw3C7Wsao5jMnlhvhdRUXWuMm1AFq6ITIuZG5zY3J5cHQuZmFtaWx5Lm5zMS5hZGd1YXJkLmNvbQ|any|official
-native_cleanbrowsing_family|family|dnscrypt|CleanBrowsing семейный (DNSCrypt)|sdns://AQMAAAAAAAAAFDE4NS4yMjguMTY4LjE2ODo4NDQzILysMvrVQ2kXHwgy1gdQJ8MgjO7w6OmflBjcd2Bl1I8pEWNsZWFuYnJvd3Npbmcub3Jn|any|official
+native_cleanbrowsing_family|family|dnscrypt|CleanBrowsing семейный (DNSCrypt)|sdns://AQIAAAAAAAAAFDE4NS4yMjguMTY4LjE2ODo4NDQzILysMvrVQ2kXHwgy1gdQJ8MgjO7w6OmflBjcd2Bl1I8pEWNsZWFuYnJvd3Npbmcub3Jn|any|official
 native_cisco_family|family|dnscrypt|OpenDNS FamilyShield (DNSCrypt)|sdns://AQEAAAAAAAAADjIwOC42Ny4yMjAuMTIzILc1EUAgbyJdPivYItf9aR6hwzzI1maNDL4Ev6vKQ_t5GzIuZG5zY3J5cHQtY2VydC5vcGVuZG5zLmNvbQ|any|official
 native_dnsforfamily|family|dnscrypt|DNS for Family (DNSCrypt)|sdns://AQMAAAAAAAAADjk0LjEzMC4xODAuMjI1ILtn1Ada3rLi6VNcj4pB-I5eHBqFzFbs_XFRHG-6KenTEGRuc2ZvcmZhbWlseS5jb20|de|official
 native_cryptostorm_at|privacy|dnscrypt|CryptoStorm Austria (DNSCrypt)|sdns://AQcAAAAAAAAADTk0LjE5OC40MS4yMzUgMTNyrVlWMsJBa4cvCY-FG925ZShMbL6aTxkJZDDbqVoeMi5kbnNjcnlwdC1jZXJ0LmNyeXB0b3N0b3JtLmlz|at|official
@@ -1916,10 +1916,14 @@ EOF_DNSCRYPT_UPDATE
         _dc_catalog_tmp=$(mktemp "$_dc_catalog.XXXXXX") || return 1
         awk -F'|' -v canadaid="official_39ce4c70600dec62eef55c5b2ca5476a083037b3e069ad1fe5cefb73c9119c60" -v canadastamp="sdns://AQcAAAAAAAAAEzE4NS4xMTEuMTg4LjQ2Ojg0NDMgC-tbTwd-08e_JtBJmgsvjAG9i10itE-LBNCwjTflezQiMi5kbnNjcnlwdC1jZXJ0LmRuc2NyeXB0LmNhLTEtaXB2NA" 'BEGIN {OFS="|"}
             FNR==NR {
-                if ($1=="native_quad9_privacy") {reserved_id=$1; reserved_stamp=$5; print}
+                if ($1=="native_quad9_privacy" || $1=="native_cleanbrowsing_family") {
+                    reserved_id[$1]=1; reserved_stamp[$5]=1; print
+                }
                 next
             }
-            $1==reserved_id || $5==reserved_stamp {next}
+            $1 in reserved_id || $5 in reserved_stamp {next}
+            $1=="official_0b8b2775549d60c0bd027cc22bedc6a9931c3dc3f4c5abd952e18e4b40a64b3e" {next}
+            $1=="official_b6d178ddc78ec4c443de81b28e25a2cb8b1bfbe741fea5ee62390428556f704a" && $4=="Dorriere [FR]" {next}
             $1==canadaid && $5==canadastamp {$2="privacy"}
             $1 == "official_c682a5209242ecbd51fd17c7078c8708aa10a1344adb2cfb2a0f8549715a8869" {next}
             $1 ~ /^official_/ {
@@ -2642,7 +2646,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.159"
+SELF_VERSION="3.30.160"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -3528,7 +3532,7 @@ update_catalog_direct() {
         "$MANAGER_PATH" __catalog-migrate "$_catalog_candidate" >/dev/null 2>&1 || return 5
         mv -f "$_catalog_candidate" "$CATALOG_FILE" 2>/dev/null || return 5
         _catalog_migrating=0
-        for _catalog_id in shecan astracat magicdns geohide bebas_unfiltered libredns_ads opendns_standard opendns_family quic_best mafioznik mafioznik_xyz oszx meatdns mullvad_family mullvad_all dns_pub comss_ru; do
+        for _catalog_id in shecan astracat magicdns geohide bebas_unfiltered libredns_ads opendns_standard opendns_family quic_best mafioznik mafioznik_xyz oszx meatdns mullvad_family mullvad_all dns_pub comss_ru dns_surfshark blokada; do
             _cat_old_url="$(awk -F'|' -v id="$_catalog_id" '$1==id {print $5; exit}' "$_lb")"
             _cat_new_url="$(awk -F'|' -v id="$_catalog_id" '$1==id {print $5; exit}' "$_rb")"
             [ "$_cat_old_url" != "$_cat_new_url" ] || continue
@@ -7614,7 +7618,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.159
+// DNS Manager LuCI common module version: 3.30.160
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -14357,7 +14361,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.159
+// DNS Manager LuCI version: 3.30.160
 return view.extend({
   load: DM.load,
   render: DM.render,

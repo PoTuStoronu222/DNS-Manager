@@ -215,6 +215,12 @@ dnscrypt_apply_profile_pool() {
     result = run('worker', 'pool:google,cloudflare')
     assert result.returncode == 0, result.stderr
     assert (config / 'dnscrypt-profile.state').read_text() == ('profile=none\nprotocol=mixed\nstrategy=wp2\nserver=google|https://dns.google/dns-query\nserver=cloudflare|https://cloudflare-dns.com/dns-query\n')
+    legacy_family = 'official_0b8b2775549d60c0bd027cc22bedc6a9931c3dc3f4c5abd952e18e4b40a64b3e'
+    family = next(x for x in (root / 'libexec/dns-manager-dnscrypt-catalog.conf').read_text().splitlines() if x.startswith('native_cleanbrowsing_family|'))
+    (config / 'dnscrypt-native-catalog.conf').write_text(family + '\n')
+    assert run('worker', 'options:native:wp2:pool:' + legacy_family + ',native_cleanbrowsing_family').returncode == 0
+    family_state = (config / 'dnscrypt-profile.state').read_text()
+    assert family_state.count('server=') == 1 and 'server=' + legacy_family + '|' + family.split('|')[4] + '\n' in family_state
     before = (config / 'dnscrypt-profile.state').read_text()
     result = run('worker', 'pool:google,missing')
     assert result.returncode != 0 and (config / 'dnscrypt-profile.state').read_text() == before

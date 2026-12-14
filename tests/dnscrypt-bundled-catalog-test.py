@@ -26,6 +26,11 @@ assert next(r for r in rows if r[0] == 'native_quad9_unfiltered')[1] == 'clean'
 updater = (root / 'libexec/dns-manager-dnscrypt-catalog-update.sh').read_text(encoding='utf-8')
 assert updater.rstrip('\n') == installer.split("<<'EOF_DNSCRYPT_UPDATE'\n", 1)[1].split('\nEOF_DNSCRYPT_UPDATE', 1)[0]
 assert 's.name == "dnscrypt.ca-ipv4" && s.nolog && s.nofilter' in updater
+families = [r for r in rows if r[0] == 'native_cleanbrowsing_family']
+assert len(families) == 1
+stamp = families[0][4].removeprefix('sdns://')
+wire = base64.urlsafe_b64decode(stamp + '=' * (-len(stamp) % 4))
+assert wire[:2] == bytes([1, 2]) and b'185.228.168.168:8443' in wire
 backend = (root / 'libexec/backend-dnscrypt.sh').read_bytes()
 assert hashlib.sha256(backend).hexdigest() in installer, 'installer backend hash is stale'
 print('DNSCrypt bundled catalog and backend hash checks passed')
