@@ -935,6 +935,11 @@ async function testProfileClickBothEngines(){
     buttons[1].click();if(calls.length||state.pendingProfile!=='privacy')throw Error('profile selection applied early');
     buttons=[];vm.runInContext(snippet,ctx);ctx.profileAction.children[0].click();if(calls.length!==1||calls[0][0]!=='privacy'||calls[0][2]!==true)throw Error('profile change not applied');
     state.pendingProfile='privacy';buttons=[];vm.runInContext(snippet,ctx);buttons[0].click();if(state.pendingProfile!=='')throw Error('profile change not cancelled by selecting current profile');
+    buttons[1].click();buttons[1].click();if(state.pendingProfile)throw Error('repeat click did not cancel the draft');
+    state.pendingProfile='privacy';state.dnscryptProtocol='native';state.dnscryptStrategy='first';
+    buttons=[];vm.runInContext(snippet,ctx);ctx.profileAction.children.find(x=>x.label==='Отмена').click();
+    if(state.pendingProfile||state.dnscryptProtocol||state.dnscryptStrategy||calls.length!==1)throw Error('Cancel did not undo the local draft without RPC');
+
   }
 }
 async function testTimePresetWhitespace(){
