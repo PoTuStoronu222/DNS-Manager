@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.162
+# Version: 3.30.173
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.162"
+VERSION="3.30.173"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2646,7 +2646,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.162"
+SELF_VERSION="3.30.173"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6590,7 +6590,7 @@ log_json() {
     _n="$1"; case "$_n" in ''|*[!0-9]*) _n=80;; esac
     [ "$_n" -gt 300 ] && _n=300
     _query_search="${2:-}"; _query_group="${3:-}"
-    local _query_view=default _log_engine _lan_rows="" _crypt_rows="" _lan_on=0 _crypt_on=0
+    local _query_view=default _log_engine _lan_rows="" _crypt_rows="" _lan_on=0 _crypt_on=0 _lan_via_steer=0
     case "${4:-}" in devices|all|events) _query_view="$4";; esac
     _log_engine="$(dns_flow_engine)"
     query_log_format() {
@@ -6678,9 +6678,16 @@ $_proxy_log"
         _query_log="$_crypt_rows"
     fi
 
+    # A loopback forwarding hop has no client address to recover.
+    # Check the firewall only for an empty, enabled DNSCrypt device view.
+    if [ "$_log_engine" = dnscrypt ] && [ "$_lan_on" = 1 ] && [ -z "$_lan_rows" ]; then
+        detect_steer_dns_runtime >/dev/null 2>&1 || true
+        [ "${STEER_DNS_ACTIVE:-0}" != 1 ] || _lan_via_steer=1
+    fi
     printf '{"ok":true'; page_header_json
     printf ',"log":'; json_quote "$_log_text"
     printf ',"query_log":'; json_quote "$_query_log"
+    printf ',"query_lan_via_steer":%s' "$_lan_via_steer"
     printf ',"query_engine":'; json_quote "$_query_engine"
     printf ',"log_engine":'; json_quote "$_log_engine"
     printf ',"query_view":'; json_quote "$_query_view"
@@ -7618,7 +7625,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.162
+// DNS Manager LuCI common module version: 3.30.173
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -12330,6 +12337,7 @@ function journalAcceptLog(r,search,grouped,wanted){
   // Older backends return their single available journal. Do not retry in a loop.
   state.queryLogView=wanted;
   state.queryStatus=r.query_status||'unsupported';
+  state.queryLanViaSteer=Number(r.query_lan_via_steer)===1;
   state.queryLogSearch=search;state.queryLogGrouped=grouped;
 }
 function journalAppendRow(view,record,tab,fresh){
@@ -12524,7 +12532,8 @@ function renderLog(root,fromAuto){
   ui.hint.textContent=queries?'Поиск по последним 10 000 записям каждого источника, до 160 строк. '+(arrivalOnly?'Устройства по входящим записям dnsmasq. Имена из текущего списка роутера; если имени нет, показан IP. Резолвер не указан, журнал не измеряет время ответа. ':(state.queryEngine==='mixed'?'Запросы устройств и записи DNSCrypt показаны в одной ленте, без привязки друг к другу. ':'Выберите оператора или кэш; ID резолвера раскрывается в строке. '))+(grouped?'Повторы сгруппированы.':'Без группировки.')+' Фильтры действуют на загруженные строки; сырые строки не меняются.':'События разделены по источникам.';
   ui.pending.hidden=true;
   var empty=!queries?'Событий пока нет.':state.queryStatus==='disabled'?'Показ запросов выключен. Включите журнал в настройках сети.':
-    state.queryStatus==='unsupported'?'Состояние журнала запросов недоступно.':state.querySearch?'Запросов по этому домену нет.':'Запросов пока нет.';
+    state.queryStatus==='unsupported'?'Состояние журнала запросов недоступно.':
+    arrivalOnly&&state.queryLanViaSteer?'DNS перехватывает Steer. Запросы, которые он пересылает локально, видны без IP устройства.':state.querySearch?'Запросов по этому домену нет.':'Запросов пока нет.';
   var present=!!(state.logLoaded&&currentFilter&&body);
   var view=ui.view, atEnd=!view||view.node.scrollHeight-view.node.clientHeight-view.node.scrollTop<30;
   // Do not discard the old tail or move the viewport while a person reads it.
@@ -12755,7 +12764,7 @@ function routeCacheEntry(key){
 function routeCacheAux(route){
   if(route==='devices')return window.dmLanDevices&&window.dmLanDevices.ok?{devices:window.dmLanDevices}:false;
   if(route==='catalog')return state.catalogLoaded&&state.category==='all'&&state.catalogCountry==='all'&&state.offset===0&&window.dmCatalog?{catalog:window.dmCatalog,limit:state.limit,selector:state.catalogCacheSelector}:false;
-  if(route==='log')return state.logLoaded&&state.queryLogSearch===''&&state.queryLogGrouped===true?{log:String(state.logText||'').slice(-131072),queryLog:String(state.queryLog||'').slice(-131072),queryStatus:state.queryStatus||'unsupported',queryEngine:state.queryEngine||'',logEngine:state.logEngine||'',queryView:state.queryLogView||'',querySearch:'',queryGrouped:true}:false;
+  if(route==='log')return state.logLoaded&&state.queryLogSearch===''&&state.queryLogGrouped===true?{log:String(state.logText||'').slice(-131072),queryLog:String(state.queryLog||'').slice(-131072),queryStatus:state.queryStatus||'unsupported',queryLanViaSteer:state.queryLanViaSteer===true,queryEngine:state.queryEngine||'',logEngine:state.logEngine||'',queryView:state.queryLogView||'',querySearch:'',queryGrouped:true}:false;
   return null;
 }
 function restoreRouteAux(route,aux,routeData){
@@ -12769,7 +12778,7 @@ function restoreRouteAux(route,aux,routeData){
     state.catalogCacheSelector=selector;window.dmCatalog=aux.catalog;state.catalogLoaded=true;state.catalogLoadFailed=false;
   }else if(route==='log'){
     if(!aux||typeof aux.log!=='string'||aux.log.length>131072||aux.querySearch!==''||aux.queryGrouped!==true||state.querySearch||state.queryGroup===false)return false;
-    state.queryLogSearch='';state.queryLogGrouped=true;state.logText=aux.log;state.queryLog=String(aux.queryLog||'').slice(-131072);state.queryStatus=aux.queryStatus||'unsupported';state.queryEngine=aux.queryEngine||'';state.logEngine=aux.logEngine||'';state.queryLogView=aux.queryView||'';state.logLoaded=true;
+    state.queryLogSearch='';state.queryLogGrouped=true;state.logText=aux.log;state.queryLog=String(aux.queryLog||'').slice(-131072);state.queryStatus=aux.queryStatus||'unsupported';state.queryLanViaSteer=aux.queryLanViaSteer===true;state.queryEngine=aux.queryEngine||'';state.logEngine=aux.logEngine||'';state.queryLogView=aux.queryView||'';state.logLoaded=true;
   }
   return true;
 }
@@ -14364,7 +14373,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.162
+// DNS Manager LuCI version: 3.30.173
 return view.extend({
   load: DM.load,
   render: DM.render,
