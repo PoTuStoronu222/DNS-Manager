@@ -1565,3 +1565,41 @@ Promise.all([testUpdatedPageReload(),testUpdateVersionReadback(),testReopenNamed
   ctx.showDnsFlowEvent(panel,null,false);
   assert.equal(nodes['.dm-flow-router strong'].textContent,'DNS роутера');
 }
+
+
+async function testLocalDnsAliasEditor(){
+  let dialog, closed=0, calls=[], rows=[{name:'nas.lan',ip:'192.0.2.1',type:'A'},{name:'nas.lan',ip:'2001:db8::1',type:'AAAA'},{name:'box.lan',ip:'192.0.2.2',type:'A'}];
+  const make=(tag,attrs={},children=[])=>{
+    const n={tag,attrs,children:Array.isArray(children)?children:[children],on:{},value:attrs.value||'',addEventListener(k,f){this.on[k]=f;},replaceChildren(...v){this.children=v;}};
+    if(tag==='select'&&n.children[0])n.value=n.children[0].attrs.value;
+    return n;
+  };
+  const ctx={E:make,document:{createTextNode:v=>v},btn:(text,k,click,attrs={})=>({...make('button',attrs,[text]),click}),
+    showDnsModal:(title,fields)=>{dialog=make('dialog',{},fields);},hideDnsModal:()=>{closed++;},
+    callLocalRecords:async()=>({ok:true,records:rows}),
+    callSaveLocalRecord:async(...a)=>{calls.push(['save',...a]); rows=rows.filter(r=>r.name!==a[0]).concat({name:a[0],type:'CNAME',target:a[4]}); return {ok:true,records:rows};},
+    callDeleteLocalRecord:async(...a)=>{calls.push(['remove',...a]);rows=rows.filter(r=>r.name!==a[0]);return {ok:true,records:rows};}
+  };
+  vm.createContext(ctx);
+  vm.runInContext(extract('function localDnsNamesPanel(){','function renderNetwork('),ctx);
+  const walk=(n,fn)=>{if(!n||typeof n!=='object')return null;if(fn(n))return n;for(const c of n.children||[]){const result=walk(c,fn);if(result)return result;}return null;};
+  const label=(n,s)=>walk(n,v=>v.attrs?.['aria-label']===s);
+  const btnText=(n,s)=>walk(n,v=>v.tag==='button'&&v.children[0]===s);
+  const next=()=>new Promise(resolve=>setImmediate(resolve));
+  const panel=ctx.localDnsNamesPanel();panel.open=true;panel.on.toggle();await next();
+  btnText(panel,'Добавить имя').click();
+  const kind=label(dialog,'Тип локальной записи'); assert.equal(kind.value,'address');
+  kind.value='alias';kind.on.change();assert.equal(label(dialog,'IP-адрес устройства').hidden,true);
+  const target=label(dialog,'На какое имя указывает алиас');
+  assert.equal(target.hidden,false);assert.equal(target.children.filter(x=>x.attrs.value==='nas.lan').length,1);
+  label(dialog,'Локальное имя').value='storage.lan';target.value='nas.lan';
+  btnText(dialog,'Добавить запись').click();await next();
+  assert.deepEqual(calls[0],['save','storage.lan','','','CNAME','nas.lan']);assert.equal(closed,1);
+  label(panel,'Изменить storage.lan CNAME').click();
+  const nextTarget=label(dialog,'На какое имя указывает алиас');assert.equal(nextTarget.value,'nas.lan');nextTarget.value='box.lan';
+  btnText(dialog,'Сохранить запись').click();await next();
+  assert.deepEqual(calls[1],['save','storage.lan','','nas.lan','CNAME','box.lan']);
+  label(panel,'Удалить storage.lan CNAME').click();btnText(dialog,'Удалить запись').click();await next();
+  assert.deepEqual(calls[2],['remove','storage.lan','','CNAME','box.lan']);assert.equal(closed,3);
+}
+testLocalDnsAliasEditor().catch(e=>{console.error(e);process.exitCode=1;});
