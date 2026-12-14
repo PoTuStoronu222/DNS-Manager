@@ -876,7 +876,7 @@ async function testRegionalSelection(){
   for(const engine of ['https-dns-proxy','dnscrypt-proxy2']){
     const calls=[],state={busy:false,jobRunning:false,pendingRegional:null},root={},st={dnscrypt_engine:engine};let buttons=[],regionalContent=[];
     const ctx={state,st,regionalMode:'doh',hasGeneral:true,root,regionalContent,E:(tag,attrs,children)=>tag==='div'&&attrs.class==='dm-seg'?{appendChild:x=>buttons.push(x)}:{tag,children},btn:(text,cls,click,opts)=>({text,cls,click,opts}),setRegional:v=>calls.push(v),renderProfiles:()=>{}};
-    vm.createContext(ctx);const snippet=extract("  var regionalChoices=E('div',{'class':'dm-seg'","  regionalContent.push(E('p',{'class':'dm-mini dm-profile-regional-route'");
+    vm.createContext(ctx);const snippet=extract("  var regionalChoices=E('div',{'class':'dm-seg'","  if(regionalMode==='legacy')regionalContent.push(");
     vm.runInContext(snippet,ctx);if(regionalContent.length!==1)throw Error('regional apply visible before changes');
     buttons.find(b=>b.text==='Яндекс DNS').click();if(calls.length||state.pendingRegional!==2)throw Error('regional selection applied early');
     buttons=[];regionalContent=[];ctx.regionalContent=regionalContent;vm.runInContext(snippet,ctx);const action=regionalContent[1].children[0];action.click();if(calls.join(',')!=='2')throw Error('regional change not applied');
@@ -925,10 +925,12 @@ async function testDnscryptPoolPresentation(){
 async function testProfileClickBothEngines(){
   for(const engine of ['dnscrypt-proxy2','https-dns-proxy']){
     const calls=[],state={busy:false,jobRunning:false,pendingProfile:''},root={};let buttons=[];
-    const ctx={state,st:{dnscrypt_engine:engine,engine_installed:1},root,PROFILE:[['clean','Без фильтрации'],['privacy','Конфиденциальность']],activeProfileId:()=>'clean',dnscryptOptions:()=>({protocol:'mixed'}),dnscryptOptionsChanged:()=>false,
+    const ctx={state,st:{dnscrypt_engine:engine,engine_installed:1},root,PROFILE:[['clean','Без фильтрации'],['privacy','Конфиденциальность'],['dnssec','DNSSEC']],activeProfileId:()=>'clean',dnscryptOptions:()=>({protocol:'mixed'}),dnscryptOptionsChanged:()=>false,
       E:(tag,attrs,children)=>attrs.class==='dm-seg dm-profile-seg'?{appendChild:b=>buttons.push(b)}:{tag,children},btn:(label,cls,click,opts)=>({label,click,opts}),applyProfile:(...args)=>calls.push(args),renderProfiles:()=>{}};
     vm.createContext(ctx);const snippet=extract("  var g=E('div',{'class':'dm-seg dm-profile-seg'","  var current=activeProfileLabel(st);");
     vm.runInContext(snippet,ctx);if(!ctx.profileAction||ctx.profileAction.children[0].label!=='Проверить и обновить DNS')throw Error('profile recheck missing');
+    if(buttons.length!==2||buttons.some(b=>b.opts['data-dm-profile-id']==='dnssec'))throw Error('DNSSEC repeated in the regular profile grid');
+    if(buttons.some(b=>b.label.length!==2))throw Error('profile card should contain only title and purpose');
     ctx.profileAction.children[0].click();if(calls.length!==1||calls[0][0]!=='clean'||calls[0][2]!==true)throw Error('profile recheck did not use current profile');calls.length=0;
     buttons[1].click();if(calls.length||state.pendingProfile!=='privacy')throw Error('profile selection applied early');
     buttons=[];vm.runInContext(snippet,ctx);ctx.profileAction.children[0].click();if(calls.length!==1||calls[0][0]!=='privacy'||calls[0][2]!==true)throw Error('profile change not applied');
