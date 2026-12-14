@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.148
+# Version: 3.30.149
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.148"
+VERSION="3.30.149"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2415,7 +2415,7 @@ EOF_MENU
     },
     "write": {
       "ubus": {
-        "dns_manager": [ "dnscrypt_latencies", "dnscrypt_cancel", "test_page", "test_page_cancel", "switch_engine", "set_profile", "set_regional", "reset_dns", "set_slot", "set_slot_domains", "set_dns_query_mode", "set_device_dns", "set_cache", "add_custom_dns", "delete_custom_dns", "set_setting", "set_bootstrap", "set_watchdog_setting", "set_watchdog_settings", "set_ntp", "set_test_age", "test_all", "test_current", "test_one", "test_system", "test_combined", "update", "update_manager", "update_hdp", "update_catalog", "update_all", "update_background", "uninstall" ]
+        "dns_manager": [ "dnscrypt_latencies", "dnscrypt_cancel", "test_page", "test_page_cancel", "switch_engine", "set_profile", "set_regional", "reset_dns", "set_slot", "set_slot_domains", "set_dns_query_mode", "set_slot_order", "set_device_dns", "set_cache", "add_custom_dns", "delete_custom_dns", "set_setting", "set_bootstrap", "set_watchdog_setting", "set_watchdog_settings", "set_ntp", "set_test_age", "test_all", "test_current", "test_one", "test_system", "test_combined", "update", "update_manager", "update_hdp", "update_catalog", "update_all", "update_background", "uninstall" ]
       }
     }
   }
@@ -2458,7 +2458,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.148"
+SELF_VERSION="3.30.149"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -4614,6 +4614,7 @@ doh_status_json() {
         esac
     fi
     printf ',"dnsmasq_query_mode":'; json_quote "$_query_mode"
+    printf ',"slot_order":'; json_quote "$(cfg_get DNSMASQ_SLOT_ORDER)"
     printf ',"doh_instances":[%s],"slots":[' "$_doh_instances"
     _slot_general_list="$(cfg_get SLOT_GENERAL_DNS)"
     _first=1
@@ -5053,6 +5054,7 @@ status_json() {
     done
     printf ']'
     printf ",\"system_dns_count\":%s" "$_system_dns_total"
+    printf ',"slot_order":'; json_quote "$(cfg_get DNSMASQ_SLOT_ORDER)"
     printf ',"slots":['
     _slot_general_list="$(cfg_get SLOT_GENERAL_DNS)"
     _first=1
@@ -5730,7 +5732,7 @@ mutation_worker() {
 
 job_start_action() {
     DNSMGR_ACTION_METHOD="$1"
-    case "$DNSMGR_ACTION_METHOD" in set_slot|set_slot_domains|set_dns_query_mode|set_device_dns|set_cache|reset_dns|set_ntp|set_bootstrap|add_custom_dns|delete_custom_dns|set_watchdog_setting|set_watchdog_settings|set_test_age) ;; *) json_error "Неверное действие"; return;; esac
+    case "$DNSMGR_ACTION_METHOD" in set_slot|set_slot_domains|set_dns_query_mode|set_slot_order|set_device_dns|set_cache|reset_dns|set_ntp|set_bootstrap|add_custom_dns|delete_custom_dns|set_watchdog_setting|set_watchdog_settings|set_test_age) ;; *) json_error "Неверное действие"; return;; esac
     acquire_runtime_lock "$RUNTIME_DIR/action-start.lock" || { json_error "Другое действие уже запускается"; return; }
     if job_active action && job_process_alive "$JOB_DIR/action"; then release_runtime_lock "$RUNTIME_DIR/action-start.lock"; json_error "Другое действие уже выполняется"; return; fi
     bg_service_idle action || { release_runtime_lock "$RUNTIME_DIR/action-start.lock"; return; }
@@ -6923,7 +6925,7 @@ query_restore_value() {
 run_action() {
     _profile="$(jget profile)"
     if [ "${DNSMGR_ACTION_WORKER:-0}" != 1 ]; then
-        case "${RPC_METHOD:-}" in set_slot|set_slot_domains|set_dns_query_mode|set_device_dns|set_cache|reset_dns|set_ntp|set_bootstrap|add_custom_dns|delete_custom_dns|set_watchdog_setting|set_watchdog_settings|set_test_age) job_start_action "$RPC_METHOD"; return;; esac
+        case "${RPC_METHOD:-}" in set_slot|set_slot_domains|set_dns_query_mode|set_slot_order|set_device_dns|set_cache|reset_dns|set_ntp|set_bootstrap|add_custom_dns|delete_custom_dns|set_watchdog_setting|set_watchdog_settings|set_test_age) job_start_action "$RPC_METHOD"; return;; esac
     fi
     case "${RPC_METHOD:-}" in
         set_bootstrap)
@@ -7089,6 +7091,16 @@ run_action() {
                 json_ok
             else
                 json_error "${DNSMASQ_MODE_ERROR:-Не удалось сменить режим dnsmasq}"
+            fi
+            ;;
+        set_slot_order)
+            RPC_ORDER="$(jget order)"; RPC_EXPECTED="$(jget expected)"
+            load_manager || { json_error "DNS Manager недоступен"; return; }
+            command -v dnsmasq_slot_order_apply >/dev/null 2>&1 || { json_error "Обновите DNS Manager вместе с LuCI"; return; }
+            if dnsmasq_slot_order_apply "$RPC_ORDER" "$RPC_EXPECTED"; then
+                json_ok
+            else
+                json_error "${DNSMASQ_SLOT_ORDER_ERROR:-Не удалось сохранить порядок слотов}"
             fi
             ;;
         set_slot_domains)
@@ -7278,7 +7290,7 @@ case "${1:-}" in
     mutation_worker) mutation_worker "$2" "$3" "$4";;
     test_worker) test_worker "$2" "$3";;
     list)
-        printf '{"diagnose_domain":{"domain":"String","qtype":"String"},"status":{},"runtime":{"flow":0},"connectivity":{},"doh_status":{},"network_status":{"path":0},"lan_devices":{},"set_device_dns":{"mac":"String","slots":"String"},"set_cache":{"total":0,"ttl":0},"time_status":{},"page_meta":{},"catalog":{"category":"String","offset":0,"limit":0,"only_ok":0},"update_check":{"force":0},"update":{},"update_manager":{},"update_hdp":{},"update_catalog":{},"update_all":{},"update_background":{},"test_combined":{},"switch_engine":{"target_engine":"String"},"dnscrypt_test":{},"dnscrypt_latencies":{"ids":"String"},"dnscrypt_cancel":{},"test_page":{"ids":"String"},"test_page_cancel":{},"dnscrypt_log":{},"system_dns_test":{},"set_profile":{"profile":"String"},"set_regional":{"enabled":0},"reset_dns":{"mode":"String"},"uninstall":{},"uninstall_status":{},"set_slot":{"slot":"String","id":"String","expected":"String"},"set_slot_domains":{"slot":"String","domains":"String","use_general":0},"set_dns_query_mode":{"mode":"String"},"add_custom_dns":{"name":"String","url":"String","protocol":"String"},"delete_custom_dns":{"id":"String"},"set_setting":{"name":"String","enabled":0},"set_bootstrap":{"mode":"String","addresses":"String","preset_ids":"String","extra_addresses":"String"},"set_watchdog_setting":{"name":"String","value":0},"set_watchdog_settings":{"interval":0,"threshold":0,"repair_cooldown":0,"max_restarts":0,"guard_interval":0},"set_ntp":{"preset":"String"},"set_test_age":{"category":"String","hours":0},"test_all":{},"test_current":{},"test_one":{"id":"String"},"test_system":{},"job":{"id":"String"},"job_status":{"id":"String"},"multi":{"calls":"String"},"log":{"lines":0,"search":"String","grouped":"String","view":"String"}}\n'
+        printf '{"diagnose_domain":{"domain":"String","qtype":"String"},"status":{},"runtime":{"flow":0},"connectivity":{},"doh_status":{},"network_status":{"path":0},"lan_devices":{},"set_device_dns":{"mac":"String","slots":"String"},"set_cache":{"total":0,"ttl":0},"time_status":{},"page_meta":{},"catalog":{"category":"String","offset":0,"limit":0,"only_ok":0},"update_check":{"force":0},"update":{},"update_manager":{},"update_hdp":{},"update_catalog":{},"update_all":{},"update_background":{},"test_combined":{},"switch_engine":{"target_engine":"String"},"dnscrypt_test":{},"dnscrypt_latencies":{"ids":"String"},"dnscrypt_cancel":{},"test_page":{"ids":"String"},"test_page_cancel":{},"dnscrypt_log":{},"system_dns_test":{},"set_profile":{"profile":"String"},"set_regional":{"enabled":0},"reset_dns":{"mode":"String"},"uninstall":{},"uninstall_status":{},"set_slot":{"slot":"String","id":"String","expected":"String"},"set_slot_domains":{"slot":"String","domains":"String","use_general":0},"set_dns_query_mode":{"mode":"String"},"set_slot_order":{"order":"String","expected":"String"},"add_custom_dns":{"name":"String","url":"String","protocol":"String"},"delete_custom_dns":{"id":"String"},"set_setting":{"name":"String","enabled":0},"set_bootstrap":{"mode":"String","addresses":"String","preset_ids":"String","extra_addresses":"String"},"set_watchdog_setting":{"name":"String","value":0},"set_watchdog_settings":{"interval":0,"threshold":0,"repair_cooldown":0,"max_restarts":0,"guard_interval":0},"set_ntp":{"preset":"String"},"set_test_age":{"category":"String","hours":0},"test_all":{},"test_current":{},"test_one":{"id":"String"},"test_system":{},"job":{"id":"String"},"job_status":{"id":"String"},"multi":{"calls":"String"},"log":{"lines":0,"search":"String","grouped":"String","view":"String"}}\n'
         ;;
     call)
         case "${2:-}" in
@@ -7295,7 +7307,7 @@ case "${1:-}" in
             update_check) INPUT="$(cat 2>/dev/null || true)"; job_start_version_check;;            update_catalog) update_catalog_json;;            update_all) update_all_json;;            update) update_json;;            update_manager) update_manager_json;;            update_hdp) background_start engine-update;;
             update_background) background_start update;;
             test_combined) background_start combined;;
-            add_custom_dns|delete_custom_dns|set_device_dns|set_cache|reset_dns|uninstall|set_profile|set_regional|set_slot|set_slot_domains|set_dns_query_mode|set_setting|set_bootstrap|set_watchdog_setting|set_watchdog_settings|set_ntp|set_test_age) INPUT="$(cat 2>/dev/null || true)"; RPC_METHOD="$2"; run_action;;
+            add_custom_dns|delete_custom_dns|set_device_dns|set_cache|reset_dns|uninstall|set_profile|set_regional|set_slot|set_slot_domains|set_dns_query_mode|set_slot_order|set_setting|set_bootstrap|set_watchdog_setting|set_watchdog_settings|set_ntp|set_test_age) INPUT="$(cat 2>/dev/null || true)"; RPC_METHOD="$2"; run_action;;
             uninstall_status) uninstall_status_json;;
             test_page_cancel) cat >/dev/null; if job_active test_page; then : > "$JOB_DIR/test_page/cancel" || { json_error "Не удалось записать запрос остановки"; exit 0; }; fi; printf '{"ok":true}\n';;
             test_all|test_page|test_current|test_one|test_system) INPUT="$(cat 2>/dev/null || true)"; RPC_METHOD="$2"; test_json;;
@@ -7358,7 +7370,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.148
+// DNS Manager LuCI common module version: 3.30.149
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7403,6 +7415,7 @@ var callUninstall = dmRpc({ object:'dns_manager', method:'uninstall', expect:{} 
 var callUninstallStatus = rpc.declare({ object:'dns_manager', method:'uninstall_status', expect:{} });
 var callSlot = dmRpc({ object:'dns_manager', method:'set_slot', params:['slot','id','expected'], expect:{} });
 var callDnsQueryMode = dmRpc({ object:'dns_manager', method:'set_dns_query_mode', params:['mode'], expect:{} });
+var callSlotOrder = dmRpc({ object:'dns_manager', method:'set_slot_order', params:['order','expected'], expect:{} });
 var callSlotDomains = dmRpc({ object:'dns_manager', method:'set_slot_domains', params:['slot','domains','use_general'], expect:{} });
 var callAddCustomDns = dmRpc({ object:'dns_manager', method:'add_custom_dns', params:['name','url','protocol'], expect:{} });
 var callDeleteCustomDns = dmRpc({ object:'dns_manager', method:'delete_custom_dns', params:['id'], expect:{} });
@@ -8034,6 +8047,7 @@ function injectStyle(root){
   '.dm-wrap .dm-doh-slot{padding:4px 7px;border-radius:6px;background:rgba(110,118,129,.07);font-size:11px;font-weight:700;opacity:.8}'+
   '.dm-wrap .dm-doh-name{font-size:12.5px;line-height:1.4}'+
   '.dm-wrap .dm-doh-actions .cbi-button{min-height:28px;border-radius:7px}'+
+  '.dm-wrap .dm-slot-order-controls{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;margin:6px 0 10px}.dm-wrap .dm-slot-order-controls p,.dm-wrap .dm-slot-order-controls .dm-actions{margin:0}.dm-wrap .dm-slot-id{display:inline-flex;align-items:center;gap:4px}.dm-wrap .dm-slot-drag{display:inline-grid;place-items:center;min-width:28px;min-height:32px;margin:0;padding:0 4px;line-height:1;letter-spacing:-.12em;touch-action:none;user-select:none;cursor:grab}.dm-wrap .dm-slot-grabbed .dm-slot-drag{cursor:grabbing}.dm-wrap .dm-slot-grabbed{opacity:.72}.dm-wrap .dm-slot-drop-before{box-shadow:0 -3px 0 var(--dm-ui-focus,var(--dm-catalog-accent))}.dm-wrap .dm-slot-drop-after{box-shadow:0 3px 0 var(--dm-ui-focus,var(--dm-catalog-accent))}@media(pointer:coarse){.dm-wrap .dm-slot-drag{min-height:40px}}'+
   '.dm-wrap .dm-slot-row{grid-template-columns:42px minmax(0,1fr) max-content max-content max-content;gap:10px}'+
   '.dm-wrap .dm-slot-table>.dm-slot-entry:not(.dm-device-dns-entry){margin:8px 0 0;padding:12px;border:1px solid rgba(110,118,129,.18);border-radius:10px;background:rgba(110,118,129,.025)}'+
   '.dm-wrap .dm-slot-entry:not(.dm-device-dns-entry) .dm-slot-row{padding:3px 0;border:0}'+
@@ -9779,7 +9793,7 @@ function dnsQueryModeControl(root,st){
     ordered:'Сначала первый подходящий сервер, затем следующие при отказе. Если первый не отвечает, запрос может идти дольше.',
     adaptive:'dnsmasq сам выбирает один из подходящих серверов.',
     conflict:'Выберите один режим, чтобы убрать конфликт настроек.'};
-  var pool=(st.slots||[]).filter(function(d){return d&&/^[1-6]$/.test(String(d.slot))&&d.id&&d.port&&(!d.domains||String(d.use_general)==='1');});
+  var pool=orderedSlots(st.slots,savedSlotOrder(st)).filter(function(d){return /^[1-6]$/.test(String(d.slot))&&d.id&&d.port&&(!d.domains||String(d.use_general)==='1');});
   var locked=!!state.busy||!!state.jobRunning||st.doh!=='yes'||mode==='unknown';
   var choices=E('div',{'class':'dm-seg','role':'group','aria-label':'Режим опроса dnsmasq'},[
     ['parallel','Параллельно'],['ordered','По порядку']
@@ -9802,7 +9816,7 @@ function dnsQueryModeControl(root,st){
     row('Режим опроса dnsmasq',badge(mode==='conflict'?'dm-warn':'dm-info',title)),
     choices,
     E('p',{'class':'dm-mini'},help[mode]||'Сначала запустите HTTPS DNS Proxy.'),
-    E('p',{'class':'dm-mini'},pool.length>1?'Для обычных запросов приоритет идёт по номерам слотов: '+pool.map(function(d){return 'DNS '+d.slot;}).join(' → ')+'.':
+    E('p',{'class':'dm-mini'},pool.length>1?'Очередь в режиме «По порядку»: '+pool.map(function(d){return 'DNS '+d.slot;}).join(' → ')+'. Меняется во вкладке «DNS-серверы».':
       'Разница заметна, только если для запроса подходят два сервера или больше.'),
     E('p',{'class':'dm-mini'},'Кэш и отдельные правила доменов имеют приоритет.')
   ]);
@@ -9836,9 +9850,6 @@ function currentDnsCheckNotice(test){
   var message=running?'Проверка текущих DNS…':test.message||
     (test.status==='UNKNOWN'?'Результат проверки пока неизвестен.':test.total===0?'Текущих DNS для проверки нет.':'Проверка текущих DNS завершилась с ошибками.');
   return E('div',{'class':'dm-inline-msg dm-current-test-notice '+(running||success?'info':'error')},[message]);
-}
-function openDnsCatalogLink(){
-  return E('a',{'class':'cbi-button cbi-button-neutral','href':L.url('admin/services/dns-manager/catalog')},'Открыть каталог DNS');
 }
 function renderDoH(root,st){
   var e=root.querySelector('#dm-doh');if(!e)return;e.innerHTML='';
@@ -9887,8 +9898,7 @@ function renderDoH(root,st){
     ]));
     details.push(E('div',{'class':'dm-actions'},[
       btn(runningTest?'Проверяю DNS…':'Проверить DNS','cbi-button-action',function(){dnscryptDiagnostic(root,false);},{disabled:locked,busy:runningTest}),
-      btn('Вернуть начальные серверы','cbi-button-neutral',function(){applyProfile('default',root);},{disabled:locked}),
-      openDnsCatalogLink()
+      btn('Вернуть начальные серверы','cbi-button-neutral',function(){applyProfile('default',root);},{disabled:locked})
     ]));
     if(state.dnscryptDiagnostic){var diagnosticView=dnscryptDiagnosticView();if(diagnosticView)details.push(diagnosticView);}
     var cryptSignature=JSON.stringify([active,selectedServer,activeProfileId(st),auto,servers.length,runningTest,diagnostic]);
@@ -9908,8 +9918,7 @@ function renderDoH(root,st){
   } else ch.push(row('Сейчас используется',E('span',{},'резолверы не настроены')));
   ch.push(E('div',{'class':'dm-actions'},[
     btn('Вернуть начальные серверы','cbi-button-neutral',function(){resetDnsCore(root,'default');},{disabled:!!state.busy||!!state.jobRunning}),
-    btn(state.currentTest&&state.currentTest.status==='RUNNING'?'Проверяю…':'Проверить текущие DNS','cbi-button-action',function(){testCurrent(root);},{disabled:!!state.busy||!!state.jobRunning,busy:!!(state.currentTest&&state.currentTest.status==='RUNNING')}),
-    openDnsCatalogLink()
+    btn(state.currentTest&&state.currentTest.status==='RUNNING'?'Проверяю…':'Проверить текущие DNS','cbi-button-action',function(){testCurrent(root);},{disabled:!!state.busy||!!state.jobRunning,busy:!!(state.currentTest&&state.currentTest.status==='RUNNING')})
   ]));
   var t=state.currentTest;
   ch.push(row('Ответы DNS',!t?badge('dm-muted','не проверены в этом сеансе'):t.status==='RUNNING'?badge('dm-muted','проверяются'):t.status==='DONE'&&t.result==='ok'?badge('dm-ok','последняя проверка пройдена'):t.status==='FAILED'||t.status==='DONE'?badge('dm-warn','последняя проверка с ошибками'):badge('dm-muted','результат неизвестен')));
@@ -10536,6 +10545,99 @@ function foldSection(key,summary,content,classes){
   return details;
 }
 
+function savedSlotOrder(st){
+  var value=String(st.slot_order||'').trim().split(/\s+/);
+  return value.slice().sort().join(' ')==='1 2 3 4 5 6'?value:['1','2','3','4','5','6'];
+}
+function orderedSlots(slots,order){
+  return (slots||[]).filter(Boolean).slice().sort(function(a,b){
+    function rank(d){var i=order.indexOf(String(d.slot));return i<0?order.length:i;}
+    return rank(a)-rank(b);
+  });
+}
+function slotOrderControls(base,order,root,st,locked){
+  var pending=order.join(' ')!==base.join(' ');
+  function note(message,type){
+    state.pageNotice.slots=message;
+    state.slotsNoticeType=type;
+  }
+  var apply=btn('Применить порядок','cbi-button-action',function(){
+    if(!pending||locked||state.busy||state.jobRunning||state.statusFromCache)return;
+    state.busy=true;
+    note('Сохраняю порядок DNS…','info');
+    renderSlots(root,st);
+    callSlotOrder(order.join(' '),base.join(' ')).then(awaitSettingResult).then(function(r){
+      if(r&&r.ok){st.slot_order=order.join(' ');state.slotOrderDraft=null;note('Порядок DNS сохранён.','ok');}
+      else note((r&&r.error)||'Не удалось сохранить порядок DNS.','error');
+    },function(err){note(withRpcError('Не удалось подтвердить сохранение порядка DNS.',err),'error');}).then(function(){
+      state.busy=false;
+      if(rootAlive(root)&&currentRoute()==='slots'){renderSlots(root,st);refresh(root,true);}
+    });
+  },{disabled:!pending||locked});
+  var undo=btn('Отменить','cbi-button-neutral',function(){
+    if(locked||state.busy||state.jobRunning||state.statusFromCache)return;
+    state.slotOrderDraft=null;note('','');renderSlots(root,st);
+  },{disabled:locked});
+  return E('div',{'class':'dm-slot-order-controls'},[
+    E('p',{'class':'dm-mini'},'Перетащите карточку за ⋮⋮. В режиме «По порядку» верхний подходящий DNS опрашивается первым.'),
+    pending?E('div',{'class':'dm-actions'},[apply,undo]):null
+  ].filter(Boolean));
+}
+function attachSlotDrag(handle,entry,slot,table,move){
+  var pointer=null,target=null,after=false,frame=0,x=0,y=0,startY=0,moved=false;
+  function clearTarget(){
+    if(target)target.classList.remove('dm-slot-drop-before','dm-slot-drop-after');
+    target=null;
+  }
+  function locate(){
+    clearTarget();
+    var hit=document.elementFromPoint(x,y);
+    var candidate=hit&&hit.closest('[data-dm-order-slot]');
+    if(!candidate||candidate.parentElement!==table||candidate===entry)return;
+    target=candidate;
+    var box=target.getBoundingClientRect();
+    after=y>box.top+box.height/2;
+    target.classList.add(after?'dm-slot-drop-after':'dm-slot-drop-before');
+  }
+  function autoScroll(){
+    frame=0;
+    if(pointer===null||!moved||!handle.isConnected)return;
+    var h=window.innerHeight;
+    if(y<55||y>h-75){window.scrollBy(0,y<55?-9:9);locate();}
+    frame=window.requestAnimationFrame(autoScroll);
+  }
+  function stop(ev,commit){
+    if(pointer===null||ev.pointerId!==pointer)return;
+    if(commit&&moved){x=ev.clientX;y=ev.clientY;locate();}
+    var to=target&&target.getAttribute('data-dm-order-slot'), below=after;
+    if(frame)window.cancelAnimationFrame(frame);
+    frame=0;pointer=null;clearTarget();entry.classList.remove('dm-slot-grabbed');
+    if(commit&&moved&&to)move(slot,to,below);
+  }
+  handle.addEventListener('pointerdown',function(ev){
+    if(handle.disabled||pointer!==null||!ev.isPrimary||ev.button!==0)return;
+    try{handle.setPointerCapture(ev.pointerId);}catch(err){return;}
+    pointer=ev.pointerId;moved=false;startY=ev.clientY;
+  });
+  handle.addEventListener('pointermove',function(ev){
+    if(pointer===null||pointer!==ev.pointerId)return;
+    x=ev.clientX;y=ev.clientY;
+    if(!moved&&Math.abs(y-startY)<5)return;
+    if(!moved){moved=true;entry.classList.add('dm-slot-grabbed');frame=window.requestAnimationFrame(autoScroll);}
+    locate();
+  });
+  handle.addEventListener('pointerup',function(ev){stop(ev,true);});
+  handle.addEventListener('pointercancel',function(ev){stop(ev,false);});
+  handle.addEventListener('lostpointercapture',function(ev){stop(ev,false);});
+  handle.addEventListener('keydown',function(ev){
+    if(ev.key==='Escape'&&pointer!==null){stop({pointerId:pointer},false);ev.preventDefault();return;}
+    if(handle.disabled||pointer!==null||!['ArrowUp','ArrowDown'].includes(ev.key))return;
+    ev.preventDefault();
+    var after=ev.key==='ArrowDown', adjacent=after?entry.nextElementSibling:entry.previousElementSibling;
+    if(adjacent&&adjacent.hasAttribute('data-dm-order-slot'))move(slot,adjacent.getAttribute('data-dm-order-slot'),after);
+  });
+}
+
 function renderSlots(root,st){
   var e=root.querySelector('#dm-slots');if(!e)return;e.innerHTML='';
   if(st.dnscrypt_engine!=='dnscrypt-proxy2'&&Number(st.engine_installed)===0){
@@ -10559,15 +10661,38 @@ function renderSlots(root,st){
     e.appendChild(card('DNS-серверы',poolContent));
     return;
   }
-  var rows=[];
-  (st.slots||[]).forEach(function(d){
+  var rows=[], base=savedSlotOrder(st), draft=state.slotOrderDraft;
+  if(draft&&draft.base!==base.join(' ')){state.slotOrderDraft=null;draft=null;}
+  var order=draft?draft.order:base, slots=orderedSlots(st.slots,order);
+  var canSort=slots.filter(function(d){return /^[1-6]$/.test(String(d.slot));}).length===6;
+  var locked=!!(state.busy||state.jobRunning||state.statusFromCache);
+  var table=E('div',{'class':'dm-slot-table'}), handles=[];
+  function move(slot,target,after){
+    if(locked||state.busy||state.jobRunning||state.statusFromCache||slot===target)return;
+    var result=order.filter(function(id){return id!==slot;});
+    var index=result.indexOf(target);
+    if(index<0)return;
+    result.splice(index+(after?1:0),0,slot);
+    if(result.join(' ')===order.join(' '))return;
+    state.slotOrderDraft=result.join(' ')===base.join(' ')?null:{order:result,base:base.join(' ')};
+    state.pageNotice.slots='';
+    renderSlots(root,st);
+    var focus=e.querySelector('[data-dm-order-slot="'+slot+'"] .dm-slot-drag');
+    if(focus)focus.focus({preventScroll:true});
+  }
+  slots.forEach(function(d){
+    var slot=String(d.slot), draggableSlot=canSort&&/^[1-6]$/.test(slot);
+    var handleAttrs={'type':'button','class':'cbi-button dm-slot-drag','aria-label':'Переместить DNS '+slot,
+      'title':'Перетащить; с клавиатуры — стрелки вверх и вниз'};
+    if(locked)handleAttrs.disabled=true;
+    var handle=draggableSlot?E('button',handleAttrs,'⋮⋮'):null;
     var assigned=!!d.id;
     var checking=assigned&&state.checking&&state.checking[d.id];
     var running=checking&&String(checking.status||'').toUpperCase()==='RUNNING';
     var shownStatus=running?'RUNNING':d.status;
     var shownPing=running?'':d.ping;
     var rowNode=E('div',{'class':'dm-slot-row '+(running?'dm-slot-checking':'')},[
-      E('span',{'class':'dm-slot-id'},d.slot),
+      E('span',{'class':'dm-slot-id'},[handle,E('span',{},slot)].filter(Boolean)),
       E('span',{'class':'dm-slot-name'},assigned?(d.name||d.id):'Не назначен'),
       E('span',{'class':'dm-slot-endpoint'},d.port?'127.0.0.1:'+d.port:'—'),
       E('span',{'class':'dm-slot-state'},running?badge('dm-warn','проверяется…',true):(assigned?stateBadge(shownStatus,shownPing):badge('dm-off','не назначен'))),
@@ -10618,13 +10743,19 @@ function renderSlots(root,st){
         state.slotDomainNotice&&state.slotDomainNotice.id===String(d.slot)?renderLocalOperationFeedback('slot-domains',state.slotDomainNotice):null
       ].filter(Boolean))));
     }
-    rows.push(E('div',{'class':'dm-slot-entry'},children));
+    var entryAttrs={'class':'dm-slot-entry'};
+    if(draggableSlot)entryAttrs['data-dm-order-slot']=slot;
+    var entry=E('div',entryAttrs,children);
+    if(handle)handles.push([handle,entry,slot]);
+    rows.push(entry);
   });
   if(!rows.length)rows.push(E('div',{'class':'dm-hint'},'DNS пока не настроены.'));
+  rows.forEach(function(row){table.appendChild(row);});
+  handles.forEach(function(pair){attachSlotDrag(pair[0],pair[1],pair[2],table,move);});
   var sch=[
     E('div',{'class':'dm-mini'},'DNS 1–6 без списка доменов используются для обычных запросов. DNS с привязкой тоже может обслуживать обычные запросы, если включить галочку в его настройках. RU — отдельный региональный слот: в него выбирается DNS из категории «Региональные DNS».'),
-    E('div',{'class':'dm-slot-table'},rows)
-  ];
+    canSort?slotOrderControls(base,order,root,st,locked):null, table
+  ].filter(Boolean);
   if(state.pageNotice.slots){
     var slotsNotice=state.pageNotice.slots;
     sch.push(managedFeedback('slots-status',slotsNotice,state.slotsNoticeType||'error',function(){if(state.pageNotice.slots===slotsNotice)state.pageNotice.slots='';}));
@@ -13120,7 +13251,7 @@ function resumeAction(root){
     if(!rootAlive(root)||currentRoute()!==route||!j||!j.ok||state.busy||state.jobRunning)return;
     var name=String(j.name||''), running=j.status==='running';
     var applies=(name==='set_slot'&&(route==='slots'||route==='catalog'||route==='doh'))||
-      (name==='set_slot_domains'&&route==='slots')||(name==='set_device_dns'&&route==='devices')||
+      ((name==='set_slot_domains'||name==='set_slot_order')&&route==='slots')||(name==='set_device_dns'&&route==='devices')||
       (name==='set_ntp'&&route==='time')||((name==='set_cache'||name==='set_watchdog_setting'||name==='set_watchdog_settings')&&route==='network')||((name==='add_custom_dns'||name==='delete_custom_dns'||name==='set_test_age')&&route==='catalog')||((name==='reset_dns'||name==='set_bootstrap'||name==='set_dns_query_mode')&&route==='doh');
     if(!applies||(!running&&(!recentCompletedJob(j)||skipSeenFeedbackJob('action',j))))return;
     var noticeKey=route==='devices'?'devices':route==='doh'?((name==='set_slot'||name==='set_dns_query_mode')?'doh':'profiles'):route;
@@ -13934,7 +14065,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.148
+// DNS Manager LuCI version: 3.30.149
 return view.extend({
   load: DM.load,
   render: DM.render,

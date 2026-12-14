@@ -2,7 +2,7 @@
 set -eu
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT HUP INT TERM
-for f in dnsmasq_query_mode dnsmasq_query_options dnsmasq_query_options_match dnsmasq_slot_order_match dnsmasq_query_mode_apply; do
+for f in dnsmasq_query_mode dnsmasq_query_options dnsmasq_query_options_match dnsmasq_slot_order_valid dnsmasq_slot_order dnsmasq_slot_forwarders dnsmasq_slot_order_match dnsmasq_query_mode_apply; do
     awk -v fn="$f" '$0 == fn "() {" {p=1} p; p&&/^}$/ {exit}' dns-manager.sh
 done > "$d/core"
 . "$d/core"

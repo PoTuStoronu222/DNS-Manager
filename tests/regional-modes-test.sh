@@ -4,7 +4,7 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 awk '/^normalize_slot_domains\(\) \{/,/^slot_domains_set\(\) \{/' "$ROOT/dns-manager.sh" | sed '$d' > "$tmp/functions"
-awk '/^dnsmasq_query_mode\(\) \{/,/^# Change only the two dnsmasq switches;/' "$ROOT/dns-manager.sh" >> "$tmp/functions"
+awk '/^dnsmasq_query_mode\(\) \{/,/^dnsmasq_slot_order_match\(\) \{/' "$ROOT/dns-manager.sh" | sed '$d' >> "$tmp/functions"
 awk '/^reconcile_dnsmasq\(\) \{/,/^}/' "$ROOT/dns-manager.sh" >> "$tmp/functions"
 awk '/^watchdog_expected_servers\(\) \{/,/^}/' "$ROOT/dns-manager.sh" >> "$tmp/functions"
 . "$tmp/functions"

@@ -14,15 +14,14 @@ const context={state,window:{dmCurrentRoot:root},rootAlive:r=>r===root,currentRo
   catalogCategory:()=>category,
   callCatalog:(...args)=>{queries.push(args);return new Promise(r=>{resolve=r;});},
   badge:(kind,label)=>({kind,label}),E:(tag,attrs,children)=>({tag,attrs,children}),
-  stateBadge:(status,ping)=>({status,ping}),L:{url:s=>'/luci/'+s}};
+  stateBadge:(status,ping)=>({status,ping})};
 vm.createContext(context);
-vm.runInContext(['catalogSingleOutcome','catalogSingleBadge','finishCatalogSingle','openDnsCatalogLink'].map(fn).join('\n'),context);
+vm.runInContext(['catalogSingleOutcome','catalogSingleBadge','finishCatalogSingle'].map(fn).join('\n'),context);
 const result=(status,fields={})=>context.catalogSingleOutcome('alpha',{status,dns_id:'alpha',...fields});
 assert.equal(result('failed',{dns_status:'OK',ping:'12'}).measured,false);
 assert.equal(result('done',{dns_id:'another',dns_status:'OK'}).measured,false);
 assert.equal(result('done',{dns_status:'INTERNAL_TEST_QUERY_CREATE_FAIL'}).measured,false);
 assert.equal(result('done',{result:'fail',dns_status:'CURL_TIMEOUT'}).measured,true);
-assert.equal(context.openDnsCatalogLink().attrs.href,'/luci/admin/services/dns-manager/catalog');
 context.finishCatalogSingle(root,'alpha',{status:'failed',error:'Проверка не запущена'});
 assert.equal(state.jobRunning,false);
 assert.equal(state.checking.alpha,undefined);

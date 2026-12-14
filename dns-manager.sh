@@ -6,7 +6,7 @@ if [ -t 0 ] && [ ! -t 1 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
     exec </dev/tty >/dev/tty 2>&1
 fi
 MANAGER_PATH="/usr/bin/dns-manager"
-VERSION="4.51.22"
+VERSION="4.51.23"
 # 3.86: make LuCI the primary interface and preserve external DNS on removal.
 # 3.85: revalidate Watchdog settings before recovery.
 # 3.84: cap DNS catalog test concurrency by total RAM on small routers.
@@ -1144,6 +1144,7 @@ local _slot
 _had_dns_profile=0
 SLOT_GENERAL_DNS=""
 DNSMASQ_QUERY_MODE=""
+DNSMASQ_SLOT_ORDER=""
 BOOTSTRAP_DNS_SELECTED=""
 BOOTSTRAP_PRESET_IDS=""; BOOTSTRAP_EXTRA=""; BOOTSTRAP_METADATA_SNAPSHOT=""
 [ -f "$CONFIG_FILE" ] && grep -q '^DNS_PROFILE=' "$CONFIG_FILE" 2>/dev/null && _had_dns_profile=1
@@ -1317,6 +1318,7 @@ BLOCK_EXTERNAL_DNS=$(shell_quote "$BLOCK_EXTERNAL_DNS")
 DNSMASQ_PERF=$(shell_quote "$DNSMASQ_PERF")
 BALANCER_ENABLED=$(shell_quote "$BALANCER_ENABLED")
 DNSMASQ_QUERY_MODE=$(shell_quote "${DNSMASQ_QUERY_MODE:-}")
+DNSMASQ_SLOT_ORDER=$(shell_quote "${DNSMASQ_SLOT_ORDER:-}")
 NTP_PRESET=$(shell_quote "$NTP_PRESET")
 NTP_PRESET_USER_SET=$(shell_quote "$NTP_PRESET_USER_SET")
 DNS_PROFILE=$(shell_quote "$DNS_PROFILE")
@@ -3200,22 +3202,146 @@ ensure_dnsmasq_balancer() {
         [ "$(uci -q get "dhcp.$section.noresolv" 2>/dev/null)" = 1 ]
 }
 
-# Change only the two dnsmasq switches; do not touch leases, forwarders,
-# regional rules, firewall, or the running DNS proxy.
-dnsmasq_slot_order_match() {
-    local section="$1" slot id port expected="" actual="" server
+dnsmasq_slot_order_valid() {
+    local order="$1" slot
+    case "$order" in [1-6]' '[1-6]' '[1-6]' '[1-6]' '[1-6]' '[1-6]) ;; *) return 1;; esac
     for slot in 1 2 3 4 5 6; do
+        case " $order " in *" $slot "*) ;; *) return 1;; esac
+    done
+}
+dnsmasq_slot_order() {
+    if dnsmasq_slot_order_valid "${DNSMASQ_SLOT_ORDER:-}"; then
+        printf '%s\n' "$DNSMASQ_SLOT_ORDER"
+    else
+        printf '%s\n' '1 2 3 4 5 6'
+    fi
+}
+dnsmasq_slot_forwarders() {
+    local order="$1" slot id port expected=""
+    for slot in $order; do
         eval 'id=${SLOT_'"$slot"':-} port=${PORT_'"$slot"':-}'
         [ -n "$id" ] && [ -n "$port" ] || continue
         slot_serves_general "$slot" "$(slot_domains_get "$slot")" || continue
         expected="${expected:+$expected }127.0.0.1#$port"
     done
+    printf '%s\n' "$expected"
+}
+dnsmasq_slot_order_match() {
+    local section="$1" expected actual="" server
+    expected="$(dnsmasq_slot_forwarders "$(dnsmasq_slot_order)")"
     [ -n "$expected" ] || return 0
     for server in $(uci -q get "dhcp.$section.server" 2>/dev/null); do
         case " $expected " in *" $server "*) actual="${actual:+$actual }$server";; esac
     done
     [ "$actual" = "$expected" ]
 }
+# Replace just the managed general forwarders in their existing positions.
+# Preserve domain, regional and external forwarders unchanged.
+dnsmasq_slot_permute() {
+    (
+        set -f
+        local all="$1" queue="$2" allowed="$2" server take result="" before=""
+        for server in $all; do
+            case " $allowed " in
+                *" $server "*)
+                    [ -n "$queue" ] || return 1
+                    case " $before " in *" $server "*) return 1;; esac
+                    before="${before:+$before }$server"
+                    take="${queue%% *}"
+                    if [ "$queue" = "$take" ]; then queue=""; else queue="${queue#* }"; fi
+                    server="$take"
+                    ;;
+            esac
+            result="${result:+$result }$server"
+        done
+        [ -z "$queue" ] || return 1
+        printf '%s\n' "$result"
+    )
+}
+dnsmasq_stage_slot_forwarders() {
+    (
+        set -f
+        local stage="$1" key="$2" list="$3" server
+        uci -t "$stage" -q delete "$key" || return 1
+        for server in $list; do
+            uci -t "$stage" add_list "$key=$server" || return 1
+        done
+    )
+}
+dnsmasq_slot_order_apply() {
+    local target="$1" expected="$2" saved old_pref section pending key old="" next="" want work ok=0
+    DNSMASQ_SLOT_ORDER_ERROR=""
+    dnsmasq_slot_order_valid "$target" && dnsmasq_slot_order_valid "$expected" || {
+        DNSMASQ_SLOT_ORDER_ERROR="Неверный порядок слотов DNS."; return 1;
+    }
+    acquire_mutation_lock || { DNSMASQ_SLOT_ORDER_ERROR="Другая операция DNS Manager уже выполняется."; return 1; }
+    if ! load_config || [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null || true)" = dnscrypt-proxy2 ]; then
+        DNSMASQ_SLOT_ORDER_ERROR="Порядок слотов доступен только для HTTPS DNS Proxy."
+        release_mutation_lock; return 1
+    fi
+    old_pref="${DNSMASQ_SLOT_ORDER:-}"
+    saved="$(dnsmasq_slot_order)"
+    if [ "$expected" != "$saved" ]; then
+        DNSMASQ_SLOT_ORDER_ERROR="Порядок слотов уже изменён. Обновите страницу."
+        release_mutation_lock; return 1
+    fi
+    if [ "$target" = "$saved" ]; then release_mutation_lock; return 0; fi
+    section="$(get_dnsmasq_section)"
+    key="dhcp.$section.server"
+    want="$(dnsmasq_slot_forwarders "$target")"
+    if [ -n "$want" ]; then
+        if [ -z "$section" ] || ! old="$(uci -q get "$key")" || ! next="$(dnsmasq_slot_permute "$old" "$want")"; then
+            DNSMASQ_SLOT_ORDER_ERROR="DNS в dnsmasq не совпадают со слотами. Сначала примените профиль или слот."
+            release_mutation_lock; return 1
+        fi
+    fi
+    if [ "$old" = "$next" ]; then
+        DNSMASQ_SLOT_ORDER="$target"
+        if save_config; then release_mutation_lock; return 0; fi
+        DNSMASQ_SLOT_ORDER="$old_pref"
+        DNSMASQ_SLOT_ORDER_ERROR="Не удалось сохранить порядок слотов."
+        release_mutation_lock; return 1
+    fi
+    if ! pending="$(uci -q changes dhcp)" || [ -n "$pending" ]; then
+        DNSMASQ_SLOT_ORDER_ERROR="Сначала примените или отмените незавершённые настройки DHCP в LuCI."
+        release_mutation_lock; return 1
+    fi
+    if ! local_dns_query_ok 53 example.com; then
+        DNSMASQ_SLOT_ORDER_ERROR="Текущий DNS не отвечает. Порядок не изменён."
+        release_mutation_lock; return 1
+    fi
+    work="$(mktemp -d "$TMP_DIR/dnsmasq-order.XXXXXX")" || {
+        DNSMASQ_SLOT_ORDER_ERROR="Не удалось создать временную папку."; release_mutation_lock; return 1;
+    }
+    if mkdir "$work/apply" "$work/restore" &&
+       dnsmasq_stage_slot_forwarders "$work/apply" "$key" "$next" &&
+       dnsmasq_stage_slot_forwarders "$work/restore" "$key" "$old" &&
+       pending="$(uci -q changes dhcp)" && [ -z "$pending" ] &&
+       [ "$(uci -q get "$key")" = "$old" ] &&
+       uci -t "$work/apply" commit dhcp; then
+        if [ "$(uci -q get "$key")" = "$next" ] && APPLY_OUTPUT_QUIET=1 dnsmasq_restart_checked >/dev/null &&
+           { local_dns_query_ok 53 example.com || { sleep 1; local_dns_query_ok 53 example.com; }; }; then
+            DNSMASQ_SLOT_ORDER="$target"
+            save_config && ok=1
+        fi
+        if [ "$ok" = 0 ]; then
+            DNSMASQ_SLOT_ORDER="$old_pref"
+            if uci -t "$work/restore" commit dhcp && [ "$(uci -q get "$key")" = "$old" ] &&
+               APPLY_OUTPUT_QUIET=1 dnsmasq_restart_checked >/dev/null &&
+               { local_dns_query_ok 53 example.com || { sleep 1; local_dns_query_ok 53 example.com; }; }; then
+                DNSMASQ_SLOT_ORDER_ERROR="Порядок не применён. Прежний порядок и ответы DNS восстановлены."
+            else
+                DNSMASQ_SLOT_ORDER_ERROR="Не удалось подтвердить откат порядка. Проверьте dnsmasq и DNS."
+            fi
+        fi
+    fi
+    rm -rf "$work"
+    release_mutation_lock
+    [ "$ok" = 1 ] && return 0
+    : "${DNSMASQ_SLOT_ORDER_ERROR:=Не удалось записать порядок слотов.}"
+    return 1
+}
+# Change only the two dnsmasq switches.
 dnsmasq_query_mode_apply() {
     local target="$1" section pending work old_mode old_all old_strict ok=0 restored=0 key val
     DNSMASQ_MODE_ERROR=""
@@ -3676,7 +3802,7 @@ reconcile_dnsmasq() {
     # cannot survive. Full rollback is handled by the baseline snapshot.
     uci -q delete "dhcp.$sec.server" >/dev/null 2>&1 || true
     _regional_custom_domains=""
-    for s in 1 2 3 4 5 6; do
+    for s in $(dnsmasq_slot_order); do
         eval "id=\${SLOT_$s}"; eval "p=\${PORT_$s}"
         [ -n "$id" ] && [ -n "$p" ] || continue
         _slot_domains="$(slot_domains_get "$s")" || return 1
@@ -5329,6 +5455,7 @@ rollback_firewall_targeted() {
 clear_dns_core_runtime_state() {
     SLOT_GENERAL_DNS=""
     DNSMASQ_QUERY_MODE=""
+    DNSMASQ_SLOT_ORDER=""
     SLOT_1=""; SLOT_2=""; SLOT_3=""; SLOT_4=""; SLOT_5=""; SLOT_6=""
     SLOT_RU=""
     REGIONAL_MODE=doh
