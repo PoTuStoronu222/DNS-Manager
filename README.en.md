@@ -90,7 +90,7 @@ The catalog lets you filter servers, test one server or a group, and stop group 
 
 In the HTTPS DNS Proxy panel, choose parallel or ordered dnsmasq forwarding. Ordered mode tries eligible upstreams in configuration order; cache, regional routing, and per-domain rules are unchanged. Changing mode restarts dnsmasq and verifies DNS resolution.
 
-On the DNS Servers tab, drag slots 1–6 by their handles (or use Up/Down on a focused handle), then apply the order. The first eligible upstream for general queries is tried first in ordered mode. Slot IDs, device assignments, per-domain routes, and the separate RU slot do not change. If the upstream list is unchanged, the order is saved without restarting dnsmasq.
+On the DNS Servers tab, drag slots 1–6 by a free area of the card (its top row on touchscreens) (or use Up/Down on a focused handle), then apply the order. The first eligible upstream for general queries is tried first in ordered mode. Slot IDs, device assignments, per-domain routes, and the separate RU slot do not change. If the upstream list is unchanged, the order is saved without restarting dnsmasq.
 
 ## Checks and recovery
 
