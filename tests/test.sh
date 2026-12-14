@@ -449,6 +449,7 @@ node tests/dns-cache-overview-test.js "$tmp/common.js" || fail "DNS cache overvi
 sh tests/dns-flow-rpc-test.sh || fail "DNS flow bounded log RPC"
 node tests/catalog-background-display-test.js "$tmp/common.js" || fail "automatic catalog refresh"
 node tests/catalog-single-feedback-test.js "$tmp/common.js" || fail "single DNS check feedback"
+sh tests/single-dns-missing-test.sh || fail "stale catalog single DNS check"
 sh tests/catalog-status-race-test.sh || fail "catalog status completion race"
 ok "button result and error display across dashboard, profiles and catalog"
 awk '/^function awaitSettingResult\(reply\)/,/^function setSetting\(name,en,root\)/' "$tmp/common.js" | sed '$d' > "$tmp/setting-result.js"

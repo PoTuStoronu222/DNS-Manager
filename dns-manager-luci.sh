@@ -6126,6 +6126,16 @@ job_execute_test_one() {
         if ! acquire_test_lock; then
             job_write "$DNSMGR_SINGLE_TEST_JOB_ID" status failed; job_write "$DNSMGR_SINGLE_TEST_JOB_ID" result fail; job_write "$DNSMGR_SINGLE_TEST_JOB_ID" finished "$(date +%s)"; exit 1
         fi
+        # A stale browser card can outlive catalog refresh or deletion. Do
+        # not try to resolve an empty URL or publish a false network failure.
+        if [ -z "$(dns_url "$DNSMGR_SINGLE_TEST_DNS_ID")" ]; then
+            job_write "$DNSMGR_SINGLE_TEST_JOB_ID" error "Этого DNS больше нет в каталоге. Обновите список."
+            job_write "$DNSMGR_SINGLE_TEST_JOB_ID" result fail
+            job_write "$DNSMGR_SINGLE_TEST_JOB_ID" finished "$(date +%s)"
+            release_test_lock
+            job_write "$DNSMGR_SINGLE_TEST_JOB_ID" status failed
+            exit 1
+        fi
         # Keep single-DNS checks identical to the full/selected catalog test path.
         printf "Проверяю реальный DoH endpoint: %s.\n" "$DNSMGR_SINGLE_TEST_DNS_ID"
         rm -f "$TMP_DIR/t.$DNSMGR_SINGLE_TEST_DNS_ID" 2>/dev/null || true
