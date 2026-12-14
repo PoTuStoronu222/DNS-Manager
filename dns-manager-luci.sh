@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.168
+# Version: 3.30.169
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.168"
+VERSION="3.30.169"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2598,12 +2598,12 @@ EOF_MENU
     "description": "DNS Manager native LuCI interface",
     "read": {
       "ubus": {
-        "dns_manager": [ "diagnose_domain", "dnscrypt_test", "dnscrypt_log", "system_dns_test", "status", "runtime", "connectivity", "doh_status", "network_status", "lan_devices", "time_status", "page_meta", "catalog", "job", "job_status", "multi", "log", "update_check", "uninstall_status" ]
+        "dns_manager": [ "diagnose_domain", "local_dns_records", "dnscrypt_test", "dnscrypt_log", "system_dns_test", "status", "runtime", "connectivity", "doh_status", "network_status", "lan_devices", "time_status", "page_meta", "catalog", "job", "job_status", "multi", "log", "update_check", "uninstall_status" ]
       }
     },
     "write": {
       "ubus": {
-        "dns_manager": [ "dnscrypt_latencies", "dnscrypt_cancel", "test_page", "test_page_cancel", "switch_engine", "set_profile", "set_regional", "reset_dns", "set_slot", "set_slot_domains", "set_dns_query_mode", "set_slot_order", "set_device_dns", "set_cache", "add_custom_dns", "delete_custom_dns", "set_setting", "set_bootstrap", "set_watchdog_setting", "set_watchdog_settings", "set_ntp", "set_test_age", "test_all", "test_current", "test_one", "test_system", "test_combined", "update", "update_manager", "update_hdp", "update_catalog", "update_all", "update_background", "uninstall" ]
+        "dns_manager": [ "dnscrypt_latencies", "dnscrypt_cancel", "test_page", "test_page_cancel", "switch_engine", "set_profile", "set_regional", "reset_dns", "set_slot", "set_slot_domains", "set_dns_query_mode", "set_slot_order", "set_device_dns", "set_cache", "save_local_dns_record", "delete_local_dns_record", "add_custom_dns", "delete_custom_dns", "set_setting", "set_bootstrap", "set_watchdog_setting", "set_watchdog_settings", "set_ntp", "set_test_age", "test_all", "test_current", "test_one", "test_system", "test_combined", "update", "update_manager", "update_hdp", "update_catalog", "update_all", "update_background", "uninstall" ]
       }
     }
   }
@@ -2646,7 +2646,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.168"
+SELF_VERSION="3.30.169"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6587,16 +6587,8 @@ merge_query_log_rows() {
     ' | LC_ALL=C sort | tail -n "$1" | cut -f3-
 }
 
-log_json() {
-    if [ "${3:-}" = flow ]; then flow_log_json; return; fi
-    _n="$1"; case "$_n" in ''|*[!0-9]*) _n=80;; esac
-    [ "$_n" -gt 300 ] && _n=300
-    _query_search="${2:-}"; _query_group="${3:-}"
-    local _query_view=default _log_engine _lan_rows="" _crypt_rows="" _lan_on=0 _crypt_on=0
-    case "${4:-}" in devices|all|events) _query_view="$4";; esac
-    _log_engine="$(dns_flow_engine)"
-    query_log_format() {
-        DNSMGR_LOG_SEARCH="$_query_search" DNSMGR_LOG_GROUP="$_query_group" awk -v engine="$1" -v view="$_query_view" '
+local_dns_address_awk() {
+    cat <<'EOF_DM_ADDRESS_AWK'
           # Normalize IPv6, including compressed and IPv4-mapped notation, without extra tools.
           function ipv4(s, a,i,n,out) {
             n=split(s,a,/[.]/)
@@ -6643,6 +6635,202 @@ log_json() {
             }
             return out
           }
+
+EOF_DM_ADDRESS_AWK
+}
+local_dns_ip_key() {
+    printf '%s\n' "$1" | awk "$(local_dns_address_awk)"' NR==1 {print ip_key(tolower($0))}'
+}
+local_record_name() {
+    printf '%s\n' "$1" | awk '
+        NR!=1 {bad=1}
+        NR==1 {
+            s=tolower($0); sub(/[.]$/,"",s)
+            if (s!~/[.]/) s=s ".lan"
+            if (length(s)>253 || s!~/[.]lan$/ || s!~/^[a-z0-9.-]+$/) {bad=1; next}
+            n=split(s,a,/[.]/)
+            for(i=1;i<=n;i++) if (length(a[i])>63 || a[i]!~/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/) bad=1
+        }
+        END {if(!bad&&NR==1) print s}
+    '
+}
+local_record_ids() {
+    uci -q show dhcp | awk -F= '
+      $1 ~ /^dhcp[.]dm_host_[a-f0-9]+_[46]$/ && $2=="domain" {sub(/^dhcp[.]/,"",$1); if(length($1)==26) print $1}
+    '
+}
+local_record_list_json() {
+    local id name address type sep=''
+    printf '{"ok":true,"records":['
+    for id in $(local_record_ids); do
+        [ "$(uci -q get "dhcp.$id.dm_local")" = 1 ] || continue
+        name="$(uci -q get "dhcp.$id.name")"
+        address="$(uci -q get "dhcp.$id.ip")"
+        [ -n "$name" ] && [ -n "$address" ] || continue
+        case "$id" in *_6) type=AAAA;; *) type=A;; esac
+        printf '%s{"name":' "$sep"; json_quote "$name"
+        printf ',"ip":'; json_quote "$address"
+        printf ',"type":'; json_quote "$type"
+        printf '}'; sep=,
+    done
+    printf ']}\n'
+}
+local_record_existing_conflict() {
+    local name="$1" short="${1%.lan}"
+    [ "$(uci -q get 'system.@system[0].hostname' | tr '[:upper:]' '[:lower:]')" != "$short" ] || return 0
+    uci -q show dhcp | awk -v name="$name" -v short="$short" '
+        {
+          eq=index($0,"="); if(!eq)next
+          key=substr($0,1,eq-1); value=substr($0,eq+1)
+          gsub(/\047/,"",value)
+          if (key~/^dhcp[.][^.]+$/) types[key]=value
+          else if (key~/[.]dm_local$/ && value=="1") {sub(/[.]dm_local$/,"",key); managed[key]=1}
+          else if (key~/[.]name$/) {sub(/[.]name$/,"",key); labels[key]=value}
+        }
+        END {
+          for (key in labels) {
+            if(types[key]!="domain"&&types[key]!="hostrecord"&&types[key]!="host")continue
+            if(managed[key]&&key~/^dhcp[.]dm_host_[a-f0-9]+_[46]$/&&types[key]=="domain")continue
+            n=split(tolower(labels[key]),a,/[[:space:],]+/)
+            for(i=1;i<=n;i++){sub(/[.]$/,"",a[i]);if(a[i]==name||a[i]==short)exit 0}
+          }
+          exit 1
+        }
+    ' && return 0
+    awk -v name="$name" -v short="$short" '
+      {sub(/#.*/,"");for(i=2;i<=NF;i++){x=tolower($i);sub(/[.]$/,"",x);if(x==name||x==short)found=1}}
+      END{exit !found}
+    ' /etc/hosts 2>/dev/null && return 0
+    [ -r /tmp/dhcp.leases ] && awk -v name="$name" -v short="$short" '
+      tolower($4)==name||tolower($4)==short{found=1} END{exit !found}
+    ' /tmp/dhcp.leases
+}
+local_record_lookup_matches() {
+    local name="$1" key="$2" answers kind
+    case "$key" in 6/*) kind=AAAA;; *) kind=A;; esac
+    if command -v dig >/dev/null 2>&1; then
+        answers="$(dig @127.0.0.1 +short +time=1 +tries=1 "$name" "$kind" 2>/dev/null)" || return 2
+    else
+        answers="$(timeout 2 nslookup "-type=$kind" "$name" 127.0.0.1 2>/dev/null | awk '
+          /^Name:/ {record=1}
+          record && /^Address([[:space:]]+[0-9]+)?:/ {print $NF}
+        ')"
+    fi
+    printf '%s\n' "$answers" | awk -v want="$key" "$(local_dns_address_awk)"'
+        ip_key(tolower($1))==want {found=1} END {exit !found}
+    '
+}
+local_record_change_json() (
+    local op="$1" name ip key family id digest before after current tmp set_path config
+    local oldip oldname expected confirmed=0 committed=0 locked=0 was_present=0 message='' i
+    name="$(local_record_name "$(jget name)")"
+    ip="$(jget ip | tr '[:upper:]' '[:lower:]')"
+    expected="$(jget expected)"
+    key="$(local_dns_ip_key "$ip")"
+    [ -n "$name" ] || { json_error 'Укажите короткое имя или имя в зоне .lan.'; return; }
+    case "$ip" in ''|*[!0-9a-f:.]*) json_error 'Укажите IPv4 или IPv6 без порта.'; return;; esac
+    case "$key" in
+      4/0.0.0.0|4/255.255.255.255|6/0:0:0:0:0:0:0:0|'') json_error 'Укажите корректный IPv4 или IPv6 устройства.'; return;;
+      4/*) family=4;; 6/*) family=6;; *) json_error 'Некорректный адрес.'; return;;
+    esac
+    digest="$(printf '%s' "$name" | sha256sum | cut -c1-16)"
+    [ "${#digest}" -eq 16 ] || { json_error 'Не удалось создать идентификатор записи.'; return; }
+    id="dm_host_${digest}_${family}"
+    load_manager || { json_error 'DNS Manager недоступен.'; return; }
+    acquire_mutation_lock || { json_error 'Подождите завершения текущей настройки DNS.'; return; }
+    locked=1
+    config=/etc/config/dhcp
+    tmp=''
+    cleanup_local_record() {
+        trap - EXIT HUP INT TERM
+        if [ "$committed" = 1 ] && [ "$confirmed" = 0 ]; then
+            current="$(sha256sum "$config" | awk '{print $1}')"
+            if [ -n "$after" ] && [ "$current" = "$after" ] && [ -z "$(uci -q changes dhcp)" ] &&
+               cp -p "$tmp/dhcp.before" "$config.dm-local.$$" && mv -f "$config.dm-local.$$" "$config"; then
+                /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+                if local_dns_query_ok 53 example.org; then message="$message Прежние настройки восстановлены."; else message="$message Настройки восстановлены, но ответ DNS не подтверждён."; fi
+            else
+                rm -f "$config.dm-local.$$"
+                message="$message Автооткат остановлен: настройки DNS изменились параллельно."
+            fi
+        fi
+        [ "$locked" != 1 ] || release_mutation_lock
+        if [ -n "$tmp" ]; then
+            rm -f "$tmp/dhcp.before" "$tmp/check.conf" "$tmp/delta/dhcp"
+            rmdir "$tmp/delta" "$tmp" 2>/dev/null || true
+        fi
+        if [ "$confirmed" = 1 ]; then local_record_list_json; else json_error "${message:-Локальная запись не изменена.}"; fi
+    }
+    trap cleanup_local_record EXIT
+    trap 'message="Операция прервана."; exit 1' HUP INT TERM
+    [ -z "$(uci -q changes dhcp)" ] || { message='Сначала примените несохранённые сетевые настройки.'; return; }
+    [ -f "$config" ] && [ ! -L "$config" ] && local_dns_query_ok 53 example.org ||
+        { message='Текущий DNS не прошёл контрольную проверку. Запись не менялась.'; return; }
+    if uci -q get "dhcp.$id" >/dev/null; then
+        oldname="$(uci -q get "dhcp.$id.name")"; oldip="$(uci -q get "dhcp.$id.ip")"
+        [ "$oldname" = "$name" ] && [ "$(uci -q get "dhcp.$id.dm_local")" = 1 ] ||
+            { message='Найдена запись, не принадлежащая DNS Manager.'; return; }
+        was_present=1
+    fi
+    if [ "$op" = remove ]; then
+        [ "$was_present" = 1 ] && [ "$oldip" = "$ip" ] || { message='Запись уже изменилась. Обновите список.'; return; }
+    else
+        if [ "$was_present" = 1 ]; then
+            [ "$oldip" = "$expected" ] || { message='Запись этого типа уже есть или была изменена. Обновите список.'; return; }
+            if [ "$oldip" = "$ip" ]; then confirmed=1; return; fi
+        else
+            [ -z "$expected" ] || { message='Для смены типа A/AAAA добавьте отдельную запись.'; return; }
+            ! local_record_existing_conflict "$name" || { message='Имя уже используется в настройках роутера или выдано устройству через DHCP.'; return; }
+            [ "$(local_record_ids | wc -l)" -lt 64 ] || { message='Достигнут предел: 64 локальные записи.'; return; }
+        fi
+    fi
+    umask 077
+    tmp="$(mktemp -d /tmp/dm-local-record.XXXXXX)" || { message='Не удалось создать резервную копию.'; return; }
+    mkdir "$tmp/delta" && cp -p "$config" "$tmp/dhcp.before" || { message='Не удалось создать резервную копию.'; return; }
+    before="$(sha256sum "$tmp/dhcp.before" | awk '{print $1}')"
+    set_path="$tmp/delta"
+    if [ "$op" = remove ]; then
+        uci -q -P "$set_path" delete "dhcp.$id" || { message='Не удалось подготовить удаление.'; return; }
+    else
+        printf 'host-record=%s,%s\n' "$name" "$ip" > "$tmp/check.conf" &&
+        /usr/sbin/dnsmasq --test --conf-file="$tmp/check.conf" >/dev/null 2>&1 ||
+            { message='dnsmasq не принял формат записи.'; return; }
+        uci -q -P "$set_path" set "dhcp.$id=domain" &&
+        uci -q -P "$set_path" set "dhcp.$id.name=$name" &&
+        uci -q -P "$set_path" set "dhcp.$id.ip=$ip" &&
+        uci -q -P "$set_path" set "dhcp.$id.dm_local=1" ||
+            { message='Не удалось подготовить DNS-запись.'; return; }
+    fi
+    [ -z "$(uci -q changes dhcp)" ] && [ "$(sha256sum "$config" | awk '{print $1}')" = "$before" ] ||
+        { message='Настройки роутера изменились. Повторите операцию.'; return; }
+    uci -q -p "$set_path" commit dhcp || { message='Не удалось сохранить запись.'; return; }
+    committed=1
+    after="$(sha256sum "$config" | awk '{print $1}')"
+    /etc/init.d/dnsmasq restart >/dev/null 2>&1 || { message='Не удалось перезапустить dnsmasq.'; return; }
+    i=0
+    while [ "$i" -lt 5 ]; do
+        if local_dns_query_ok 53 example.org; then
+            if [ "$op" = remove ]; then
+                if ! uci -q get "dhcp.$id" >/dev/null && ! local_record_lookup_matches "$name" "$key"; then confirmed=1; break; fi
+            elif local_record_lookup_matches "$name" "$key"; then
+                confirmed=1; break
+            fi
+        fi
+        i=$((i+1)); sleep 1
+    done
+    [ "$confirmed" = 1 ] || message='Не удалось подтвердить применение записи.'
+)
+
+log_json() {
+    if [ "${3:-}" = flow ]; then flow_log_json; return; fi
+    _n="$1"; case "$_n" in ''|*[!0-9]*) _n=80;; esac
+    [ "$_n" -gt 300 ] && _n=300
+    _query_search="${2:-}"; _query_group="${3:-}"
+    local _query_view=default _log_engine _lan_rows="" _crypt_rows="" _lan_on=0 _crypt_on=0
+    case "${4:-}" in devices|all|events) _query_view="$4";; esac
+    _log_engine="$(dns_flow_engine)"
+    query_log_format() {
+        DNSMGR_LOG_SEARCH="$_query_search" DNSMGR_LOG_GROUP="$_query_group" awk -v engine="$1" -v view="$_query_view" "$(local_dns_address_awk)"'
           BEGIN {
             search=tolower(ENVIRON["DNSMGR_LOG_SEARCH"]); search_ip=ip_key(search)
             grouped=ENVIRON["DNSMGR_LOG_GROUP"]=="1"; FS="\t"
@@ -7591,10 +7779,13 @@ case "${1:-}" in
     mutation_worker) mutation_worker "$2" "$3" "$4";;
     test_worker) test_worker "$2" "$3";;
     list)
-        printf '{"diagnose_domain":{"domain":"String","qtype":"String"},"status":{},"runtime":{"flow":0},"connectivity":{},"doh_status":{},"network_status":{"path":0},"lan_devices":{},"set_device_dns":{"mac":"String","slots":"String"},"set_cache":{"total":0,"ttl":0},"time_status":{},"page_meta":{},"catalog":{"category":"String","offset":0,"limit":0,"only_ok":0},"update_check":{"force":0},"update":{},"update_manager":{},"update_hdp":{},"update_catalog":{},"update_all":{},"update_background":{},"test_combined":{},"switch_engine":{"target_engine":"String","mode":"String"},"dnscrypt_test":{},"dnscrypt_latencies":{"ids":"String"},"dnscrypt_cancel":{},"test_page":{"ids":"String"},"test_page_cancel":{},"dnscrypt_log":{},"system_dns_test":{},"set_profile":{"profile":"String"},"set_regional":{"enabled":0},"reset_dns":{"mode":"String"},"uninstall":{},"uninstall_status":{},"set_slot":{"slot":"String","id":"String","expected":"String"},"set_slot_domains":{"slot":"String","domains":"String","use_general":0},"set_dns_query_mode":{"mode":"String"},"set_slot_order":{"order":"String","expected":"String"},"add_custom_dns":{"name":"String","url":"String","protocol":"String"},"delete_custom_dns":{"id":"String"},"set_setting":{"name":"String","enabled":0},"set_bootstrap":{"mode":"String","addresses":"String","preset_ids":"String","extra_addresses":"String"},"set_watchdog_setting":{"name":"String","value":0},"set_watchdog_settings":{"interval":0,"threshold":0,"repair_cooldown":0,"max_restarts":0,"guard_interval":0},"set_ntp":{"preset":"String"},"set_test_age":{"category":"String","hours":0},"test_all":{},"test_current":{},"test_one":{"id":"String"},"test_system":{},"job":{"id":"String"},"job_status":{"id":"String"},"multi":{"calls":"String"},"log":{"lines":0,"search":"String","grouped":"String","view":"String"}}\n'
+        printf '{"diagnose_domain":{"domain":"String","qtype":"String"},"local_dns_records":{},"save_local_dns_record":{"name":"String","ip":"String","expected":"String"},"delete_local_dns_record":{"name":"String","ip":"String"},"status":{},"runtime":{"flow":0},"connectivity":{},"doh_status":{},"network_status":{"path":0},"lan_devices":{},"set_device_dns":{"mac":"String","slots":"String"},"set_cache":{"total":0,"ttl":0},"time_status":{},"page_meta":{},"catalog":{"category":"String","offset":0,"limit":0,"only_ok":0},"update_check":{"force":0},"update":{},"update_manager":{},"update_hdp":{},"update_catalog":{},"update_all":{},"update_background":{},"test_combined":{},"switch_engine":{"target_engine":"String","mode":"String"},"dnscrypt_test":{},"dnscrypt_latencies":{"ids":"String"},"dnscrypt_cancel":{},"test_page":{"ids":"String"},"test_page_cancel":{},"dnscrypt_log":{},"system_dns_test":{},"set_profile":{"profile":"String"},"set_regional":{"enabled":0},"reset_dns":{"mode":"String"},"uninstall":{},"uninstall_status":{},"set_slot":{"slot":"String","id":"String","expected":"String"},"set_slot_domains":{"slot":"String","domains":"String","use_general":0},"set_dns_query_mode":{"mode":"String"},"set_slot_order":{"order":"String","expected":"String"},"add_custom_dns":{"name":"String","url":"String","protocol":"String"},"delete_custom_dns":{"id":"String"},"set_setting":{"name":"String","enabled":0},"set_bootstrap":{"mode":"String","addresses":"String","preset_ids":"String","extra_addresses":"String"},"set_watchdog_setting":{"name":"String","value":0},"set_watchdog_settings":{"interval":0,"threshold":0,"repair_cooldown":0,"max_restarts":0,"guard_interval":0},"set_ntp":{"preset":"String"},"set_test_age":{"category":"String","hours":0},"test_all":{},"test_current":{},"test_one":{"id":"String"},"test_system":{},"job":{"id":"String"},"job_status":{"id":"String"},"multi":{"calls":"String"},"log":{"lines":0,"search":"String","grouped":"String","view":"String"}}\n'
         ;;
     call)
         case "${2:-}" in
+            local_dns_records) local_record_list_json;;
+            save_local_dns_record) INPUT="$(cat 2>/dev/null || true)"; local_record_change_json save;;
+            delete_local_dns_record) INPUT="$(cat 2>/dev/null || true)"; local_record_change_json remove;;
             diagnose_domain) INPUT="$(cat 2>/dev/null || true)"; diagnose_domain_json;;
             status) INPUT="$(cat 2>/dev/null || true)"; status_json;;
             doh_status) doh_status_json;;
@@ -7641,6 +7832,11 @@ EOF_RPC
 if [ "${1:-}" = call ] && { [ "${2:-}" = switch_engine ] || [ "${2:-}" = system_dns_test ]; }; then
     exec /usr/lib/dns-manager-luci/backend-dnscrypt.sh "$@"
 fi
+if [ "${1:-}" = call ]; then
+    case "${2:-}" in local_dns_records|save_local_dns_record|delete_local_dns_record)
+        exec /usr/lib/dns-manager-luci/backend.sh "$@" ;;
+    esac
+fi
 ENGINE_FILE="/etc/dns-manager/config/dnscrypt-engine"
 ENGINE='https-dns-proxy'
 if [ -e "$ENGINE_FILE" ] || [ -L "$ENGINE_FILE" ]; then
@@ -7671,8 +7867,8 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.168
-var dmUiLoadedVersion='3.30.168';
+// DNS Manager LuCI common module version: 3.30.169
+var dmUiLoadedVersion='3.30.169';
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -7692,6 +7888,9 @@ var callStatus = dmRpc({ object:'dns_manager', method:'status', params:['detail'
 var callDohStatus = dmRpc({ object:'dns_manager', method:'doh_status', expect:{} });
 var callNetworkStatus = dmRpc({ object:'dns_manager', method:'network_status', params:['path'], expect:{} });
 var callDiagnoseDomain = dmRpc({ object:'dns_manager', method:'diagnose_domain', params:['domain','qtype'], expect:{} });
+var callLocalRecords = dmRpc({ object:'dns_manager', method:'local_dns_records', expect:{} });
+var callSaveLocalRecord = dmRpc({ object:'dns_manager', method:'save_local_dns_record', params:['name','ip','expected'], expect:{} });
+var callDeleteLocalRecord = dmRpc({ object:'dns_manager', method:'delete_local_dns_record', params:['name','ip'], expect:{} });
 var callLanDevices = dmRpc({ object:'dns_manager', method:'lan_devices', expect:{} });
 var callSetDeviceDns = dmRpc({ object:'dns_manager', method:'set_device_dns', params:['mac','slots'], expect:{} });
 var callSetCache = dmRpc({ object:'dns_manager', method:'set_cache', params:['total','ttl'], expect:{} });
@@ -11505,6 +11704,74 @@ function dnsPortCard(st,animate){
     E('p',{'class':'dm-mini dm-dns53-note'},'Показаны открытые порты и правила nftables, а не фактический путь запросов. Правила могут действовать только для отдельных интерфейсов или клиентов.')
   ],'dm-dns53-card'+(animate?' dm-dns53-new':''));
 }
+function localDnsNamesPanel(){
+  var list=E('div',{'class':'dm-card-list'});
+  var feedback=E('div',{'class':'dm-mini','role':'status','aria-live':'polite'});
+  var loaded=false,busy=false;
+  function notice(text,kind){
+    feedback.replaceChildren(text?E('div',{'class':'dm-inline-msg '+kind},text):document.createTextNode(''));
+  }
+  function failed(err){return (err&&err.message)||'Не удалось прочитать локальные DNS-имена.';}
+  function applyResult(r){
+    if(!r||!r.ok||!Array.isArray(r.records))throw new Error((r&&r.error)||'Ответ роутера не получен.');
+    loaded=true;draw(r.records);
+  }
+  function editor(record,remove){
+    var name=E('input',{'type':'text','maxlength':'253','aria-label':'Локальное имя','placeholder':'nas.lan','value':record?record.name:''});
+    var ip=E('input',{'type':'text','maxlength':'45','aria-label':'IP-адрес устройства','placeholder':'192.168.1.10 или fd00::10','value':record?record.ip:''});
+    if(record)name.readOnly=true;
+    var status=E('div',{'class':'dm-mini','role':'status','aria-live':'polite'});
+    var confirm=btn(remove?'Удалить запись':record?'Сохранить запись':'Добавить запись',remove?'cbi-button-negative':'cbi-button-positive',submit);
+    var cancel=btn('Отмена','cbi-button-neutral',function(){if(!busy)hideDnsModal();});
+    function submit(){
+      if(busy)return;
+      var hostname=name.value.trim(), address=ip.value.trim();
+      if(!hostname||!address){status.textContent='Укажите имя и IP-адрес.';return;}
+      busy=true;confirm.disabled=true;cancel.disabled=true;
+      status.textContent='Применяю и проверяю DNS…';
+      var rpc=remove?callDeleteLocalRecord(hostname,address):callSaveLocalRecord(hostname,address,record?record.ip:'');
+      rpc.then(function(r){
+        applyResult(r);
+        hideDnsModal();
+        notice(remove?'Запись удалена. DNS отвечает.':'Запись сохранена. DNS отвечает.','ok');
+      }).catch(function(err){status.textContent=failed(err);}).finally(function(){busy=false;confirm.disabled=false;cancel.disabled=false;});
+    }
+    [name,ip].forEach(function(input){input.addEventListener('keydown',function(ev){if(ev.key==='Enter'){ev.preventDefault();submit();}});});
+    var fields=remove?[E('p',{},record.name+' → '+record.ip)]:[
+      E('p',{'class':'dm-mini'},'К короткому имени добавится .lan. Введите IPv4 или IPv6 устройства.'),
+      E('div',{'class':'dm-actions dm-diagnostic-controls'},[name,ip])
+    ];
+    showDnsModal(remove?'Удалить локальную DNS-запись?':record?'Изменить локальную DNS-запись':'Добавить локальное DNS-имя',
+      fields.concat([status,E('div',{'class':'right dm-actions'},[cancel,confirm])]));
+  }
+  function draw(rows){
+    var items=rows.map(function(r){
+      return E('div',{'class':'dm-actions'},[
+        E('strong',{},r.name),
+        E('span',{'class':'dm-muted'},r.type+' · '+r.ip),
+        btn('Изменить','cbi-button-neutral',function(){if(!busy)editor(r,false);},{'aria-label':'Изменить '+r.name+' '+r.type}),
+        btn('Удалить','cbi-button-neutral',function(){if(!busy)editor(r,true);},{'aria-label':'Удалить '+r.name+' '+r.type})
+      ]);
+    });
+    if(!items.length)items.push(E('p',{'class':'dm-mini'},'Пока локальных записей нет.'));
+    list.replaceChildren.apply(list,items);
+  }
+  var add=btn('Добавить имя','cbi-button-positive',function(){if(!busy)editor(null,false);},{disabled:true});
+  var panel=E('details',{'class':'dm-card dm-fold'},[E('summary',{},'Локальные DNS-имена'),
+    E('div',{'class':'dm-fold-content'},[
+      E('p',{'class':'dm-mini'},'Имена для устройств в зоне .lan. Работают на обоих движках, если клиент использует DNS роутера.'),
+      feedback,list,E('div',{'class':'dm-actions'},[add])
+    ])
+  ]);
+  panel.addEventListener('toggle',function(){
+    if(!panel.open||busy||loaded)return;
+    busy=true;notice('Загружаю записи…','info');
+    callLocalRecords().then(function(r){applyResult(r);notice('','info');add.disabled=false;})
+      .catch(function(err){notice(failed(err),'error');}).finally(function(){busy=false;});
+  });
+  return panel;
+}
+
 function renderNetwork(root,st){
 function domainDiagnosticCard(){
   var input=E('input',{'type':'text','placeholder':'example.com','aria-label':'Домен','maxlength':'253'});
@@ -11568,6 +11835,7 @@ function domainDiagnosticCard(){
       ].filter(Boolean))]
     : [watchdogCard(root,st), cacheCard(root,st)];
   e.appendChild(diagnostic);
+  e.appendChild(state.localDnsNamesPanel||(state.localDnsNamesPanel=localDnsNamesPanel()));
   if(diagnosticFocus&&diagnosticFocus.focus)diagnosticFocus.focus({preventScroll:true});
   e.appendChild(card('Сетевой тюнинг',body));
   var pathSignature=JSON.stringify([st.dns53_listeners,st.dns53_redirects]);
@@ -14498,7 +14766,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.168
+// DNS Manager LuCI version: 3.30.169
 return view.extend({
   load: DM.load,
   render: DM.render,
