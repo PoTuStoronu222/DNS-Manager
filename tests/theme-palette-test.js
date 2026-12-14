@@ -47,3 +47,13 @@ for(const [,bg,ink,hover] of dangerPairs){
   }
 }
 console.log('LuCI palette: warning buttons keep readable text on opaque normal and hover backgrounds');
+
+for(const kind of ['ok','bad','warn','off','muted']){
+  const pairs=[...text.matchAll(new RegExp('--dm-status-'+kind+'-bg:#([0-9a-f]{6});--dm-status-'+kind+'-ink:#([0-9a-f]{6})','gi'))];
+  assert.equal(pairs.length,2,'a status needs a readable background and text in each palette: '+kind);
+  for(const [,bg,ink] of pairs){
+    const [low,high]=[luminance(ink),luminance(bg)].sort((a,b)=>a-b);
+    assert((high+.05)/(low+.05)>=4.5,'status text remains readable: '+kind);
+  }
+}
+console.log('LuCI palette: all status badges contrast in light and dark modes');
