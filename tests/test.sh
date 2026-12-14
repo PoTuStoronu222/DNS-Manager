@@ -412,7 +412,7 @@ const empty=read("query-log-empty");
 const search=read("query-log-search"), grouped=read("query-log-grouped"), hdpSearch=read("query-log-hdp-search");
 const devices=read("query-log-devices"), devOff=read("query-log-devices-disabled");
 if(devices.log_engine!=="dnscrypt" || devices.query_engine!=="dnsmasq" || devices.query_view!=="devices" ||
-   devices.query_status!=="enabled" || devices.query_log.split("\n").length!==2 || !devices.query_log.includes("192.168.1.2  ·  запросов: 2") ||
+   devices.query_status!=="enabled" || devices.query_log.split("\n").length!==4 || !devices.query_log.includes("192.168.1.2  ·  запросов: 2") ||
    !devices.query_log.includes("192.168.1.3") || devices.query_log.includes("sources.example") ||
    devOff.query_status!=="disabled" || devOff.query_log)process.exit(1);
 const sources=read("query-log-sources"), sourceRows=sources.query_log.split("\n");
