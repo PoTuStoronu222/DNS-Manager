@@ -6,7 +6,7 @@ if [ -t 0 ] && [ ! -t 1 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
     exec </dev/tty >/dev/tty 2>&1
 fi
 MANAGER_PATH="/usr/bin/dns-manager"
-VERSION="4.51.27"
+VERSION="4.51.28"
 # 3.86: make LuCI the primary interface and preserve external DNS on removal.
 # 3.85: revalidate Watchdog settings before recovery.
 # 3.84: cap DNS catalog test concurrency by total RAM on small routers.
@@ -2450,7 +2450,7 @@ slot_domains_apply() {
         release_mutation_lock
         return 1
     }
-    if [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null || true)" = dnscrypt-proxy2 ]; then
+    if { [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null || true)" = dnscrypt-proxy2 ] || [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null || true)" = dnsproxy ]; }; then
         SLOT_DOMAINS_ERROR="Правила слотов доступны только в HTTPS DNS Proxy."
         release_mutation_lock
         return 1
@@ -3298,7 +3298,7 @@ dnsmasq_slot_order_apply() {
         DNSMASQ_SLOT_ORDER_ERROR="Неверный порядок слотов DNS."; return 1;
     }
     acquire_mutation_lock || { DNSMASQ_SLOT_ORDER_ERROR="Другая операция DNS Manager уже выполняется."; return 1; }
-    if ! load_config || [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null || true)" = dnscrypt-proxy2 ]; then
+    if ! load_config || { [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null || true)" = dnscrypt-proxy2 ] || [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null || true)" = dnsproxy ]; }; then
         DNSMASQ_SLOT_ORDER_ERROR="Порядок слотов доступен только для HTTPS DNS Proxy."
         release_mutation_lock; return 1
     fi
@@ -3370,7 +3370,7 @@ dnsmasq_query_mode_apply() {
     DNSMASQ_MODE_ERROR=""
     case "$target" in parallel|ordered) ;; *) DNSMASQ_MODE_ERROR="Неизвестный режим опроса."; return 1;; esac
     acquire_mutation_lock || { DNSMASQ_MODE_ERROR="Другая операция DNS Manager уже выполняется."; return 1; }
-    if ! load_config || [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null || true)" = dnscrypt-proxy2 ]; then
+    if ! load_config || { [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null || true)" = dnscrypt-proxy2 ] || [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null || true)" = dnsproxy ]; }; then
         DNSMASQ_MODE_ERROR="Настройка доступна только для HTTPS DNS Proxy."
         release_mutation_lock; return 1
     fi
@@ -5839,6 +5839,9 @@ uninstall_manager_impl() {
     if [ -f /etc/hotplug.d/iface/95-dns-manager-regional ] && grep -Fqx '# DNS_MANAGER_REGIONAL_HOOK=1' /etc/hotplug.d/iface/95-dns-manager-regional; then
         rm -f /etc/hotplug.d/iface/95-dns-manager-regional || { release_mutation_lock; return 1; }
     fi
+    if [ -f /etc/init.d/dns-manager-dnsproxy ] && grep -Fqx '# DNS_MANAGER_DNSPROXY_SERVICE=1' /etc/init.d/dns-manager-dnsproxy; then
+        rm -f /etc/init.d/dns-manager-dnsproxy || { release_mutation_lock; return 1; }
+    fi
     if [ -f /etc/init.d/dns-manager-regional ] && grep -Fqx '# DNS_MANAGER_REGIONAL_SERVICE=1' /etc/init.d/dns-manager-regional; then
         /etc/init.d/dns-manager-regional stop >/dev/null 2>&1 || true
         /etc/init.d/dns-manager-regional disable >/dev/null 2>&1 || true
@@ -6884,6 +6887,7 @@ regional_reconcile_with_canaries() {
     uci commit dhcp || return 1
 }
 regional_refresh_provider() {
+    [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null || true)" != dnsproxy ] || return 0
     local _new _old _rc _sec _actual _expected _canaries _servers
     acquire_mutation_lock || return 1
     load_config || { release_mutation_lock; return 1; }

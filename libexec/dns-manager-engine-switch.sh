@@ -5,7 +5,7 @@ set -e
 target=${1:-}
 mode=${2:-verify}
 case "$mode" in verify|setup) ;; *) exit 2;; esac
-case "$target" in https-dns-proxy|dnscrypt-proxy2) ;; *) exit 2;; esac
+case "$target" in dnsproxy) [ "$mode" = verify ] || exit 2;; https-dns-proxy|dnscrypt-proxy2) ;; *) exit 2;; esac
 manager=${DNS_MANAGER_MANAGER:-/usr/bin/dns-manager}
 helpers=${DNS_MANAGER_DNSCRYPT_HELPERS:-/usr/lib/dns-manager-luci/dnscrypt}
 runtime=${DNS_MANAGER_DNSCRYPT_RUNTIME_DIR:-/var/run/dns-manager-luci}
@@ -18,6 +18,7 @@ exec >>"$job_dir/output" 2>&1 </dev/null
 printf 'pid=%s\n' "$$" >> "$job_dir/state"
 token=$(awk '{print $22}' "/proc/$$/stat" 2>/dev/null || true)
 [ -z "$token" ] || printf 'pid_start=%s\n' "$token" >> "$job_dir/state"
+dp_reapply=0
 locked=0
 changed=0
 success=0
@@ -40,7 +41,7 @@ switch_snapshot() {
     : > "$snapshot/manifest" || return 1
     : > "$snapshot/services" || return 1
     local f seq=0 present service enabled running
-    for f in /etc/config/dhcp /etc/config/firewall /etc/config/https-dns-proxy /etc/config/dns-manager \
+    for f in "$config_dir/dnsproxy.pool" "$init_dir/dns-manager-dnsproxy" /etc/config/dhcp /etc/config/firewall /etc/config/https-dns-proxy /etc/config/dns-manager \
         "${CONFIG_FILE:-$config_dir/manager.conf}" "${OWNERSHIP:-$config_dir/ownership.conf}" "$engine_file" \
         "$config_dir/dnscrypt-profile.state" "$config_dir/device-dns.conf" "$config_dir/device-dns-default.conf" \
         "$config_dir/dns-custom-catalog.conf" /etc/dns-manager/device-dns/redirects.nft \
@@ -59,7 +60,10 @@ switch_snapshot() {
         printf '%s|%s|%s\n' "$f" "$seq" "$present" >> "$snapshot/manifest" || return 1
     done
     for service in https-dns-proxy dnscrypt-proxy dns-manager-dnscrypt dns-manager-device-dns \
-        dns-watchdog dns-manager-watchdog dns-manager-regional; do
+        dns-watchdog dns-manager-watchdog dns-manager-regional dns-manager-dnsproxy; do
+        if [ "$service" = dns-manager-dnsproxy ]; then
+            grep -Fqx '# DNS_MANAGER_DNSPROXY_SERVICE=1' "$init_dir/$service" 2>/dev/null || continue
+        fi
         enabled=0; running=0
         if [ -x "$init_dir/$service" ]; then
             "$init_dir/$service" enabled >/dev/null 2>&1 && enabled=1
@@ -83,6 +87,16 @@ switch_restore_file() {
 }
 switch_restore_previous() {
     local f seq present service enabled running rc=0 dhcp_seq='' dhcp_present=0
+    if [ "$dp_reapply" = 1 ]; then
+        # A pool edit never touches firewall, DHCP, the old engine, or device rules.
+        "$dp_init" stop >/dev/null 2>&1 || :
+        while IFS='|' read -r f seq present; do
+            case "$f" in "$dp_pool"|"$dp_init") switch_restore_file "$f" "$seq" "$present" || rc=1;; esac
+        done < "$snapshot/manifest"
+        "$dp_init" enable >/dev/null 2>&1 && "$dp_init" start >/dev/null 2>&1 &&
+            dp_ready 15353 && dp_query 53 example.com +notcp || rc=1
+        return "$rc"
+    fi
     sh "$helpers/dns-manager-engine-services.sh" quiesce "$target" || rc=1
     # Keep any uncommitted LuCI edits intact. Do not silently commit/revert them.
     switch_pending_check || rc=1
@@ -106,6 +120,9 @@ switch_restore_previous() {
 }
 cleanup() {
     trap - EXIT HUP INT TERM
+    if [ "$target" = dnsproxy ]; then
+        if command -v dp_clean >/dev/null; then dp_clean; else rm -f "$job_dir/dnsproxy.request"; fi
+    fi
     if [ "$success" != 1 ]; then
         [ -z "$install_error" ] || switch_reason="$install_error"
         echo "$switch_reason"
@@ -183,7 +200,13 @@ preflight_readonly >/dev/null 2>&1 && init_dirs >/dev/null 2>&1 && load_config >
 command -v local_dns_query_ok >/dev/null 2>&1 || { echo 'DNS Manager не может проверить ответ локального DNS.'; exit 1; }
 acquire_mutation_lock || { switch_reason='Другая операция DNS Manager уже выполняется.'; exit 1; }
 locked=1
-if [ "$target" = dnscrypt-proxy2 ]; then
+if [ "$target" = dnsproxy ]; then
+    package=dnsproxy; executable=/usr/bin/dnsproxy
+    . "$helpers/dns-manager-dnsproxy.sh" || exit 1
+    switch_pending_check || exit 1
+    dp_preflight || exit 1
+    if [ "$(cat "$engine_file" 2>/dev/null || :)" = dnsproxy ]; then dp_reapply=1; fi
+elif [ "$target" = dnscrypt-proxy2 ]; then
     package=dnscrypt-proxy2; executable=${DNS_MANAGER_DNSCRYPT_BIN:-/usr/sbin/dnscrypt-proxy}
 else
     package=https-dns-proxy; executable=${DNS_MANAGER_HDP_BIN:-/usr/sbin/https-dns-proxy}
@@ -248,6 +271,14 @@ fi
 if [ "$target" = dnscrypt-proxy2 ] && [ "$(uci -q get dns-manager.global.hdp_query_log 2>/dev/null || :)" = 1 ]; then
     sh /usr/lib/dns-manager-luci/backend.sh hdp_query_cleanup || { echo 'Не удалось выключить журнал запросов dnsmasq.'; exit 1; }
 fi
+if [ "$dp_reapply" = 1 ]; then
+    "$dp_init" stop || exit 1
+    for wait_i in 1 2 3 4 5; do
+        [ -n "$(dp_pid || :)" ] || break
+        sleep 1
+    done
+    [ -z "$(dp_pid || :)" ] || exit 1
+else
 . "$helpers/dns-manager-watchdog-common.sh" || exit 1
 dns_manager_stop_watchdog || { echo 'Не удалось остановить DNS Watchdog.'; exit 1; }
 # Old failure counts and candidate history must not survive a clean engine switch.
@@ -263,14 +294,18 @@ sh "$helpers/dns-manager-engine-services.sh" quiesce "$target" || exit 1
 UNINSTALL_DEFER_PROXY_RESTART=1
 rollback_hdp_targeted || exit 1
 unset UNINSTALL_DEFER_PROXY_RESTART
-echo 'Восстанавливаю стандартный DNS.'
-sh "$helpers/dns-manager-dnscrypt-dnsmasq.sh" clean 5053 || exit 1
+if [ "$target" != dnsproxy ]; then
+    echo 'Восстанавливаю стандартный DNS.'
+    sh "$helpers/dns-manager-dnscrypt-dnsmasq.sh" clean 5053 || exit 1
+fi
 SLOT_1_DOMAINS=''; SLOT_2_DOMAINS=''; SLOT_3_DOMAINS=''; SLOT_4_DOMAINS=''; SLOT_5_DOMAINS=''; SLOT_6_DOMAINS=''
 REGIONAL_SAVED_ID=''; FORCE_DOH=0; BLOCK_EXTERNAL_DNS=0
 clear_dns_core_runtime_state || exit 1
 # Completed profile jobs belong to the old engine after the DNS reset.
 rm -f "$(dirname "$job_dir")/profile/state" "$(dirname "$job_dir")/profile/output" || exit 1
 rm -f "$config_dir/dnscrypt-profile.state" || exit 1
+fi
+if [ "$target" = dnsproxy ] && [ ! -x "$executable" ]; then exit 1; fi
 if [ ! -x "$executable" ]; then
     echo "Устанавливаю $package."
     if [ "$target" = https-dns-proxy ]; then
@@ -312,6 +347,8 @@ if [ "$target" = dnscrypt-proxy2 ]; then
 fi
 if [ "$mode" = setup ]; then
     switch_outcome='Движок выбран для настройки. Пока работает обычный DNS без шифрования.'
+elif [ "$target" = dnsproxy ]; then
+    dp_start || exit 1
 elif [ "$target" = dnscrypt-proxy2 ]; then
     echo 'Запускаю DNSCrypt и проверяю DNS.'
     bootstrap=$(printf '%s' "$BOOTSTRAP_DNS" | tr ',' '\n' | awk 'NF {if(n++) printf ","; printf "%s", $0; if(n==3) exit}')
@@ -358,6 +395,12 @@ else
         exit 1
     }
 fi
+if [ "$dp_reapply" = 1 ]; then
+    switch_outcome='Набор dnsproxy применён. DNS роутера отвечает.'
+    echo "$switch_outcome"
+    success=1
+    exit 0
+fi
 # Persist the selection in UCI as well as the existing dispatch marker. Refuse
 # to commit somebody else's pending changes to this package.
 engine_uci=${DNS_MANAGER_ENGINE_UCI_CONFIG:-/etc/config/dns-manager}
@@ -392,6 +435,13 @@ if [ "$mode" = setup ]; then
     echo "$switch_outcome"
 else
     switch_outcome='Контрольный DNS-запрос прошёл.'
-    echo 'Движок переключён. Выберите DNS-профиль.'
+    if [ "$target" = dnsproxy ]; then
+        echo 'Набор dnsproxy применён. DNS роутера отвечает.'
+    else
+        if grep -Fqx '# DNS_MANAGER_DNSPROXY_SERVICE=1' "$init_dir/dns-manager-dnsproxy" 2>/dev/null; then
+            rm -f "$config_dir/dnsproxy.pool" "$init_dir/dns-manager-dnsproxy" || exit 1
+        fi
+        echo 'Движок переключён. Выберите DNS-профиль.'
+    fi
 fi
 success=1

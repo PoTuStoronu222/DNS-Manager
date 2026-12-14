@@ -110,7 +110,8 @@ const panel = {innerHTML:'', children:[], appendChild(node) { this.children.push
 const uninstall = {innerHTML:'', children:[], appendChild(node) { this.children.push(node); }};
 ctx.renderDoH({querySelector: id => id === '#dm-doh' ? panel : uninstall}, {engine_installed:0, slots:[], doh_instances:[]});
 const choices=panel.children[0].children[1].text;
-assert.equal(choices.length, 2);
+assert.equal(choices.length, 3);
+assert.equal(choices[2].text[0].text[1].text, 'Настроить');
 assert.equal(choices[0].text[0].text[1].text, 'Установить');
 assert.equal(choices[1].text[0].text[1].text, 'Установить');
 assert.equal(panel.children.length, 1);

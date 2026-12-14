@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.192
+# Version: 3.30.193
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.192"
+VERSION="3.30.193"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -1053,7 +1053,7 @@ initdir=${DNS_MANAGER_INIT_DIR:-/etc/init.d}
 action=${1:-}
 engine=${2:-}
 case "$action:$engine" in
-    quiesce:https-dns-proxy|quiesce:dnscrypt-proxy2|start:https-dns-proxy|start:dnscrypt-proxy2) ;;
+    quiesce:dnsproxy|start:dnsproxy|quiesce:https-dns-proxy|quiesce:dnscrypt-proxy2|start:https-dns-proxy|start:dnscrypt-proxy2) ;;
     *) printf '%s\n' 'Expected quiesce|start and https-dns-proxy|dnscrypt-proxy2' >&2; exit 2 ;;
 esac
 
@@ -1110,7 +1110,11 @@ stop_disable() {
 
 if [ "$action" = quiesce ]; then
     # The package may auto-start its own service during installation.
-    for service in https-dns-proxy dnscrypt-proxy dns-manager-dnscrypt; do
+    for service in https-dns-proxy dnscrypt-proxy dns-manager-dnscrypt dns-manager-dnsproxy; do
+    if [ "$service" = dns-manager-dnsproxy ]; then
+        [ -e "$initdir/$service" ] || continue
+        grep -Fqx '# DNS_MANAGER_DNSPROXY_SERVICE=1' "$initdir/$service" || continue
+    fi
         stop_disable "$service" || exit 1
     done
     exit 0
@@ -1119,11 +1123,17 @@ fi
 case "$engine" in
     https-dns-proxy) target=https-dns-proxy ;;
     dnscrypt-proxy2) target=dnscrypt-proxy ;;
+    dnsproxy) target=dns-manager-dnsproxy
+        grep -Fqx '# DNS_MANAGER_DNSPROXY_SERVICE=1' "$initdir/$target" || exit 1 ;;
 esac
 
 # Never knowingly start a second manager while another service is enabled or
 # running. The caller must have restored DNS and performed quiesce first.
-for service in https-dns-proxy dnscrypt-proxy dns-manager-dnscrypt; do
+for service in https-dns-proxy dnscrypt-proxy dns-manager-dnscrypt dns-manager-dnsproxy; do
+    if [ "$service" = dns-manager-dnsproxy ]; then
+        [ -e "$initdir/$service" ] || continue
+        grep -Fqx '# DNS_MANAGER_DNSPROXY_SERVICE=1' "$initdir/$service" || continue
+    fi
     [ "$service" = "$target" ] && continue
     script="$initdir/$service"
     if { [ -x "$script" ] && "$script" enabled >/dev/null 2>&1; } || ! service_absent "$service"; then
@@ -1171,7 +1181,7 @@ printf 'Service did not become ready: %s\n' "$target" >&2
 exit 1
 EOF_DNSCRYPT_ASSET_8
     fetch_installer_source "$_dc_stage/backend-dnscrypt.sh" "$SOURCE_BASE/libexec/backend-dnscrypt.sh" || { err "Не удалось скачать backend DNSCrypt из выбранного источника."; return 1; }
-    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "30ec59a89bc17dc629764e92992b3ce8a0e4fb1b1eb1a1c8ad49b2f22f22ec85" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
+    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "2f80b562e5f54d9918a808e987c23ee40864525d647a4e0e27b4221985106fc9" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
     cat > "$_dc_stage/dns-manager-device-detach.sh" <<'EOF_DNSCRYPT_ASSET_10'
 #!/bin/sh
 # Detach the Manager-owned per-device redirect before stopping its listeners.
@@ -1259,7 +1269,7 @@ set -e
 target=${1:-}
 mode=${2:-verify}
 case "$mode" in verify|setup) ;; *) exit 2;; esac
-case "$target" in https-dns-proxy|dnscrypt-proxy2) ;; *) exit 2;; esac
+case "$target" in dnsproxy) [ "$mode" = verify ] || exit 2;; https-dns-proxy|dnscrypt-proxy2) ;; *) exit 2;; esac
 manager=${DNS_MANAGER_MANAGER:-/usr/bin/dns-manager}
 helpers=${DNS_MANAGER_DNSCRYPT_HELPERS:-/usr/lib/dns-manager-luci/dnscrypt}
 runtime=${DNS_MANAGER_DNSCRYPT_RUNTIME_DIR:-/var/run/dns-manager-luci}
@@ -1272,6 +1282,7 @@ exec >>"$job_dir/output" 2>&1 </dev/null
 printf 'pid=%s\n' "$$" >> "$job_dir/state"
 token=$(awk '{print $22}' "/proc/$$/stat" 2>/dev/null || true)
 [ -z "$token" ] || printf 'pid_start=%s\n' "$token" >> "$job_dir/state"
+dp_reapply=0
 locked=0
 changed=0
 success=0
@@ -1294,7 +1305,7 @@ switch_snapshot() {
     : > "$snapshot/manifest" || return 1
     : > "$snapshot/services" || return 1
     local f seq=0 present service enabled running
-    for f in /etc/config/dhcp /etc/config/firewall /etc/config/https-dns-proxy /etc/config/dns-manager \
+    for f in "$config_dir/dnsproxy.pool" "$init_dir/dns-manager-dnsproxy" /etc/config/dhcp /etc/config/firewall /etc/config/https-dns-proxy /etc/config/dns-manager \
         "${CONFIG_FILE:-$config_dir/manager.conf}" "${OWNERSHIP:-$config_dir/ownership.conf}" "$engine_file" \
         "$config_dir/dnscrypt-profile.state" "$config_dir/device-dns.conf" "$config_dir/device-dns-default.conf" \
         "$config_dir/dns-custom-catalog.conf" /etc/dns-manager/device-dns/redirects.nft \
@@ -1313,7 +1324,10 @@ switch_snapshot() {
         printf '%s|%s|%s\n' "$f" "$seq" "$present" >> "$snapshot/manifest" || return 1
     done
     for service in https-dns-proxy dnscrypt-proxy dns-manager-dnscrypt dns-manager-device-dns \
-        dns-watchdog dns-manager-watchdog dns-manager-regional; do
+        dns-watchdog dns-manager-watchdog dns-manager-regional dns-manager-dnsproxy; do
+        if [ "$service" = dns-manager-dnsproxy ]; then
+            grep -Fqx '# DNS_MANAGER_DNSPROXY_SERVICE=1' "$init_dir/$service" 2>/dev/null || continue
+        fi
         enabled=0; running=0
         if [ -x "$init_dir/$service" ]; then
             "$init_dir/$service" enabled >/dev/null 2>&1 && enabled=1
@@ -1337,6 +1351,16 @@ switch_restore_file() {
 }
 switch_restore_previous() {
     local f seq present service enabled running rc=0 dhcp_seq='' dhcp_present=0
+    if [ "$dp_reapply" = 1 ]; then
+        # A pool edit never touches firewall, DHCP, the old engine, or device rules.
+        "$dp_init" stop >/dev/null 2>&1 || :
+        while IFS='|' read -r f seq present; do
+            case "$f" in "$dp_pool"|"$dp_init") switch_restore_file "$f" "$seq" "$present" || rc=1;; esac
+        done < "$snapshot/manifest"
+        "$dp_init" enable >/dev/null 2>&1 && "$dp_init" start >/dev/null 2>&1 &&
+            dp_ready 15353 && dp_query 53 example.com +notcp || rc=1
+        return "$rc"
+    fi
     sh "$helpers/dns-manager-engine-services.sh" quiesce "$target" || rc=1
     # Keep any uncommitted LuCI edits intact. Do not silently commit/revert them.
     switch_pending_check || rc=1
@@ -1360,6 +1384,9 @@ switch_restore_previous() {
 }
 cleanup() {
     trap - EXIT HUP INT TERM
+    if [ "$target" = dnsproxy ]; then
+        if command -v dp_clean >/dev/null; then dp_clean; else rm -f "$job_dir/dnsproxy.request"; fi
+    fi
     if [ "$success" != 1 ]; then
         [ -z "$install_error" ] || switch_reason="$install_error"
         echo "$switch_reason"
@@ -1437,7 +1464,13 @@ preflight_readonly >/dev/null 2>&1 && init_dirs >/dev/null 2>&1 && load_config >
 command -v local_dns_query_ok >/dev/null 2>&1 || { echo 'DNS Manager не может проверить ответ локального DNS.'; exit 1; }
 acquire_mutation_lock || { switch_reason='Другая операция DNS Manager уже выполняется.'; exit 1; }
 locked=1
-if [ "$target" = dnscrypt-proxy2 ]; then
+if [ "$target" = dnsproxy ]; then
+    package=dnsproxy; executable=/usr/bin/dnsproxy
+    . "$helpers/dns-manager-dnsproxy.sh" || exit 1
+    switch_pending_check || exit 1
+    dp_preflight || exit 1
+    if [ "$(cat "$engine_file" 2>/dev/null || :)" = dnsproxy ]; then dp_reapply=1; fi
+elif [ "$target" = dnscrypt-proxy2 ]; then
     package=dnscrypt-proxy2; executable=${DNS_MANAGER_DNSCRYPT_BIN:-/usr/sbin/dnscrypt-proxy}
 else
     package=https-dns-proxy; executable=${DNS_MANAGER_HDP_BIN:-/usr/sbin/https-dns-proxy}
@@ -1502,6 +1535,14 @@ fi
 if [ "$target" = dnscrypt-proxy2 ] && [ "$(uci -q get dns-manager.global.hdp_query_log 2>/dev/null || :)" = 1 ]; then
     sh /usr/lib/dns-manager-luci/backend.sh hdp_query_cleanup || { echo 'Не удалось выключить журнал запросов dnsmasq.'; exit 1; }
 fi
+if [ "$dp_reapply" = 1 ]; then
+    "$dp_init" stop || exit 1
+    for wait_i in 1 2 3 4 5; do
+        [ -n "$(dp_pid || :)" ] || break
+        sleep 1
+    done
+    [ -z "$(dp_pid || :)" ] || exit 1
+else
 . "$helpers/dns-manager-watchdog-common.sh" || exit 1
 dns_manager_stop_watchdog || { echo 'Не удалось остановить DNS Watchdog.'; exit 1; }
 # Old failure counts and candidate history must not survive a clean engine switch.
@@ -1517,14 +1558,18 @@ sh "$helpers/dns-manager-engine-services.sh" quiesce "$target" || exit 1
 UNINSTALL_DEFER_PROXY_RESTART=1
 rollback_hdp_targeted || exit 1
 unset UNINSTALL_DEFER_PROXY_RESTART
-echo 'Восстанавливаю стандартный DNS.'
-sh "$helpers/dns-manager-dnscrypt-dnsmasq.sh" clean 5053 || exit 1
+if [ "$target" != dnsproxy ]; then
+    echo 'Восстанавливаю стандартный DNS.'
+    sh "$helpers/dns-manager-dnscrypt-dnsmasq.sh" clean 5053 || exit 1
+fi
 SLOT_1_DOMAINS=''; SLOT_2_DOMAINS=''; SLOT_3_DOMAINS=''; SLOT_4_DOMAINS=''; SLOT_5_DOMAINS=''; SLOT_6_DOMAINS=''
 REGIONAL_SAVED_ID=''; FORCE_DOH=0; BLOCK_EXTERNAL_DNS=0
 clear_dns_core_runtime_state || exit 1
 # Completed profile jobs belong to the old engine after the DNS reset.
 rm -f "$(dirname "$job_dir")/profile/state" "$(dirname "$job_dir")/profile/output" || exit 1
 rm -f "$config_dir/dnscrypt-profile.state" || exit 1
+fi
+if [ "$target" = dnsproxy ] && [ ! -x "$executable" ]; then exit 1; fi
 if [ ! -x "$executable" ]; then
     echo "Устанавливаю $package."
     if [ "$target" = https-dns-proxy ]; then
@@ -1566,6 +1611,8 @@ if [ "$target" = dnscrypt-proxy2 ]; then
 fi
 if [ "$mode" = setup ]; then
     switch_outcome='Движок выбран для настройки. Пока работает обычный DNS без шифрования.'
+elif [ "$target" = dnsproxy ]; then
+    dp_start || exit 1
 elif [ "$target" = dnscrypt-proxy2 ]; then
     echo 'Запускаю DNSCrypt и проверяю DNS.'
     bootstrap=$(printf '%s' "$BOOTSTRAP_DNS" | tr ',' '\n' | awk 'NF {if(n++) printf ","; printf "%s", $0; if(n==3) exit}')
@@ -1612,6 +1659,12 @@ else
         exit 1
     }
 fi
+if [ "$dp_reapply" = 1 ]; then
+    switch_outcome='Набор dnsproxy применён. DNS роутера отвечает.'
+    echo "$switch_outcome"
+    success=1
+    exit 0
+fi
 # Persist the selection in UCI as well as the existing dispatch marker. Refuse
 # to commit somebody else's pending changes to this package.
 engine_uci=${DNS_MANAGER_ENGINE_UCI_CONFIG:-/etc/config/dns-manager}
@@ -1646,7 +1699,14 @@ if [ "$mode" = setup ]; then
     echo "$switch_outcome"
 else
     switch_outcome='Контрольный DNS-запрос прошёл.'
-    echo 'Движок переключён. Выберите DNS-профиль.'
+    if [ "$target" = dnsproxy ]; then
+        echo 'Набор dnsproxy применён. DNS роутера отвечает.'
+    else
+        if grep -Fqx '# DNS_MANAGER_DNSPROXY_SERVICE=1' "$init_dir/dns-manager-dnsproxy" 2>/dev/null; then
+            rm -f "$config_dir/dnsproxy.pool" "$init_dir/dns-manager-dnsproxy" || exit 1
+        fi
+        echo 'Движок переключён. Выберите DNS-профиль.'
+    fi
 fi
 success=1
 EOF_DNSCRYPT_ASSET_11
@@ -1966,8 +2026,183 @@ awk -F'|' '/^#/ {print; next} !seen[$5]++ && !ids[$1]++ {print}' "$tmp/catalog" 
 chmod 600 "$tmp/final"
 mv -f "$tmp/final" "$config/dnscrypt-native-catalog.conf"
 EOF_DNSCRYPT_UPDATE
+    cat > "$_dc_stage/dns-manager-dnsproxy.init" <<'EOF_DP_INIT'
+#!/bin/sh /etc/rc.common
+# DNS_MANAGER_DNSPROXY_SERVICE=1
+USE_PROCD=1
+START=95
+STOP=10
+CFG=/etc/dns-manager/config/dnsproxy.pool
+
+boot() {
+    [ "$(uci -q get dns-manager.global.active_engine)" = dnsproxy ] || return 0
+    start "$@"
+}
+
+start_service() {
+    [ -s "$CFG" ] && [ -x /usr/bin/dnsproxy ] || return 1
+    local tag value count=0 boot=0
+    set -- /usr/bin/dnsproxy -l 127.0.0.1 -p 15353 --timeout=4s --max-go-routines=32
+    while IFS='|' read -r tag value; do
+        case "$tag" in
+            server) count=$((count+1)); set -- "$@" -u "$value" ;;
+            bootstrap) boot=$((boot+1)); set -- "$@" -b "$value" ;;
+            mode) case "$value" in parallel|load_balance) set -- "$@" "--upstream-mode=$value";; *) return 1;; esac ;;
+            profile) : ;;
+            *) return 1 ;;
+        esac
+    done < "$CFG"
+    [ "$count" -ge 1 ] && [ "$count" -le 6 ] && [ "$boot" -ge 1 ] && [ "$boot" -le 3 ] || return 1
+    procd_open_instance manager
+    procd_set_param command "$@" --hosts-file-enabled=false
+    procd_set_param user nobody
+    procd_set_param env GOMAXPROCS=2 GOMEMLIMIT=24MiB
+    procd_set_param file "$CFG"
+    procd_set_param respawn 3600 5 5
+    procd_close_instance
+}
+EOF_DP_INIT
+    cat > "$_dc_stage/dns-manager-dnsproxy.sh" <<'EOF_DP_LIB'
+#!/bin/sh
+# Sourced by the engine transaction. Only the Manager-owned service is changed.
+dp_pool="$config_dir/dnsproxy.pool"
+dp_init="$init_dir/dns-manager-dnsproxy"
+dp_request="$job_dir/dnsproxy.request"
+dp_tmp=''
+dp_child=''
+dp_clean() {
+    if [ -n "$dp_child" ]; then
+        kill "$dp_child" 2>/dev/null || :
+        wait "$dp_child" 2>/dev/null || :
+        dp_child=''
+    fi
+    [ -z "$dp_tmp" ] || rm -f "$dp_tmp"
+    rm -f "$dp_request"
+}
+dp_own() {
+    local pid="$1" port="$2" hex proto node fd found
+    case "$pid" in ''|*[!0-9]*) return 1;; esac
+    [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$executable" ] || return 1
+    hex="$(printf '%04X' "$port")"
+    for proto in tcp udp; do
+        node="$(awk -v a="0100007F:$hex" '$2==a && $10>0 {print $10; exit}' "/proc/net/$proto")"
+        [ -n "$node" ] || return 1
+        found=0
+        for fd in /proc/"$pid"/fd/*; do
+            if [ "$(readlink "$fd" 2>/dev/null)" = "socket:[$node]" ]; then found=1; break; fi
+        done
+        [ "$found" = 1 ] || return 1
+    done
+}
+dp_query() {
+    local port="$1" name="$2" tcp="$3"
+    dig -r +nosearch +noedns +time=5 +tries=1 "$tcp" @127.0.0.1 -p "$port" "$name" A 2>/dev/null |
+        awk -v name="$name." '/status: NOERROR[, ]/{ok=1} $1==name && $3=="IN" && $4=="A" && $5~/^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$/ && $5!="0.0.0.0"{hit=1} END{exit !(ok&&hit)}'
+}
+dp_pid() {
+    ubus -t 3 call service list '{"name":"dns-manager-dnsproxy"}' 2>/dev/null |
+        jsonfilter -e "@['dns-manager-dnsproxy'].instances.manager.pid" 2>/dev/null
+}
+dp_ready() {
+    local i=0 pid port="$1"
+    while [ "$i" -lt 5 ]; do
+        if [ "$port" = 15354 ]; then pid="$dp_child"; else pid="$(dp_pid || :)"; fi
+        if dp_own "$pid" "$port"; then
+            dp_query "$port" example.org +notcp && dp_query "$port" example.net +tcp && dp_own "$pid" "$port"
+            return $?
+        fi
+        i=$((i+1)); sleep 1
+    done
+    return 1
+}
+dp_preflight() {
+    local auth mode_line profile_line servers bootstrap ip count=0 key entry old expected
+    switch_reason='Не удалось проверить настройки dnsproxy.'
+    [ -r "$dp_request" ] && [ ! -L "$dp_request" ] || return 1
+    [ ! -L "$dp_pool" ] && [ ! -L "$dp_init" ] || return 1
+    if [ -e "$dp_init" ] && ! grep -Fxq '# DNS_MANAGER_DNSPROXY_SERVICE=1' "$dp_init"; then return 1; fi
+    if [ -e "$dp_pool" ] && [ ! -f "$dp_init" ]; then return 1; fi
+    if [ -x "$init_dir/dnsproxy" ] && { "$init_dir/dnsproxy" running >/dev/null 2>&1 || [ "$(uci -q get dnsproxy.global.enabled || :)" = 1 ]; }; then
+        switch_reason='Не удалось начать: уже настроена отдельная служба dnsproxy. Её настройки не изменены.'
+        return 1
+    fi
+    [ -x "$executable" ] && command -v dig >/dev/null && id nobody >/dev/null 2>&1 || {
+        switch_reason='Не удалось запустить dnsproxy. Нужны пакеты dnsproxy, bind-dig и системный пользователь nobody.'
+        return 1
+    }
+    awk '/^MemAvailable:/{ok=$2>=36000} END{exit !ok}' /proc/meminfo || {
+        switch_reason='Не удалось начать: мало доступной памяти. Текущий DNS не менялся.'; return 1
+    }
+    exec 8>"$runtime/upstream-probe.lock" || return 1
+    flock -n 8 || { switch_reason='Другая операция проверки DNS уже выполняется.'; return 1; }
+    old="$(cat "$engine_file" 2>/dev/null || printf '%s' https-dns-proxy)"
+    expected="$(sed -n '1p' "$dp_request")"
+    if [ "$old" = dnsproxy ]; then old="$(sha256sum "$dp_pool" | cut -d' ' -f1)"; fi
+    if [ "$(cat "$engine_file" 2>/dev/null || :)" = dnsproxy ]; then
+        [ -x "$dp_init" ] && [ -f "$dp_pool" ] &&
+            [ "$(uci -q get 'dhcp.@dnsmasq[0].noresolv')" = 1 ] &&
+            [ "$(uci -q get 'dhcp.@dnsmasq[0].server')" = '127.0.0.1#15353' ] || {
+            switch_reason='Не удалось применить: настройки DNS изменены вне менеджера.'; return 1; }
+    fi
+    [ "$old" = "$expected" ] || { switch_reason='Не удалось применить: настройки уже изменены. Обновите страницу.'; return 1; }
+    mode_line="$(sed -n '2p' "$dp_request")"
+    case "$mode_line" in parallel|load_balance) ;; *) return 1;; esac
+    profile_line="$(sed -n '3p' "$dp_request")"
+    case "$profile_line" in
+        custom) servers="$(sed '1,3d' "$dp_request" | "$helpers/../backend.sh" dnsproxy_normalize)" || return 1 ;;
+        bypass|clean|security|privacy|adblock|family)
+            servers="$(awk -F'|' -v c="$profile_line" '$2==c && $5~/^https:\/\// && !seen[$5]++ {print $5; if(++n==6)exit}' "$config_dir/dns-catalog.conf" | "$helpers/../backend.sh" dnsproxy_normalize)" || {
+                switch_reason='Не удалось найти серверы этого профиля в каталоге DoH.'; return 1; } ;;
+        *) return 1;;
+    esac
+    umask 077
+    dp_tmp="$(mktemp "$runtime/dnsproxy-candidate.XXXXXX")" || return 1
+    printf 'mode|%s\nprofile|%s\n%s\n' "$mode_line" "$profile_line" "$servers" > "$dp_tmp" || return 1
+    bootstrap="$(printf '%s' "$BOOTSTRAP_DNS" | tr ',' '\n' | awk 'NF && !seen[$0]++ {print; if(++n==3)exit}')"
+    while IFS= read -r ip; do
+        case "$ip" in ''|*[!0-9a-fA-F.:]*|127.*|::1|0.0.0.0|::) return 1;; esac
+        case "$ip" in *:*) ip="[$ip]";; esac
+        printf 'bootstrap|%s:53\n' "$ip" >> "$dp_tmp" || return 1
+        count=$((count+1))
+    done <<EOF_DP_BOOT
+$bootstrap
+EOF_DP_BOOT
+    [ "$count" -gt 0 ] || return 1
+    set -- "$executable" -l 127.0.0.1 -p 15354 --timeout=4s --max-go-routines=16 "--upstream-mode=$mode_line"
+    while IFS='|' read -r key entry; do
+        case "$key" in server) set -- "$@" -u "$entry";; bootstrap) set -- "$@" -b "$entry";; esac
+    done < "$dp_tmp"
+    printf 'phase=Проверка набора dnsproxy до переключения…\n' >> "$job_dir/state"
+    GOMAXPROCS=2 GOMEMLIMIT=24MiB "$@" --hosts-file-enabled=false </dev/null >/dev/null 2>&1 8>&- &
+    dp_child=$!
+    switch_reason='Не удалось проверить набор dnsproxy через UDP и TCP. Текущий DNS не менялся.'
+    dp_ready 15354 || return 1
+    kill "$dp_child" 2>/dev/null || :
+    wait "$dp_child" 2>/dev/null || :
+    dp_child=''
+    switch_reason='Не удалось применить набор dnsproxy.'
+}
+dp_install_file() {
+    local tmp
+    tmp="$(mktemp "$2.new.XXXXXX")" || return 1
+    if cat "$1" > "$tmp" && chmod "$3" "$tmp" && mv -f "$tmp" "$2"; then return 0; fi
+    rm -f "$tmp"; return 1
+}
+dp_start() {
+    dp_install_file "$helpers/dns-manager-dnsproxy.init" "$dp_init" 0755 || return 1
+    dp_install_file "$dp_tmp" "$dp_pool" 0600 || return 1
+    sh "$helpers/dns-manager-engine-services.sh" start dnsproxy || return 1
+    dp_ready 15353 || { switch_reason='Новый движок не ответил на локальном порту dnsproxy.'; return 1; }
+    if [ "$dp_reapply" != 1 ]; then
+        DNS_MANAGER_IGNORE_REGIONAL=1 sh "$helpers/dns-manager-dnscrypt-dnsmasq.sh" 15353 || return 1
+    fi
+    [ "$(uci -q get 'dhcp.@dnsmasq[0].noresolv')" = 1 ] &&
+        [ "$(uci -q get 'dhcp.@dnsmasq[0].server')" = '127.0.0.1#15353' ] &&
+        dp_own "$(dp_pid)" 15353 && dp_query 53 example.com +notcp && dp_query 53 example.net +tcp
+}
+EOF_DP_LIB
     sh -n "$_dc_stage/backend-dnscrypt.sh"
-    _dc_names="dns-manager-dnscrypt-source.sh dns-manager-dnscrypt-catalog-update.sh dns-manager-watchdog-common.sh dns-manager-doh-stamp.sh dns-manager-dnscrypt-config.sh dns-manager-dnscrypt-pool.sh dns-manager-dnscrypt-pool-apply.sh dns-manager-dnscrypt-profile.sh dns-manager-dnscrypt-profile-apply.sh dns-manager-dnscrypt-dnsmasq.sh dns-manager-engine-services.sh dns-manager-device-detach.sh dns-manager-engine-switch.sh dns-manager-dnscrypt.init"
+    _dc_names="dns-manager-dnscrypt-source.sh dns-manager-dnscrypt-catalog-update.sh dns-manager-watchdog-common.sh dns-manager-doh-stamp.sh dns-manager-dnscrypt-config.sh dns-manager-dnscrypt-pool.sh dns-manager-dnscrypt-pool-apply.sh dns-manager-dnscrypt-profile.sh dns-manager-dnscrypt-profile-apply.sh dns-manager-dnscrypt-dnsmasq.sh dns-manager-engine-services.sh dns-manager-device-detach.sh dns-manager-engine-switch.sh dns-manager-dnscrypt.init dns-manager-dnsproxy.sh dns-manager-dnsproxy.init"
     for _dc_name in $_dc_names; do
         sh -n "$_dc_stage/$_dc_name"
     done
@@ -2713,7 +2948,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.192"
+SELF_VERSION="3.30.193"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -3305,6 +3540,7 @@ component_update_check() {
 
     version_check_phase engine
     _engine_check_package=https-dns-proxy
+    [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null)" = dnsproxy ] && _engine_check_package=dnsproxy
     [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null)" = dnscrypt-proxy2 ] && _engine_check_package=dnscrypt-proxy2
     _hdp_installed="$(package_version "$_engine_check_package" 2>/dev/null || true)"
     _hdp_latest=""; _hdp_checked=0; _hdp_available=0; _hdp_error=""
@@ -4598,6 +4834,38 @@ advanced_upstream_parse() (
     [ "${#port}" -le 5 ] && [ "$port" -gt 0 ] && [ "$port" -le 65535 ] || return 1
     printf '%s|%s://%s:%s%s' "$scheme" "$scheme" "$normalized" "$port" "$suffix"
 )
+# Called only by the switch worker / RPC dispatcher. Persist canonical values,
+# not a shell command. No UCI, network, or service side effects.
+dnsproxy_normalize() (
+    local raw parsed addr n=0 seen='|' host proto key port
+    while IFS= read -r raw || [ -n "$raw" ]; do
+        [ -n "$raw" ] || continue
+        parsed="$(advanced_upstream_parse "$raw")" || return 1
+        proto=${parsed%%|*}; addr=${parsed#*|}
+        case "$proto" in
+            stamp)
+                # First 8 bits of the stamp: DNSCrypt (1), DoH (2), DoT (3)
+                # or DoQ (4). Reject relays, Oblivious and plain DNS stamps.
+                case "$addr" in sdns://A[QRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-]*|sdns://B[ABCDEFGHIJKLMNOP]*) ;; *) return 1;; esac ;;
+            *)
+                host=${addr#*://}; host=${host%%/*}; port=${host##*:}
+                host=${host%:*}; host=${host#\[}; host=${host%\]}
+                key="$(local_dns_ip_key "$host" 2>/dev/null || true)"
+                case "$key" in 4/127.*|6/0:0:0:0:0:0:0:1|6/0:0:0:0:0:ffff:7f*) return 1;; esac
+                case "$(printf '%s' "$host" | tr A-Z a-z)" in localhost|localhost.|*.localhost|*.localhost.) return 1;; esac
+                case "$proto:$port" in
+                    udp:53|tcp:53)
+                        # Avoid forwarding dnsmasq back to the router's own LAN IP.
+                        if command -v ip >/dev/null 2>&1 && ip route get "$host" 2>/dev/null | grep -q '^local '; then return 1; fi ;;
+                esac ;;
+        esac
+        case "$seen" in *"|$addr|"*) continue;; esac
+        seen="$seen$addr|"; n=$((n+1)); [ "$n" -le 6 ] || return 1
+        printf 'server|%s\n' "$addr"
+    done
+    [ "$n" -gt 0 ]
+)
+
 probe_upstream_owned_udp() {
     local proc="$1" port="$2" hex node fd
     hex="$(printf '%04X' "$port")"
@@ -4889,7 +5157,7 @@ page_meta_json() {
     _age="$(cfg_get TEST_RESULTS_MAX_AGE)"
     case "$_age" in ''|*[!0-9]*) _hours=6;; *) _hours=$((_age/3600)); [ "$_hours" -ge 1 ] || _hours=1;; esac
     _engine="$(cat /etc/dns-manager/config/dnscrypt-engine 2>/dev/null)"
-    [ "$_engine" = dnscrypt-proxy2 ] || _engine=https-dns-proxy
+    case "$_engine" in dnscrypt-proxy2|dnsproxy) ;; *) _engine=https-dns-proxy;; esac
     _native_status="$(cat "$RUNTIME_DIR/native-catalog-update.status" 2>/dev/null || true)"
     if [ "$_native_status" = running ]; then
         _native_pid="$(cat "$RUNTIME_DIR/native-catalog-update.pid" 2>/dev/null || true)"
@@ -5019,6 +5287,7 @@ doh_status_json() {
     fi
 
     printf '{"ok":true'; page_header_json
+    if [ -x /usr/bin/dnsproxy ] && command -v dig >/dev/null 2>&1; then printf ',"dnsproxy_available":1'; else printf ',"dnsproxy_available":0'; fi
     if command -v https-dns-proxy >/dev/null 2>&1; then printf ',"engine_installed":1'; else printf ',"engine_installed":0'; fi
     printf ',"doh_total":%s,"doh":' "$_doh_total"; json_quote "$([ "$_doh_running" -gt 0 ] && printf yes || printf no)"
     printf ',"force":'; json_quote "$_force"
@@ -5269,6 +5538,7 @@ status_json() {
         _catalog_avail="$(catalog_cached_update_available "$_catalog_avail" "$_catalog_checked" "$_catalog_latest" "$_catalog_latest_rev" "$_catalog_latest_total" "$(catalog_version)" "$(catalog_revision)" "$_cat_total")"
     fi
     _engine_package=https-dns-proxy
+    [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null)" = dnsproxy ] && _engine_package=dnsproxy
     [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null)" = dnscrypt-proxy2 ] && _engine_package=dnscrypt-proxy2
     _hdp_installed="$(package_version "$_engine_package" 2>/dev/null || true)"
     _hdp_latest="$(sed -n 's/^hdp_latest=//p' "$UPDATE_STATE" 2>/dev/null | head -n1)"
@@ -5327,6 +5597,7 @@ status_json() {
     _engine_running=0
     /etc/init.d/https-dns-proxy running >/dev/null 2>&1 && _engine_running=1 || true
     printf ',"engine_running":%s,"watchdog_cron_last_run":%s' "$_engine_running" "$_watchdog_cron_last_run"
+    if [ -x /usr/bin/dnsproxy ] && command -v dig >/dev/null 2>&1; then printf ',"dnsproxy_available":1'; else printf ',"dnsproxy_available":0'; fi
     if command -v https-dns-proxy >/dev/null 2>&1; then printf ',"engine_installed":1'; else printf ',"engine_installed":0'; fi
     printf ',"luci_version":'; json_quote "$_luciv"; printf ',"luci_latest_version":'; json_quote "$_luci_latest"
     printf ',"luci_update_available":%s,"luci_update_checked":%s,"luci_update_checked_at":%s' "$_luci_avail" "$_luci_checked" "$_luci_checked_at"
@@ -7268,7 +7539,7 @@ catalog_json() {
     [ -s "$CATALOG_FILE" ] || [ -s "$CUSTOM_CATALOG_FILE" ] || { json_error "Каталог DNS недоступен"; return; }
     _filtered="$TMP_ROOT/catalog-filtered.$$"; _paged="$TMP_ROOT/catalog-page.$$"; _regions="$TMP_ROOT/catalog-regions.$$"; : > "$_filtered"; : > "$_paged"; : > "$_regions"
     _native_catalog=''
-    if [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null)" = dnscrypt-proxy2 ]; then
+    if [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null)" = dnscrypt-proxy2 ] || [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null)" = dnsproxy ]; then
         _native_catalog="${CATALOG_FILE%/*}/dnscrypt-native-catalog.conf"
         [ -r "$_native_catalog" ] || _native_catalog=/usr/lib/dns-manager-luci/dnscrypt/dns-manager-dnscrypt-catalog.conf
     fi
@@ -8094,13 +8365,14 @@ multi_json() {
 test_json() { case "${RPC_METHOD:-}" in test_all) job_start_test_all;; test_page) job_start_test test_page "$(jget ids)";; test_current) job_start_test_current;; test_one) job_start_test_one "$(jget id)";; test_system) job_start_test_system;; *) json_error "Недопустимый метод проверки";; esac; }
 
 case "${1:-}" in
+    dnsproxy_normalize) dnsproxy_normalize;;
     hdp_query_cleanup) hdp_query_setting 0;;
     query_setting_locked) query_setting_locked "$2" "$3" "${4:-}" "${5:-}" "${6:-}";;
     worker) background_worker "$2";;
     mutation_worker) mutation_worker "$2" "$3" "$4";;
     test_worker) test_worker "$2" "$3";;
     list)
-        printf '{"probe_upstream":{"upstream":"String"},"diagnose_domain":{"domain":"String","qtype":"String"},"local_dns_records":{},"save_local_dns_record":{"name":"String","ip":"String","expected":"String","type":"String","target":"String"},"delete_local_dns_record":{"name":"String","ip":"String","type":"String","target":"String"},"status":{},"runtime":{"flow":0},"connectivity":{},"doh_status":{},"network_status":{"path":0},"lan_devices":{},"set_device_dns":{"mac":"String","slots":"String"},"set_cache":{"total":0,"ttl":0},"time_status":{},"page_meta":{},"catalog":{"category":"String","offset":0,"limit":0,"only_ok":0},"update_check":{"force":0},"update":{},"update_manager":{},"update_hdp":{},"update_catalog":{},"update_all":{},"update_background":{},"test_combined":{},"switch_engine":{"target_engine":"String","mode":"String"},"dnscrypt_test":{},"dnscrypt_latencies":{"ids":"String"},"dnscrypt_cancel":{},"test_page":{"ids":"String"},"test_page_cancel":{},"dnscrypt_log":{},"system_dns_test":{},"set_profile":{"profile":"String"},"set_regional":{"enabled":0},"reset_dns":{"mode":"String"},"uninstall":{},"uninstall_status":{},"set_slot":{"slot":"String","id":"String","expected":"String"},"set_slot_domains":{"slot":"String","domains":"String","use_general":0},"set_dns_query_mode":{"mode":"String"},"set_slot_order":{"order":"String","expected":"String"},"add_custom_dns":{"name":"String","url":"String","protocol":"String"},"delete_custom_dns":{"id":"String"},"set_setting":{"name":"String","enabled":0},"set_bootstrap":{"mode":"String","addresses":"String","preset_ids":"String","extra_addresses":"String"},"set_watchdog_setting":{"name":"String","value":0},"set_watchdog_settings":{"interval":0,"threshold":0,"repair_cooldown":0,"max_restarts":0,"guard_interval":0},"set_ntp":{"preset":"String"},"set_test_age":{"category":"String","hours":0},"test_all":{},"test_current":{},"test_one":{"id":"String"},"test_system":{},"job":{"id":"String"},"job_status":{"id":"String"},"multi":{"calls":"String"},"log":{"lines":0,"search":"String","grouped":"String","view":"String"}}\n'
+        printf '{"probe_upstream":{"upstream":"String"},"diagnose_domain":{"domain":"String","qtype":"String"},"local_dns_records":{},"save_local_dns_record":{"name":"String","ip":"String","expected":"String","type":"String","target":"String"},"delete_local_dns_record":{"name":"String","ip":"String","type":"String","target":"String"},"status":{},"runtime":{"flow":0},"connectivity":{},"doh_status":{},"network_status":{"path":0},"lan_devices":{},"set_device_dns":{"mac":"String","slots":"String"},"set_cache":{"total":0,"ttl":0},"time_status":{},"page_meta":{},"catalog":{"category":"String","offset":0,"limit":0,"only_ok":0},"update_check":{"force":0},"update":{},"update_manager":{},"update_hdp":{},"update_catalog":{},"update_all":{},"update_background":{},"test_combined":{},"switch_engine":{"target_engine":"String","mode":"String","upstreams":"String","strategy":"String","profile":"String","expected":"String"},"dnscrypt_test":{},"dnscrypt_latencies":{"ids":"String"},"dnscrypt_cancel":{},"test_page":{"ids":"String"},"test_page_cancel":{},"dnscrypt_log":{},"system_dns_test":{},"set_profile":{"profile":"String"},"set_regional":{"enabled":0},"reset_dns":{"mode":"String"},"uninstall":{},"uninstall_status":{},"set_slot":{"slot":"String","id":"String","expected":"String"},"set_slot_domains":{"slot":"String","domains":"String","use_general":0},"set_dns_query_mode":{"mode":"String"},"set_slot_order":{"order":"String","expected":"String"},"add_custom_dns":{"name":"String","url":"String","protocol":"String"},"delete_custom_dns":{"id":"String"},"set_setting":{"name":"String","enabled":0},"set_bootstrap":{"mode":"String","addresses":"String","preset_ids":"String","extra_addresses":"String"},"set_watchdog_setting":{"name":"String","value":0},"set_watchdog_settings":{"interval":0,"threshold":0,"repair_cooldown":0,"max_restarts":0,"guard_interval":0},"set_ntp":{"preset":"String"},"set_test_age":{"category":"String","hours":0},"test_all":{},"test_current":{},"test_one":{"id":"String"},"test_system":{},"job":{"id":"String"},"job_status":{"id":"String"},"multi":{"calls":"String"},"log":{"lines":0,"search":"String","grouped":"String","view":"String"}}\n'
         ;;
     call)
         case "${2:-}" in
@@ -8167,7 +8439,7 @@ if [ -e "$ENGINE_FILE" ] || [ -L "$ENGINE_FILE" ]; then
 fi
 case "$ENGINE" in
     https-dns-proxy) BACKEND="/usr/lib/dns-manager-luci/backend.sh" ;;
-    dnscrypt-proxy2) BACKEND="/usr/lib/dns-manager-luci/backend-dnscrypt.sh" ;;
+    dnsproxy|dnscrypt-proxy2) BACKEND="/usr/lib/dns-manager-luci/backend-dnscrypt.sh" ;;
     *) printf '{"ok":false,"error":"Unknown DNS engine"}'; exit 1 ;;
 esac
 [ -x "$BACKEND" ] || { printf '{"ok":false,"error":"Selected DNS engine backend not found"}'; exit 1; }
@@ -8189,8 +8461,8 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.192
-var dmUiLoadedVersion='3.30.192';
+// DNS Manager LuCI common module version: 3.30.193
+var dmUiLoadedVersion='3.30.193';
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -8234,7 +8506,7 @@ var callSystemDnsTest = dmRpc({ object:'dns_manager', method:'system_dns_test', 
 var callDnscryptTest = dmRpc({ object:'dns_manager', method:'dnscrypt_test', expect:{} });
 var callDnscryptLatencies = dmRpc({ object:'dns_manager', method:'dnscrypt_latencies', params:['ids'], expect:{} });
 var callDnscryptLog = dmRpc({ object:'dns_manager', method:'dnscrypt_log', expect:{} });
-var callSwitchEngine = dmRpc({ object:'dns_manager', method:'switch_engine', params:['target_engine','mode'], expect:{} });
+var callSwitchEngine = dmRpc({ object:'dns_manager', method:'switch_engine', params:['target_engine','mode','upstreams','strategy','profile','expected'], expect:{} });
 var callUninstall = dmRpc({ object:'dns_manager', method:'uninstall', expect:{} });
 var callUninstallStatus = rpc.declare({ object:'dns_manager', method:'uninstall_status', expect:{} });
 var callSlot = dmRpc({ object:'dns_manager', method:'set_slot', params:['slot','id','expected'], expect:{} });
@@ -8290,6 +8562,7 @@ function activeProfileId(st){
   return '';
 }
 function activeProfileLabel(st){
+  if(st&&st.dnscrypt_engine==='dnsproxy')return st.dnsproxy_profile==='custom'?'Свой набор':profileName(st.dnsproxy_profile);
   st=st||{};
   var id=activeProfileId(st);
   if(id)return profileName(id);
@@ -9374,6 +9647,7 @@ function renderSystemCard(root,st){
  * router, but that must not hide a DNS already assigned to a slot. */
 function dnscryptServerName(st,id){return String((st.dnscrypt_server_names||{})[id]||id);}
 function displayDnsRows(st){
+  if(st&&st.dnscrypt_engine==='dnsproxy')return (st.dnsproxy_servers||[]).map(function(url){return {name:dnsproxyLabel(url),running:Number(st.dnsproxy_running)===1};});
   if(st.dnscrypt_engine==='dnscrypt-proxy2'&&Number(st.dnscrypt_auto_catalog)===1)return [];
   st=st||{};
   if(st.dnscrypt_engine==='dnscrypt-proxy2')return (Array.isArray(st.dnscrypt_servers)?st.dnscrypt_servers:[]).map(function(id){return {id:String(id),name:dnscryptServerName(st,id),slot:'',running:Number(st.dnscrypt_running)===1};});
@@ -9581,6 +9855,7 @@ function flowLogEvents(engine,rows){
   return events.slice(-6).reverse();
 }
 function flowDestinations(st){
+  if(st.dnscrypt_engine==='dnsproxy')return {'15353':'AdGuard dnsproxy'};
   var ports=Object.create(null);
   (Array.isArray(st.doh_instances)?st.doh_instances:[]).forEach(function(d){
     if(!d||!/^\d+$/.test(String(d.port||'')))return;
@@ -9642,7 +9917,7 @@ function flowRoute(event,ports,cryptPort){
   var raw=event.code||(/^(?:NXDOMAIN|NODATA.*|SERVFAIL|REFUSED|<CNAME>)$/.test(code)?code.replace(/[<>]/g,''):'');
   return {edges:edges,note:note,raw:raw,configured:configured.length>0,proxyNote:event.cryptCached?'Ответ из своего кэша':proxies.join(', '),
     destination:event.server||(targets.length?targets[0]+(targets.length>1?' +'+(targets.length-1):''):''),
-    destinationLabel:event.server?'Сервер из журнала DNSCrypt':configured.length?'Настроено в HTTPS DNS Proxy':'Адресат пересылки dnsmasq'};
+    destinationLabel:event.server?'Сервер из журнала DNSCrypt':configured.length?'Настроено в DNS Manager':'Адресат пересылки dnsmasq'};
 }
 function buildDnsFlow(st,crypt){
   function node(area,tag,title,desc){return E('div',{'class':'dm-flow-node dm-flow-'+area},[
@@ -9656,7 +9931,7 @@ function buildDnsFlow(st,crypt){
     E('div',{'class':'dm-flow-grid','aria-label':on?'Маршрут выбранного DNS-запроса':'Схема DNS и активность роутера'},[
       node('client','01 · КЛИЕНТ','Устройства','Локальная сеть'), wire(1),
       node('router','02 · РОУТЕР','DNS роутера',routerDetail),wire(2),
-      node('engine','03 · ДВИЖОК',crypt?'DNSCrypt Proxy 2':'HTTPS DNS Proxy','Защищённый DNS'),wire(3),
+      node('engine','03 · ДВИЖОК',crypt?'DNSCrypt Proxy 2':st.dnscrypt_engine==='dnsproxy'?'AdGuard dnsproxy':'HTTPS DNS Proxy',st.dnscrypt_engine==='dnsproxy'?'Общий набор DNS':'Защищённый DNS'),wire(3),
       node('upstream','04 · НАЗНАЧЕНИЕ','Резолверы',crypt?'Выбранный набор DNSCrypt':'Настроенные DNS'),
       wire('c'),node('cache','ЛОКАЛЬНЫЙ ОТВЕТ','Кэш dnsmasq / правила','Ответ DNS роутера, без обращения к движку'),
       wire('d')
@@ -9676,6 +9951,7 @@ function buildDnsFlow(st,crypt){
       E('div',{'class':'dm-flow-history','aria-label':'Последние DNS-запросы'},E('p',{'class':'dm-mini'},'Пока нет записей.'))
     ])
   ]);
+  flow.__dmProxy=st.dnscrypt_engine==='dnsproxy';
   flow.__dmFlowRouterDetail=routerDetail;
   flow.__dmFlowPorts=crypt?{}:flowDestinations(st);
   return flow;
@@ -9734,7 +10010,7 @@ function showDnsFlowEvent(panel,event,animate,inBurst){
   var localSender=event&&event.localSender;
   label('.dm-flow-router strong',localSender?'Локальный вход':'DNS роутера');
   label('.dm-flow-router span',localSender?localSender+' · служба не определена':panel.__dmFlowRouterDetail||'dnsmasq');
-  label('.dm-flow-engine span',event&&event.cryptCached?'Из кэша DNSCrypt':route&&route.proxyNote?route.proxyNote:'Защищённый DNS');
+  label('.dm-flow-engine span',event&&event.cryptCached?'Из кэша DNSCrypt':route&&route.proxyNote?route.proxyNote:panel.__dmProxy?'Общий набор DNS':'Защищённый DNS');
   label('.dm-flow-upstream strong',route&&route.destination?route.destination:'Резолверы');
   label('.dm-flow-upstream span',event&&event.cryptCached?'Не понадобился':route&&route.destination?route.destinationLabel:'Внешний DNS не подтверждён');
   attr(grid,'data-configured',route&&route.configured?'1':null);
@@ -10053,7 +10329,7 @@ function versionStepProgress(check,step,enabled){
 }
 
 function versionUpdateOptions(st){
-  return {manager:!!hasAvailableUpdates(st),engine:yes(st.hdp_check_ok)&&yes(st.hdp_update_available)};
+  return {manager:st.dnscrypt_engine!=='dnsproxy'&&!!hasAvailableUpdates(st),engine:st.dnscrypt_engine!=='dnsproxy'&&yes(st.hdp_check_ok)&&yes(st.hdp_update_available)};
 }
 
 function openVersionUpdates(root){
@@ -10109,7 +10385,7 @@ function buildVersionsCard(root,st){
     step('catalog','Каталог DNS',true,function(){
       return catalogVersionState(st.catalog_version,st.catalog_revision,st.catalog_total,st.catalog_update_available,st.catalog_latest_version,st.catalog_latest_rev,st.catalog_check_ok,false,st.catalog_update_error);
     }),
-    step('engine',st.dnscrypt_engine==='dnscrypt-proxy2'?'DNSCrypt Proxy 2':'HTTPS DNS Proxy',true,function(){
+    step('engine',st.dnscrypt_engine==='dnsproxy'?'AdGuard dnsproxy':st.dnscrypt_engine==='dnscrypt-proxy2'?'DNSCrypt Proxy 2':'HTTPS DNS Proxy',true,function(){
       return versionState(st.hdp_version,st.hdp_update_available,st.hdp_latest_version,st.hdp_check_ok,'актуален',false,st.hdp_update_error,'версия не проверена');
     }),
     row(running?'Предыдущая проверка':'Проверено',dateText(st.components_checked_at))
@@ -10217,8 +10493,9 @@ function renderOverview(root,st){
     })
   ]));
 
-  var noEngine=st.dnscrypt_engine!=='dnscrypt-proxy2'&&Number(st.engine_installed)===0;
-  var dohState=st.dnscrypt_engine==='dnscrypt-proxy2'?(Number(st.dnscrypt_running)===1?'ok':'down'):(String(st.doh||'').toLowerCase()==='yes'?'ok':'down');
+  var isDp=st.dnscrypt_engine==='dnsproxy';
+  var noEngine=!isDp&&st.dnscrypt_engine!=='dnscrypt-proxy2'&&Number(st.engine_installed)===0;
+  var dohState=isDp?(Number(st.dnsproxy_running)===1?'ok':'down'):st.dnscrypt_engine==='dnscrypt-proxy2'?(Number(st.dnscrypt_running)===1?'ok':'down'):(String(st.doh||'').toLowerCase()==='yes'?'ok':'down');
   var forceState=forceDisplay(st);
   var force=badge(forceState.kind,forceState.text);
 
@@ -10238,11 +10515,11 @@ function renderOverview(root,st){
   var wdAutoDetails='Замена после '+(Number(st.watchdog_fail_threshold)||2)+' последовательных сбоев.';
 
   var components=card('Компоненты',[
-    componentItem('DNS-движок',st.dnscrypt_engine==='dnscrypt-proxy2'?badge(Number(st.dnscrypt_running)===1?'dm-ok':'dm-bad','DNSCrypt Proxy 2 · '+(Number(st.dnscrypt_running)===1?'работает':'остановлен')):Number(st.engine_installed)===0?badge('dm-off','не выбран'):badge(Number(st.engine_running)===1?'dm-ok':'dm-bad','HTTPS DNS Proxy · '+(Number(st.engine_running)===1?'работает':'остановлен'))),
+    componentItem('DNS-движок',isDp?badge(Number(st.dnsproxy_running)===1?'dm-ok':'dm-bad','AdGuard dnsproxy · '+(Number(st.dnsproxy_running)===1?'работает':'остановлен')):st.dnscrypt_engine==='dnscrypt-proxy2'?badge(Number(st.dnscrypt_running)===1?'dm-ok':'dm-bad','DNSCrypt Proxy 2 · '+(Number(st.dnscrypt_running)===1?'работает':'остановлен')):Number(st.engine_installed)===0?badge('dm-off','не выбран'):badge(Number(st.engine_running)===1?'dm-ok':'dm-bad','HTTPS DNS Proxy · '+(Number(st.engine_running)===1?'работает':'остановлен'))),
     st.dnscrypt_engine==='dnscrypt-proxy2'?componentItem('Выбор сервера',Number(st.dnscrypt_auto_catalog)===1?badge('dm-ok','официальный каталог'):st.dnscrypt_selected_server?badge('dm-ok',dnscryptServerName(st,st.dnscrypt_selected_server)):badge('dm-muted',Array.isArray(st.dnscrypt_servers)&&st.dnscrypt_servers.length?'автоматически из пула':'серверы не настроены')):null,
     st.dnscrypt_engine==='dnscrypt-proxy2'&&st.dnscrypt_avg_response_ms!=null?componentItem('Среднее время ответа DNS',badge('dm-ok',String(st.dnscrypt_avg_response_ms)+' мс')):null,
-    watchdogComponentItem(st,wd,wdDetails),
-    st.dnscrypt_engine==='dnscrypt-proxy2'?null:watchdogReplacementComponentItem(wdAuto,wdAutoDetails),
+    isDp?componentItem('Серверы',badge('dm-muted','В наборе: '+(st.dnsproxy_servers||[]).length)):watchdogComponentItem(st,wd,wdDetails),
+    isDp||st.dnscrypt_engine==='dnscrypt-proxy2'?null:watchdogReplacementComponentItem(wdAuto,wdAutoDetails),
     forceComponentItem(st),
     dnsCacheComponent(st),
   ].filter(Boolean));
@@ -10257,7 +10534,7 @@ function renderOverview(root,st){
   e.appendChild(E('p',{'class':'dm-overview-subtitle'},'Состояние DNS, настройки и информация о системе.'));
   var statusCard=card('Состояние DNS',[
     E('div',{'class':'dm-design-status'},[E('span',{'class':'dm-design-status-icon'+(!noEngine&&dohState==='ok'?' dm-dns-live':''),'aria-hidden':'true'},dohState==='ok'?'✓':'•'),E('strong',{},noEngine?'Движок не выбран':dohState==='ok'?'DNS-движок запущен':'DNS-движок не запущен')]),
-    E('div',{'class':'dm-design-facts'},[E('div',{},[E('small',{},'Движок'),E('strong',{},noEngine?'Не выбран':isDnscrypt?'DNSCrypt Proxy 2':'HTTPS DNS Proxy')]),E('div',{},[E('small',{},'Профиль'),E('strong',{},activeProfileLabel(st))]),E('div',{},[E('small',{},'Последняя проверка'),E('strong',{},dateText(Math.max(Number(st.watchdog_last_check)||0,Number(st.last_full_test)||0)))])]),
+    E('div',{'class':'dm-design-facts'},[E('div',{},[E('small',{},'Движок'),E('strong',{},noEngine?'Не выбран':isDp?'AdGuard dnsproxy':isDnscrypt?'DNSCrypt Proxy 2':'HTTPS DNS Proxy')]),E('div',{},[E('small',{},'Профиль'),E('strong',{},activeProfileLabel(st))]),E('div',{},[E('small',{},'Последняя проверка'),E('strong',{},dateText(Math.max(Number(st.watchdog_last_check)||0,Number(st.last_full_test)||0)))])]),
     !noEngine?buildDnsFlow(st,isDnscrypt):null,
     E('a',{'class':'dm-design-open','href':L.url('admin/services/dns-manager/doh')},noEngine?'Выбрать DNS-движок →':'Настроить DNS →')
   ].filter(Boolean),'dm-overview-dns-status');
@@ -10713,6 +10990,110 @@ function currentDnsCheckNotice(test){
     (test.status==='UNKNOWN'?'Результат проверки пока неизвестен.':test.total===0?'Текущих DNS для проверки нет.':'Проверка текущих DNS завершилась с ошибками.');
   return E('div',{'class':'dm-inline-msg dm-current-test-notice '+(running||success?'info':'error')},[message]);
 }
+function dnsproxyDraft(st){
+  var rev=st.dnscrypt_engine==='dnsproxy'?st.dnsproxy_revision:(st.dnscrypt_engine||'https-dns-proxy');
+  var d=state.dpDraft;
+  if(!d||d.rev!==rev){
+    var servers=(st.dnsproxy_servers||[]).join('\n'), strategy=st.dnsproxy_mode||'load_balance';
+    d=state.dpDraft={rev:rev,raw:servers,base:servers,strategy:strategy,oldStrategy:strategy,profile:'custom'};
+  }
+  return d;
+}
+function dnsproxyLines(d){
+  return d.raw.split(/\r?\n/).map(function(v){return v.trim();}).filter(Boolean);
+}
+function dnsproxyLabel(addr){
+  if(/^sdns:\/\//i.test(addr))return 'DNS-штамп';
+  return addr.replace(/^(https|h3):\/\/([^/]+)\/.*/i,'$1://$2');
+}
+function dnsproxyAction(root,st,d){
+  if(state.busy||state.jobRunning)return;
+  var list=dnsproxyLines(d), active=st.dnscrypt_engine==='dnsproxy', profile=d.profile;
+  var request=profile==='custom'?list.join('\n'):'';
+  var rows=[['Серверы',profile==='custom'?list.map(dnsproxyLabel).join(', '):profileName(profile)+' · до 6 DoH из каталога'],
+    ['Режим',d.strategy==='parallel'?'Каждый запрос отправляется всем выбранным серверам.':'Балансировка между выбранными серверами.']];
+  if(!active)rows.unshift(['Смена движка','Профили, слоты и привязки текущего движка будут сброшены.']);
+  if(profile==='custom'&&list.some(function(url){return !/^(?:https|h3|tls|quic|sdns):\/\//i.test(url);}))
+    rows.push(['Без шифрования','В наборе есть обычный DNS. Он может получить запросы устройств.']);
+  rows.push(['Проверка','Нужен ответ хотя бы одного сервера. При ошибке переключения прежние настройки будут восстановлены.']);
+  var strategy=d.strategy, expected=d.rev;
+  confirmAction(active?'Применить набор dnsproxy?':'Перейти на AdGuard dnsproxy?',rows,function(){
+    if(state.busy||state.jobRunning)return;
+    state.busy=true;state.engineNoticeType='info';state.engineNotice='Проверяю набор dnsproxy…';
+    render(root,window.dmState||st);
+    callSwitchEngine('dnsproxy','verify',request,strategy,profile,expected).then(function(r){
+      if(!r||!r.ok||r.job!=='engine')throw new Error((r&&r.error)||'Не удалось запустить настройку dnsproxy.');
+      watchEngine(root);
+    }).catch(function(err){
+      state.busy=false;state.engineNoticeType='error';state.engineNotice=String(err.message||err);
+      render(root,window.dmState||st);
+    });
+  },active?'Применить':'Переключить');
+}
+function dnsproxyEditor(root,st){
+  var d=dnsproxyDraft(st),active=st.dnscrypt_engine==='dnsproxy',busy=!!state.busy||!!state.jobRunning;
+  var input=E('textarea',{'class':'dm-input','style':'width:100%;max-width:100%;min-height:6em;resize:vertical;box-sizing:border-box','rows':4,'maxlength':4000,'spellcheck':'false','autocomplete':'off','aria-label':'Серверы dnsproxy','placeholder':'tls://dns.quad9.net\nquic://unfiltered.adguard-dns.com'});
+  input.value=d.raw;input.disabled=busy;
+  var profile=E('select',{'class':'dm-input','aria-label':'Источник серверов'},[['custom','Свой набор']].concat(PROFILE.filter(function(p){return p[0]!=='dnssec';})).map(function(p){return E('option',{'value':p[0]},p[1]);}));
+  profile.value=d.profile;profile.disabled=busy;
+  var mode=E('select',{'class':'dm-input','aria-label':'Режим dnsproxy'},[E('option',{'value':'load_balance'},'Балансировка'),E('option',{'value':'parallel'},'Параллельно')]);
+  mode.value=d.strategy;mode.disabled=busy;
+  var hint=E('p',{'class':'dm-mini'}),note=E('div',{'role':'status','aria-live':'polite'});
+  var apply=btn(active?'Применить набор':'Включить dnsproxy','cbi-button-action',function(){dnsproxyAction(root,st,d);});
+  var check=btn('Проверить набор','cbi-button-neutral',function(){
+    if(state.dpChecking||busy)return;
+    var list=dnsproxyLines(d), done=0, results=[];
+    state.dpChecking=true;input.disabled=true;mode.disabled=true;profile.disabled=true;sync();
+    function finish(){
+      state.dpChecking=false;input.disabled=busy;mode.disabled=busy;profile.disabled=busy;sync();
+      note.className='dm-inline-msg '+(results.some(function(v){return v.ok;})?'info':'error');
+      note.textContent=results.map(function(v,i){return (i+1)+': '+(v.ok?v.latency_ms+' мс':v.error||'нет ответа');}).join(' · ');
+    }
+    function next(){
+      if(done===list.length||!note.isConnected){finish();return;}
+      note.textContent='Проверяю сервер '+(done+1)+' из '+list.length+'…';
+      callProbeUpstream(list[done++]).then(function(r){results.push(r||{});},function(){results.push({error:'ошибка проверки'});}).then(next);
+    }
+    next();
+  });
+  function sync(){
+    var list=dnsproxyLines(d),manual=d.profile==='custom',invalid=manual&&(!list.length||list.length>6);
+    input.hidden=!manual;check.hidden=!manual;
+    hint.textContent=manual?(list.length>6?'В наборе может быть не больше шести серверов.':'По одному адресу в строке, до шести. IP с портом, udp://, tcp://, tls://, quic://, https://, h3:// или sdns://. Без схемы используется UDP.'):'Из профиля выбираются первые шесть DoH-адресов каталога. Набор проверяется до применения.';
+    apply.hidden=active&&manual&&d.base===list.join('\n')&&d.strategy===d.oldStrategy;
+    apply.disabled=check.disabled=busy||invalid||!!state.dpChecking;
+  }
+  input.addEventListener('input',function(){d.raw=input.value;note.textContent='';note.className='';sync();});
+  mode.addEventListener('change',function(){d.strategy=mode.value;sync();});
+  profile.addEventListener('change',function(){d.profile=profile.value;note.textContent='';note.className='';sync();});
+  sync();
+  return card('AdGuard dnsproxy',[
+    active?row('Процесс',badge(Number(st.dnsproxy_running)===1?'dm-ok':'dm-bad',Number(st.dnsproxy_running)===1?'запущен':'остановлен')):null,
+    E('div',{'class':'dm-actions'},[profile,mode]),hint,input,
+    E('div',{'class':'dm-actions'},[check,apply]),note,
+    currentRoute()!=='doh'&&state.engineNotice?E('div',{'class':'dm-inline-msg '+(state.engineNoticeType||'info')},state.engineNotice):null
+  ].filter(Boolean));
+}
+function dnsproxyCatalogItem(d,root){
+  var draft=dnsproxyDraft(window.dmState||{}),list=dnsproxyLines(draft),addr=String(d.url||'');
+  var canonical=addr.replace(/^https:\/\/(\[[^\]]+\]|[^/:]+)\//i,'https://$1:443/');
+  var index=list.findIndex(function(v){return v===addr||v===canonical;}), chosen=index>=0;
+  var feedback=E('div',{'class':'dm-catalog-status','role':'status'});
+  var probe=btn('Проверить','cbi-button-neutral',function(){
+    if(state.dpChecking)return;
+    state.dpChecking=true;probe.disabled=true;feedback.textContent='Проверка…';
+    callProbeUpstream(addr).then(function(r){feedback.textContent=r&&r.ok?r.latency_ms+' мс':r&&r.error||'Нет ответа';},function(){feedback.textContent='Ошибка проверки';}).finally(function(){state.dpChecking=false;probe.disabled=false;});
+  },{disabled:!!state.busy});
+  return E('div',{'class':'dm-card dm-catalog-item'},[
+    E('h4',{},catalogDisplayName(d)),E('div',{'class':'dm-meta'},catName(d.category)),
+    E('div',{'class':'dm-catalog-address'},dnsproxyLabel(addr)),feedback,
+    E('div',{'class':'dm-catalog-controls'},[probe,btn(chosen?'Убрать из набора':'Добавить в набор','cbi-button-neutral'+(chosen?' active':''),function(){
+      if(chosen)list.splice(index,1);else list.push(addr);
+      draft.raw=list.join('\n');draft.profile='custom';renderCatalog(root);
+    },{disabled:!!state.busy||!addr||(!chosen&&list.length>=6)})])
+  ]);
+}
+
 function advancedUpstreamPanel(){
   var input=E('input',{'class':'dm-input','type':'text','maxlength':'640','autocomplete':'off','spellcheck':'false','aria-label':'Адрес DNS-сервера','placeholder':'Например, tls://dns.google'});
   var feedback=E('div',{'role':'status','aria-live':'polite'});
@@ -10746,13 +11127,13 @@ function renderDoH(root,st){
   var e=root.querySelector('#dm-doh');if(!e)return;e.innerHTML='';
   var uninstall=root.querySelector('#dm-uninstall');
   if(uninstall){uninstall.innerHTML='';var danger=[E('p',{'class':'dm-mini'},'Удаляет менеджер и возвращает стандартный DNS. Для временного отключения используйте кнопку в блоке профилей.')];appendUninstall(danger,root);uninstall.appendChild(card('Удаление DNS Manager',danger,'dm-uninstall-card'));}
-  var engine=st.dnscrypt_engine==='dnscrypt-proxy2'?'dnscrypt-proxy2':(Number(st.engine_installed)===0?'none':'https-dns-proxy');
+  var engine=st.dnscrypt_engine==='dnsproxy'?'dnsproxy':st.dnscrypt_engine==='dnscrypt-proxy2'?'dnscrypt-proxy2':(Number(st.engine_installed)===0?'none':'https-dns-proxy');
   function engineChoice(id,title,description){
     var selected=engine===id;
-    var attrs={'type':'button','class':'dm-engine-choice'+(selected?' dm-engine-selected':''),'aria-pressed':selected?'true':'false','click':function(){if(!selected&&!state.busy&&!state.jobRunning)switchEngine(id,root);}};
+    var attrs={'type':'button','class':'dm-engine-choice'+(selected?' dm-engine-selected':''),'aria-pressed':selected?'true':'false','click':function(){if(selected||state.busy||state.jobRunning)return;if(id==='dnsproxy'){state.dpOpen=!state.dpOpen;renderDoH(root,st);return;}state.dpOpen=false;switchEngine(id,root);}};
     if(selected||state.busy||state.jobRunning)attrs.disabled=true;
     return E('button',attrs,[
-      E('span',{'class':'dm-engine-choice-head'},[E('strong',{},title),selected?badge('dm-ok','выбран'):E('span',{'class':'dm-engine-choice-action'},engine==='none'?'Установить':'Выбрать')]),
+      E('span',{'class':'dm-engine-choice-head'},[E('strong',{},title),selected?badge('dm-ok','выбран'):E('span',{'class':'dm-engine-choice-action'},id==='dnsproxy'?(state.dpOpen?'Свернуть':'Настроить'):engine==='none'?'Установить':'Выбрать')]),
       E('span',{'class':'dm-mini'},description)
     ]);
   }
@@ -10760,12 +11141,18 @@ function renderDoH(root,st){
     E('p',{'class':'dm-hint'},engine==='none'?'Выберите и установите DNS-движок, затем настройте профиль.':'При смене движка профили, слоты и привязки сбрасываются.'),
     E('div',{'class':'dm-engine-choices'},[
       engineChoice('https-dns-proxy','HTTPS DNS Proxy','Отдельные DNS-слоты и привязки устройств.'),
-      engineChoice('dnscrypt-proxy2','DNSCrypt Proxy 2','Один процесс и общий набор DNS-серверов.')
+      engineChoice('dnscrypt-proxy2','DNSCrypt Proxy 2','Один процесс и общий набор DNS-серверов.'),
+      engineChoice('dnsproxy','AdGuard dnsproxy','UDP, TCP, DoT, DoQ, DoH, DoH3 и DNSCrypt в одном наборе.')
     ]),
     state.engineNotice&&!(state.engineNoticeType==='setup'&&(engine==='dnscrypt-proxy2'?yes(st.dnscrypt_running):st.doh==='yes'))?E('div',{'class':'dm-inline-msg '+(state.engineNoticeType==='setup'?'info':state.engineNoticeType||'info')+(state.busy&&state.engineNoticeType==='info'?' dm-pending':''),'role':state.busy&&state.engineNoticeType==='info'?'status':null},state.engineNotice):null,
-    state.advancedUpstreamPanel||(state.advancedUpstreamPanel=advancedUpstreamPanel())
+    engine==='dnsproxy'||state.dpOpen?null:state.advancedUpstreamPanel||(state.advancedUpstreamPanel=advancedUpstreamPanel())
   ].filter(Boolean)));
   resumeEngine(root);
+  if(engine==='dnsproxy'||state.dpOpen){
+    if(Number(st.dnsproxy_available)===0)e.appendChild(card('AdGuard dnsproxy',[E('p',{'class':'dm-hint'},'Для работы нужны пакеты dnsproxy и bind-dig. Установите их в OpenWrt, оставив отдельную службу dnsproxy выключенной.')]));
+    else e.appendChild(dnsproxyEditor(root,st));
+    if(engine==='dnsproxy')return;
+  }
   if(engine==='none'){
     return;
   }
@@ -11287,6 +11674,7 @@ function dnscryptAutoCard(root,st,currentId){
 function renderProfiles(root,st){
   Array.prototype.forEach.call(root.querySelectorAll('[data-dm-uninstall-action]'),function(button){button.disabled=!!state.busy||!!state.jobRunning;});
   var e=root.querySelector('#dm-profiles');if(!e)return;
+  if(st.dnscrypt_engine==='dnsproxy'){e.innerHTML='';return;}
   var oldOut=e.querySelector('.dm-profile-output');
   var oldScrollTop=oldOut?oldOut.scrollTop:0;
   var oldAtBottom=oldOut?((oldOut.scrollHeight-oldOut.clientHeight-oldOut.scrollTop)<=8):false;
@@ -11534,6 +11922,7 @@ function attachSlotDrag(handle,entry,slot,table,move){
 
 function renderSlots(root,st){
   var e=root.querySelector('#dm-slots');if(!e)return;e.innerHTML='';
+  if(st.dnscrypt_engine==='dnsproxy'){e.appendChild(dnsproxyEditor(root,st));resumeEngine(root);return;}
   if(st.dnscrypt_engine!=='dnscrypt-proxy2'&&Number(st.engine_installed)===0){
     e.appendChild(card('DNS-серверы',[E('p',{'class':'dm-hint'},'Сначала установите и выберите DNS-движок на вкладке «Защищённый DNS».')]));
     return;
@@ -11728,9 +12117,9 @@ function renderDeviceDns(root,st){
       if(state.lanDevicesMessage===msg)state.lanDevicesMessage='';
     }));
   }
-  if(st.dnscrypt_engine==='dnscrypt-proxy2'){
+  if(st.dnscrypt_engine==='dnscrypt-proxy2'||st.dnscrypt_engine==='dnsproxy'){
     var inventory=window.dmLanDevices||{}, devices=Array.isArray(inventory.devices)?inventory.devices:[];
-    var content=[E('p',{'class':'dm-hint'},'В DNS Manager для DNSCrypt нет индивидуальных привязок: запросы к DNS роутера используют общий набор. Заданный на устройстве DNS может перехватываться правилами сети.')];
+    var content=[E('p',{'class':'dm-hint'},st.dnscrypt_engine==='dnsproxy'?'Для dnsproxy используется общий набор DNS роутера без индивидуальных привязок.':'В DNS Manager для DNSCrypt нет индивидуальных привязок: запросы к DNS роутера используют общий набор. Заданный на устройстве DNS может перехватываться правилами сети.')];
     if(!inventory.ok)content.push(E('p',{'class':'dm-hint'},'Не удалось получить список устройств LAN.'));
     else if(!devices.length)content.push(E('p',{'class':'dm-hint'},'Роутер пока не обнаружил устройства LAN.'));
     else content.push(searchableLanRows(devices,devices.map(function(d){
@@ -12231,7 +12620,7 @@ function domainDiagnosticCard(){
   var diagnostic=state.domainDiagnosticCard||(state.domainDiagnosticCard=domainDiagnosticCard());
   var diagnosticFocus=typeof document!=='undefined'&&diagnostic.contains&&diagnostic.contains(document.activeElement)?document.activeElement:null;
   e.innerHTML='';
-  var body=st.dnscrypt_engine==='dnscrypt-proxy2'
+  var body=st.dnscrypt_engine==='dnsproxy'?[cacheCard(root,st)]:st.dnscrypt_engine==='dnscrypt-proxy2'
     ? [E('div',{'class':'dm-watchdog-card'},[
         settingToggle(root,'Проверка DNS','Каждые 2 минуты проверяется ответ DNSCrypt. При повторном сбое и наличии связи служба перезапускается один раз. Профиль не меняется.',yes(st.watchdog),'watchdog',false),
         yes(st.watchdog)&&Number(st.watchdog_last_failed)>0&&(st.watchdog_last_records||[]).some(function(r){return r.id==='dnscrypt_pool'&&r.status==='FAIL';})?E('div',{'class':'dm-inline-msg error'},'DNSCrypt не ответил при последней проверке ('+dateText(st.watchdog_last_check)+'). Проверьте подключение и DNS-серверы.'):null,
@@ -12290,6 +12679,7 @@ function domainDiagnosticCard(){
       settingToggle(root,'Блокировать локальные домены','Отвечать на запросы локальных зон, не передавая их DNS-серверам.',yes(st.dc_block_undelegated),'dc_block_undelegated',noPool,why)
     ].filter(Boolean)));
   }
+  if(st.dnscrypt_engine==='dnsproxy')return;
   var browserEnabled=yes(st.browser_dns), browserLoaded=yes(st.browser_dns_loaded);
   e.appendChild(card('Браузеры и DNS',[
     settingToggle(root,'Предлагать браузерам использовать DNS роутера',
@@ -12734,8 +13124,9 @@ function renderCatalog(root,arrival){
   function restartFilters(){
     clearCatalogCheckResult();state.offset=0;state.catalogOpenGroups={};loadCatalog(root);
   }
+  var dp=st.dnscrypt_engine==='dnsproxy';
   var protocols=null;
-  if(crypt){
+  if(crypt||dp){
     protocols=E('div',{'class':'dm-seg','role':'group','aria-label':'Протокол каталога'});
     [['native','DNSCrypt'],['doh','DNS over HTTPS']].forEach(function(p){
       protocols.appendChild(btn(p[1],state.catalogProtocol===p[0]?'active cbi-button':'cbi-button',function(){
@@ -12768,6 +13159,11 @@ function renderCatalog(root,arrival){
   var draft=crypt?dnscryptPoolDraft(st):null;
   var pool=draft?E('div',{'class':'dm-hint dm-catalog-pool'},[E('div',{},[E('strong',{},'Общий набор DNSCrypt'),E('div',{'class':'dm-mini'},'Выбрано серверов: '+draft.items.length+' из 6')]),E('a',{'class':'cbi-button cbi-button-neutral','href':L.url('admin/services/dns-manager/slots')},'Открыть набор')]):null;
   var body=E('div',{'id':'dm-cat-body'});
+  if(dp){
+    e.appendChild(dnsproxyEditor(root,st));resumeEngine(root);
+    e.appendChild(card('Каталог DNS',[protocols,controls,catalogCountryControls(root,data),statusNotice,body].filter(Boolean),'dm-flat-section'));
+    renderCatalogBody(root,data,arrival,false,null,false);return;
+  }
   var extras=[customDohForm(root,crypt,nativeOnly)];
   if(crypt)extras.push(customDnscryptForm(root));
   else extras.push(renderTestAgeCommon(root,st));
@@ -12881,6 +13277,7 @@ function renderCatalogBody(root,data,arrival,crypt,draft,nativeOnly){
   b.appendChild(E('div',{'class':'dm-mini dm-catalog-summary'},'На странице: '+servers.length+' DNS · всего: '+data.server_total+' DNS'+(sorted?'':' · варианты провайдера можно раскрыть.')));
   var g=E('div',arrival?{'class':'dm-catalog','data-dm-catalog-arrival':''}:{'class':'dm-catalog'});
   function renderItem(d){
+    if((window.dmState||{}).dnscrypt_engine==='dnsproxy')return dnsproxyCatalogItem(d,root);
     if(crypt)return dnscryptCatalogCard(d,root,draft,nativeOnly);
     var ci=checkInfo(d.id,d);
     var recent=state.catalogSingleResult;
@@ -13468,6 +13865,8 @@ function saveRouteCache(key,st,aux){
     window.dmRouteCache=window.dmRouteCache||Object.create(null);
     var entry=JSON.parse(JSON.stringify({ts:Date.now(),data:st,aux:aux}));
     window.dmRouteCache[key]=entry;
+    // Provider URLs may contain private account paths. Keep them out of persistent UI caches.
+    if(st&&st.dnscrypt_engine==='dnsproxy')return;
     if(typeof session!=='undefined'&&session.setLocalData)
       session.setLocalData('dns-manager-route-2.78-'+key,entry);
   }catch(e){}
@@ -13989,10 +14388,10 @@ function watchEngine(root){
       if(j&&j.status==='running'){state.engineNotice=String(j.phase||'Переключение выполняется на роутере…');renderDoH(root,window.dmState||{});window.setTimeout(poll,2000);return;}
       state.engineWatching=false;state.busy=false;
       var ok=j&&j.status==='done'&&j.result==='ok';
-      if(ok)clearEngineUiState();
+      if(ok){state.dpDraft=null;state.dpOpen=false;clearEngineUiState();}
       engineJobNotice(j,ok);
       refresh(root,true);
-      if(ok)watchNativeCatalog(root);
+      if(ok&&String(j.output||'').indexOf('Набор dnsproxy применён')<0)watchNativeCatalog(root);
     }).catch(function(){
       if(++errors<3){window.setTimeout(poll,2000);return;}
       state.engineWatching=false;state.busy=false;state.engineNoticeType='error';
@@ -14052,14 +14451,14 @@ function dnscryptDiagnostic(root,log){
 function switchEngine(target,root){
   if(state.busy||state.jobRunning)return;
   var st=window.dmState||{};
-  var firstInstall=st.dnscrypt_engine!=='dnscrypt-proxy2'&&Number(st.engine_installed)===0&&!displayDnsRows(st).length&&(!st.profile||st.profile==='none');
+  var firstInstall=st.dnscrypt_engine!=='dnsproxy'&&st.dnscrypt_engine!=='dnscrypt-proxy2'&&Number(st.engine_installed)===0&&!displayDnsRows(st).length&&(!st.profile||st.profile==='none');
   var message=firstInstall?'Установить выбранный DNS-движок? DNS роутера будет возвращён к стандартным настройкам OpenWrt. Сохранённые настройки DNS Manager, если они есть, будут сброшены.':'Внимание! Переключение движка полностью сбросит текущие профили, слоты и привязки. Продолжить?';
   function start(mode){
       if(state.busy||state.jobRunning)return;
       clearEngineUiState();
       state.busy=true;state.engineNoticeType='info';state.engineNotice='Запускаю настройку DNS-движка…';
       renderDoH(root,window.dmState||{});
-      callSwitchEngine(target,mode).then(function(r){
+      callSwitchEngine(target,mode,'','','','').then(function(r){
         if(!r||!r.ok||r.job!=='engine')throw new Error((r&&r.error)||'Не удалось запустить переключение.');
         state.engineNotice='Переключение выполняется на роутере…';renderDoH(root,window.dmState||{});watchEngine(root);
       }).catch(function(err){state.busy=false;state.engineNoticeType='error';state.engineNotice=withRpcError('Не удалось запустить переключение.',err);renderDoH(root,window.dmState||{});});
@@ -14765,7 +15164,7 @@ function removeLegacyCbiActions(){
 }
 
 function catalogSelectorFor(engine,category,protocol,country,sort){
-  return 'grouped:'+(sort&&sort!=='default'?'sort-'+sort+':':'')+(engine==='dnscrypt-proxy2'?protocol+':':'')+(country&&country!=='all'?'country-'+country+':':'')+category;
+  return 'grouped:'+(sort&&sort!=='default'?'sort-'+sort+':':'')+(engine==='dnscrypt-proxy2'||engine==='dnsproxy'?protocol+':':'')+(country&&country!=='all'?'country-'+country+':':'')+category;
 }
 function catalogCategory(){
   return catalogSelectorFor((window.dmState||{}).dnscrypt_engine,state.category,state.catalogProtocol,state.catalogCountry,state.catalogSort);
@@ -15176,7 +15575,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.192
+// DNS Manager LuCI version: 3.30.193
 return view.extend({
   load: DM.load,
   render: DM.render,

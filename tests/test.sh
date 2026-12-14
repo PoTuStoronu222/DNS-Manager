@@ -21,6 +21,7 @@ sh tests/catalog-sort-test.sh || fail "DNS catalog sorting before pagination"
 
 sh tests/background-jobs-test.sh || fail "background operation sequences"
 sh tests/engine-switch-preflight-test.sh || fail "engine switch must preserve staged settings"
+sh tests/dnsproxy-engine-test.sh || fail "dnsproxy mixed pool and rollback"
 sh tests/package-ownership-install-test.sh || fail "dependency ownership must follow actual installation"
 sh tests/background-test-finish-race.sh || fail "background test completion race"
 sh tests/regional-provider-test.sh || fail "regional provider address parsing"

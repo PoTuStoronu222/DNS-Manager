@@ -248,10 +248,55 @@ dnscrypt_set_force() {
 job_write() { printf '%s=%s\n' "$1" "$2" >> "$JOB_DIR/profile/state"; }
 action_write() { printf '%s=%s\n' "$1" "$2" >> "$JOB_DIR/action/state"; }
 
+dnsproxy_status() {
+    local method="$1" base extra pool running=0 tag value hash mode profile
+    pool="$CONFIG_DIR/dnsproxy.pool"
+    base="$("$LEGACY" call "$method")" || { error 'Не удалось получить состояние'; return; }
+    case "$base" in \{*\}) ;; *) error 'Некорректное состояние'; return;; esac
+    . /usr/share/libubox/jshn.sh
+    json_init
+    json_add_string dnscrypt_engine dnsproxy
+    if /etc/init.d/dns-manager-dnsproxy running >/dev/null 2>&1; then running=1; fi
+    json_add_int dnsproxy_running "$running"
+    json_add_array dnsproxy_servers
+    if [ -r "$pool" ]; then
+        while IFS='|' read -r tag value; do
+            case "$tag" in
+                server) json_add_string '' "$value";;
+                mode) mode=$value;;
+                profile) profile=$value;;
+            esac
+        done < "$pool"
+    fi
+    json_close_array
+    json_add_string dnsproxy_mode "${mode:-load_balance}"
+    json_add_string dnsproxy_profile "${profile:-custom}"
+    hash="$(sha256sum "$pool" 2>/dev/null | cut -d' ' -f1)"
+    json_add_string dnsproxy_revision "$hash"
+    extra=$(json_dump)
+    printf '%s,%s\n' "${base%\}}" "${extra#\{}"
+}
+
+dnsproxy_dispatch() {
+    local input key
+    case "${2:-}" in
+        status|doh_status|network_status|time_status) dnsproxy_status "$2" ;;
+        set_setting)
+            input=$(cat)
+            key="$(printf '%s' "$input" | jsonfilter -e '@.name' 2>/dev/null)"
+            if [ "$key" = hdp_query_log ]; then
+                printf '%s' "$input" | "$LEGACY" "$@"
+            else error 'Эта настройка недоступна для dnsproxy'; fi ;;
+        diagnose_domain|runtime|connectivity|page_meta|catalog|lan_devices|job|job_status|multi|set_ntp|update_check|update_catalog|uninstall|uninstall_status|log|test_system|set_cache)
+            exec "$LEGACY" "$@" ;;
+        *) error 'Действие недоступно для dnsproxy. Текущий DNS не изменён.' ;;
+    esac
+}
+
 switch_start() {
     input=$(cat)
     target=$(printf '%s' "$input" | jsonfilter -e '@.target_engine' 2>/dev/null || true)
-    case "$target" in https-dns-proxy|dnscrypt-proxy2) ;; *) error 'Неверный DNS-движок'; return;; esac
+    case "$target" in https-dns-proxy|dnscrypt-proxy2|dnsproxy) ;; *) error 'Неверный DNS-движок'; return;; esac
     switch_mode=$(printf '%s' "$input" | jsonfilter -e '@.mode' 2>/dev/null || true)
     case "$switch_mode" in '') switch_mode=verify;; verify|setup) ;; *) error 'Неверный режим переключения'; return;; esac
     [ -x "$HELPERS/dns-manager-engine-switch.sh" ] || { error 'Файл переключения отсутствует'; return; }
@@ -264,6 +309,33 @@ switch_start() {
         error 'Переключение уже выполняется'; return
     fi
     ubus -t 5 call service delete "{\"name\":\"$SWITCH_SERVICE\"}" >/dev/null 2>&1 || true
+    if [ "$target" = dnsproxy ]; then
+        [ "$switch_mode" = verify ] || { error 'Применение dnsproxy требует проверки'; return; }
+        profile=$(printf '%s' "$input" | jsonfilter -e '@.profile' 2>/dev/null || :)
+        strategy=$(printf '%s' "$input" | jsonfilter -e '@.strategy' 2>/dev/null || :)
+        expected=$(printf '%s' "$input" | jsonfilter -e '@.expected' 2>/dev/null || :)
+        case "$profile" in custom|bypass|clean|security|privacy|adblock|family) ;; *) error 'Неверный профиль dnsproxy'; return;; esac
+        case "$strategy" in parallel|load_balance) ;; *) error 'Неверный режим dnsproxy'; return;; esac
+        case "$expected" in
+            https-dns-proxy|dnscrypt-proxy2) ;;
+            ''|*[!0-9a-f]*) error 'Обновите страницу и повторите выбор.'; return;;
+            *) [ "${#expected}" = 64 ] || { error 'Обновите страницу и повторите выбор.'; return; };;
+        esac
+        raw=$(printf '%s' "$input" | jsonfilter -e '@.upstreams' 2>/dev/null || :)
+        [ "${#raw}" -le 4000 ] || { error 'Слишком большой набор DNS'; return; }
+        if [ "$profile" = custom ]; then
+            if ! printf '%s\n' "$raw" | "$LEGACY" dnsproxy_normalize >/dev/null; then
+                error 'Проверьте адреса и протоколы. Допускается от одного до шести DNS, кроме адресов самого роутера.'; return
+            fi
+        else
+            [ -z "$raw" ] || { error 'Выберите профиль или свой набор, не оба сразу.'; return; }
+        fi
+        temp=$(mktemp "$JOB_DIR/engine/dnsproxy.request.XXXXXX") || { error 'Не удалось записать запрос'; return; }
+        if ! { printf '%s\n%s\n%s\n%s\n' "$expected" "$strategy" "$profile" "$raw" > "$temp" &&
+            mv -f "$temp" "$JOB_DIR/engine/dnsproxy.request"; }; then
+            rm -f "$temp"; error 'Не удалось записать запрос'; return
+        fi
+    fi
     # A package installation may take longer than a normal action. The job
     # reader must not terminate a live package manager on the action timeout.
     printf 'status=running\nstarted=%s\nmode=update\nname=switch_engine\n' "$(date +%s)" > "$JOB_DIR/engine/state"
@@ -271,6 +343,7 @@ switch_start() {
     request="{\"name\":\"$SWITCH_SERVICE\",\"instances\":{\"main\":{\"command\":[\"/bin/sh\",\"/usr/lib/dns-manager-luci/dnscrypt/dns-manager-engine-switch.sh\",\"$target\",\"$switch_mode\"]}}}"
     if ! ubus -t 5 call service set "$request" >/dev/null 2>&1; then
         printf 'result=fail\nstatus=failed\nfinished=%s\n' "$(date +%s)" >> "$JOB_DIR/engine/state"
+        [ "$target" != dnsproxy ] || rm -f "$JOB_DIR/engine/dnsproxy.request"
         error 'Не удалось запустить переключение'; return
     fi
     printf '{"ok":true,"job":"engine"}\n'
@@ -1177,6 +1250,10 @@ case "${1:-}" in
     refresh_regional) regional_worker refresh 1 ;;
     list) exec "$LEGACY" list ;;
     call)
+        if [ "${2:-}" != switch_engine ] && [ "${2:-}" != system_dns_test ] && [ "$(cat "$ENGINE_FILE" 2>/dev/null)" = dnsproxy ]; then
+            dnsproxy_dispatch "$@"
+            exit 0
+        fi
         case "${2:-}" in
             set_profile) profile_start ;;
             set_regional) regional_start ;;
