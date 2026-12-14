@@ -438,7 +438,9 @@ async function testCatalogError(){
   let resolveFirst,rendered=[];
   const state={catalogLoading:false,category:'all',offset:0,limit:18,pageNotice:{}};
   const ctx={state,window:{dmCatalog:{servers:[{id:'stale'}]}},catalogCategory:()=>state.category,callCatalog:()=>new Promise(resolve=>{resolveFirst=resolve;}),renderCatalog:()=>rendered.push(state.catalogLoading),renderCatalogBody:()=>{},withRpcError:(s,e)=>s+' '+e.message};
-  vm.createContext(ctx);vm.runInContext(extract('function loadCatalog(root,focusSelector){','function showLog(root,fromAuto){'),ctx);
+  vm.createContext(ctx);
+  vm.runInContext(extract('// dnsproxy measurements are scoped','function dnsproxyCatalogItem'),ctx);
+  vm.runInContext(extract('function loadCatalog(root,focusSelector){','function showLog(root,fromAuto){'),ctx);
   const pending=ctx.loadCatalog({});if(!state.catalogLoading||rendered[0]!==true)throw Error('catalog controls were not locked while loading');
   resolveFirst({ok:false,error:'failed'});await pending;
   if(ctx.window.dmCatalog!==null||!state.pageNotice.catalog.includes('failed')||state.catalogLoading)throw Error('catalog failure or stale entries hidden');
