@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.162
+# Version: 3.30.163
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.162"
+VERSION="3.30.163"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2646,7 +2646,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.162"
+SELF_VERSION="3.30.163"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6595,7 +6595,55 @@ log_json() {
     _log_engine="$(dns_flow_engine)"
     query_log_format() {
         DNSMGR_LOG_SEARCH="$_query_search" DNSMGR_LOG_GROUP="$_query_group" awk -v engine="$1" -v view="$_query_view" '
-          BEGIN { search=tolower(ENVIRON["DNSMGR_LOG_SEARCH"]); grouped=ENVIRON["DNSMGR_LOG_GROUP"]=="1"; FS="\t" }
+          # Normalize IPv6, including compressed and IPv4-mapped notation, without extra tools.
+          function ipv4(s, a,i,n,out) {
+            n=split(s,a,/[.]/)
+            if (n!=4) return ""
+            for (i=1;i<=4;i++) {
+              if (a[i]!~/^[0-9][0-9]?[0-9]?$/ || a[i]+0>255) return ""
+              out=out (i>1?".":"") (a[i]+0)
+            }
+            return out
+          }
+          function ip_key(v, pos,part,n,pair,left,right,l,r,i,j,count,out) {
+            if (length(v)>45 || v=="") return ""
+            if (index(v,":")==0) {
+              part=ipv4(v)
+              return part==""?"":"4/" part
+            }
+            if (v~/[.]/) {
+              match(v,/[^:]+$/); pos=RSTART
+              part=ipv4(substr(v,pos))
+              if (!pos || part=="") return ""
+              split(part,pair,/[.]/)
+              v=substr(v,1,pos-1) sprintf("%x:%x",pair[1]*256+pair[2],pair[3]*256+pair[4])
+            }
+            if (v!~/^[0-9a-f:]+$/) return ""
+            pos=index(v,"::")
+            if (pos) {
+              left=substr(v,1,pos-1); right=substr(v,pos+2)
+              if (index(right,"::") || substr(left,length(left),1)==":" || substr(right,1,1)==":") return ""
+              l=left==""?0:split(left,part,":")
+              r=right==""?0:split(right,pair,":")
+              if (l+r>=8) return ""
+            } else {
+              l=split(v,part,":"); r=0
+              if (l!=8) return ""
+            }
+            out="6/"
+            for (i=1;i<=8;i++) {
+              j=i-(8-r)
+              n=i<=l?part[i]:j>0?pair[j]:"0"
+              if (n!~/^[0-9a-f]+$/ || length(n)>4) return ""
+              sub(/^0+/,"",n)
+              out=out (i>1?":":"") (n==""?"0":n)
+            }
+            return out
+          }
+          BEGIN {
+            search=tolower(ENVIRON["DNSMGR_LOG_SEARCH"]); search_ip=ip_key(search)
+            grouped=ENVIRON["DNSMGR_LOG_GROUP"]=="1"; FS="\t"
+          }
           {
             line=$0; domain=""; kind=""; client=""; result=""
             if (engine=="dnscrypt" && NF>=5) {
@@ -6612,7 +6660,9 @@ log_json() {
             }
             if (view=="devices" && (client=="" || tolower(client) ~ /^(127\.|::ffff:127\.)/ ||
                 tolower(client)=="::1" || client=="0:0:0:0:0:0:0:1")) next
-            if (search!="" && index(tolower(domain),search)==0) next
+            if (search_ip!="") {
+              if (engine!="dnsmasq" || ip_key(tolower(client))!=search_ip) next
+            } else if (search!="" && index(tolower(domain),search)==0) next
             if (!grouped) { print line; next }
             key=(domain=="" ? "unknown:" line : tolower(domain) SUBSEP kind SUBSEP client SUBSEP result)
             count[key]++; last[key]=NR; lines[key]=line; keys[NR]=key
@@ -7618,7 +7668,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.162
+// DNS Manager LuCI common module version: 3.30.163
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -12412,7 +12462,7 @@ function renderLog(root,fromAuto){
     ui.events=control('События и ошибки',function(){choose('events');});
     ui.reload=control('Обновить',function(){if(!state.logLoading)showLog(root);});
     ui.auto=control('Автообновление',function(){toggleLogAuto(root);});
-    ui.search=E('input',{'class':'dm-input','type':'search','maxlength':'253','placeholder':'Поиск по домену','aria-label':'Поиск по домену'});
+    ui.search=E('input',{'class':'dm-input','type':'search','maxlength':'253','placeholder':'Домен или IP клиента','aria-label':'Поиск по домену или IP клиента'});
     ui.search.value=state.querySearch||'';
     function searchLog(){state.querySearch=String(ui.search.value||'').trim();showLog(root);}
     ui.search.addEventListener('keydown',function(ev){if(ev.key==='Enter'){ev.preventDefault();searchLog();}});
@@ -12521,10 +12571,10 @@ function renderLog(root,fromAuto){
   if(ui.filterKey!==filterKey){
     ui.filterKey=filterKey;ui.view=null;ui.snapshot=null;ui.rowsFilterKey=null;ui.parsedBody=null;ui.area.replaceChildren();ui.raw.textContent='';ui.details.open=false;
   }
-  ui.hint.textContent=queries?'Поиск по последним 10 000 записям каждого источника, до 160 строк. '+(arrivalOnly?'Устройства по входящим записям dnsmasq. Имена из текущего списка роутера; если имени нет, показан IP. Резолвер не указан, журнал не измеряет время ответа. ':(state.queryEngine==='mixed'?'Запросы устройств и записи DNSCrypt показаны в одной ленте, без привязки друг к другу. ':'Выберите оператора или кэш; ID резолвера раскрывается в строке. '))+(grouped?'Повторы сгруппированы.':'Без группировки.')+' Фильтры действуют на загруженные строки; сырые строки не меняются.':'События разделены по источникам.';
+  ui.hint.textContent=queries?'Поиск по домену или точному IP клиента. IP ищется в журнале dnsmasq. До 160 результатов из последних 10 000 записей каждого источника. '+(arrivalOnly?'Устройства по входящим записям dnsmasq. Имена из текущего списка роутера; если имени нет, показан IP. Резолвер не указан, журнал не измеряет время ответа. ':(state.queryEngine==='mixed'?'Запросы устройств и записи DNSCrypt показаны в одной ленте, без привязки друг к другу. ':'Выберите оператора или кэш; ID резолвера раскрывается в строке. '))+(grouped?'Повторы сгруппированы.':'Без группировки.')+' Фильтры действуют на загруженные строки; сырые строки не меняются.':'События разделены по источникам.';
   ui.pending.hidden=true;
   var empty=!queries?'Событий пока нет.':state.queryStatus==='disabled'?'Показ запросов выключен. Включите журнал в настройках сети.':
-    state.queryStatus==='unsupported'?'Состояние журнала запросов недоступно.':state.querySearch?'Запросов по этому домену нет.':'Запросов пока нет.';
+    state.queryStatus==='unsupported'?'Состояние журнала запросов недоступно.':state.querySearch?'Запросов по этому поиску нет.':'Запросов пока нет.';
   var present=!!(state.logLoaded&&currentFilter&&body);
   var view=ui.view, atEnd=!view||view.node.scrollHeight-view.node.clientHeight-view.node.scrollTop<30;
   // Do not discard the old tail or move the viewport while a person reads it.
@@ -14364,7 +14414,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.162
+// DNS Manager LuCI version: 3.30.163
 return view.extend({
   load: DM.load,
   render: DM.render,
