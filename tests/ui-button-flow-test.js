@@ -141,7 +141,7 @@ async function testRouteCache(){
   const store={};
   const session={setLocalData:(k,v)=>{store[k]=JSON.stringify(v);},getLocalData:k=>store[k]?JSON.parse(store[k]):null};
   const ctx={session,window:{dmCurrentRoot:root},state:{statusError:'',statusFromCache:false},currentRoute:()=>route,rootAlive:()=>true,render:(r,s)=>draws.push(s),callStatus:()=>new Promise(r=>{resolveDashboard=r;}),callDohStatus:()=>new Promise(r=>{resolveDoh=r;}),callTimeStatus:()=>Promise.resolve({}),Date,JSON,Promise,Object,Error};
-  vm.createContext(ctx);vm.runInContext(extract('function journalLogView(){','function journalAppendRow('),ctx);vm.runInContext(extract('function routeStatusCall(){','function checkUpdate(root,force){'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function journalLogView(){','function journalAppendRow('),ctx);vm.runInContext(extract('function catalogSelectorFor(','function catalogSortControl(')+extract('function routeStatusCall(){','function checkUpdate(root,force){'),ctx);
   const a=ctx.ensureStatusPromise('dashboard'),b=ctx.ensureStatusPromise('doh');
   if(a===b||!resolveDashboard||!resolveDoh)throw Error('different routes shared one RPC');
   if(ctx.ensureStatusPromise('slots')!==b)throw Error('compatible pages issued duplicate RPCs');
@@ -267,7 +267,7 @@ async function testAdditionalRouteCache(){
     callCatalog:()=>Promise.resolve(failCatalog?{ok:false}:{ok:true,servers:[{id:'dns'}]}),
     callPageMeta:()=>Promise.resolve({ok:true}),callLog:()=>Promise.resolve(failLog?{ok:false}:{ok:true,log:'log text',query_log:'query text',query_status:'enabled',luci_version:'2.26',last_full_test:'100',watchdog_last_check:200,watchdog_last_category:'clean'}),
     stripAnsi:s=>s,Date,JSON,Promise,Object,Array,Error};
-  vm.createContext(ctx);vm.runInContext(extract('function journalLogView(){','function journalAppendRow('),ctx);vm.runInContext(extract('function routeStatusCall(){','function checkUpdate(root,force){'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function journalLogView(){','function journalAppendRow('),ctx);vm.runInContext(extract('function catalogSelectorFor(','function catalogSortControl(')+extract('function routeStatusCall(){','function checkUpdate(root,force){'),ctx);
   for(const route of ['devices','catalog','log'])await ctx.ensureStatusPromise(route);
   if(ctx.window.dmRouteCache.log.data.luci_version!=='2.26'||ctx.window.dmRouteCache.log.data.watchdog_last_check!==200||ctx.window.dmRouteCache.log.data.log!==undefined)throw Error('log header metadata missing or log duplicated in status');
   ctx.window.dmRouteCache=undefined;ctx.window.dmLanDevices=undefined;ctx.window.dmCatalog=undefined;ctx.state.logText='';ctx.state.logLoaded=false;ctx.state.catalogLoaded=false;
@@ -438,7 +438,7 @@ async function testCatalogError(){
   let resolveFirst,rendered=[];
   const state={catalogLoading:false,category:'all',offset:0,limit:18,pageNotice:{}};
   const ctx={state,window:{dmCatalog:{servers:[{id:'stale'}]}},catalogCategory:()=>state.category,callCatalog:()=>new Promise(resolve=>{resolveFirst=resolve;}),renderCatalog:()=>rendered.push(state.catalogLoading),renderCatalogBody:()=>{},withRpcError:(s,e)=>s+' '+e.message};
-  vm.createContext(ctx);vm.runInContext(extract('function loadCatalog(root,restoreCountryFocus){','function showLog(root,fromAuto){'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function loadCatalog(root,focusSelector){','function showLog(root,fromAuto){'),ctx);
   const pending=ctx.loadCatalog({});if(!state.catalogLoading||rendered[0]!==true)throw Error('catalog controls were not locked while loading');
   resolveFirst({ok:false,error:'failed'});await pending;
   if(ctx.window.dmCatalog!==null||!state.pageNotice.catalog.includes('failed')||state.catalogLoading)throw Error('catalog failure or stale entries hidden');
@@ -1114,7 +1114,7 @@ async function testCachePresets(){
 }
 
 async function testCatalogCardActions(){
-  let nodes=[],checked=[],selected=[],removed=[];const status={ok:'OK',bad:'FAIL',running:'RUNNING',custom:'OK'},state={busy:false,jobRunning:false,catalogLoading:false,category:'all',offset:0,limit:20},root={querySelector:()=>({innerHTML:'',classList:{add:()=>{},remove:()=>{}},appendChild:()=>{}})};
+  let nodes=[],checked=[],selected=[],removed=[];const status={ok:'OK',bad:'FAIL',running:'RUNNING',custom:'OK'},state={busy:false,jobRunning:false,catalogLoading:false,catalogLoaded:true,category:'all',offset:0,limit:20},root={querySelector:()=>({innerHTML:'',classList:{add:()=>{},remove:()=>{}},appendChild:()=>{}})};
   const E=(tag,attrs,children)=>{let n={tag,attrs,children:Array.isArray(children)?children:[],appendChild(x){this.children.push(x);},insertBefore(x){this.children.unshift(x);}};Object.defineProperty(n,'firstChild',{get(){return this.children[0];}});nodes.push(n);return n;};
   const ctx={state,window:{dmState:{engine_installed:1}},catalogFilterCheckActive:()=>false,E,CATEGORY:[],catalogCountryControls:()=>null,catalogDisplayName:d=>d.name||d.id,checkInfo:id=>({status:status[id]}),resolverAvailable:ci=>ci.status==='OK',stateBadge:()=>({}),catName:x=>x,isUserDnsRecord:d=>d.id==='custom',btn:(text,cls,click,attrs)=>({text,cls,click,attrs}),testOne:id=>checked.push(id),openCatalogSlotPicker:d=>selected.push(d.id),deleteCustomDns:d=>removed.push(d.id),loadCatalog:()=>{}};
   vm.createContext(ctx);vm.runInContext(extract('function renderCatalogAssign(d,root){','function openCatalogSlotPicker('),ctx);vm.runInContext(extract('var catalogFamilies=','function renderLog('),ctx);
@@ -1324,7 +1324,7 @@ async function testCatalogProtocolOnFirstOpen(){
     let selectors=[];const state={category:'all',catalogCountry:'all',catalogProtocol:protocol,offset:0,limit:18,pageNotice:{}};
     let releaseStatus;const status=new Promise(resolve=>{releaseStatus=resolve;});
     const ctx={state,window:{},Promise,Object,Array,JSON,Date,Error,callDohStatus:()=>status,callPageMeta:()=>Promise.resolve({ok:true,catalog_engine:engine}),callCatalog:(category)=>{selectors.push(category);return Promise.resolve({ok:true,servers:[]});}};
-    vm.createContext(ctx);vm.runInContext(extract('function routeStatusCall(){','function ensureStatusPromise('),ctx);
+    vm.createContext(ctx);vm.runInContext(extract('function catalogSelectorFor(','function catalogSortControl(')+extract('function routeStatusCall(){','function ensureStatusPromise('),ctx);
     const pending=ctx.routeStatusCall('catalog');await delay();
     if(selectors.length!==1)throw Error('catalog waited for slow status');
     releaseStatus({ok:true,dnscrypt_engine:engine});await pending;
@@ -1333,7 +1333,7 @@ async function testCatalogProtocolOnFirstOpen(){
   }
   const selectors=[],state={category:'all',catalogCountry:'all',catalogProtocol:'native',offset:0,limit:18,pageNotice:{}};
   const ctx={state,window:{},Promise,Object,Array,JSON,Date,Error,callDohStatus:()=>Promise.resolve({ok:true,dnscrypt_engine:'https-dns-proxy'}),callPageMeta:()=>Promise.resolve({ok:true,catalog_engine:'dnscrypt-proxy2'}),callCatalog:category=>{selectors.push(category);return Promise.resolve({ok:true,servers:[]});}};
-  vm.createContext(ctx);vm.runInContext(extract('function routeStatusCall(){','function ensureStatusPromise('),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('function catalogSelectorFor(','function catalogSortControl(')+extract('function routeStatusCall(){','function ensureStatusPromise('),ctx);
   await ctx.routeStatusCall('catalog');
   if(selectors.join()!=='grouped:native:all,grouped:all'||state.catalogCacheSelector!=='grouped:all')throw Error('catalog did not recover from engine change');
 }
@@ -1392,14 +1392,14 @@ async function testDomainDiagnosticStaleResult(){
 
 function testCustomCatalogFormsMatchEngine(){
   let nodes=[];
-  const pane={classList:{add(){},remove(){}},appendChild(n){nodes.push(n);}};
+  const pane={classList:{toggle(){}},appendChild(n){nodes.push(n);}};
   const ctx={
     window:{dmState:{},dmCatalog:{servers:[]}},state:{pageNotice:{}},L:{url:s=>s},CATEGORY:[],
-    catalogFilterCheckActive:()=>false,catalogCountryControls:()=>null,catalogGroups:()=>[],
+    catalogFilterCheckActive:()=>false,catalogCountryControls:()=>null,catalogSortControl:()=>null,catalogGroups:()=>[],
     dnscryptPoolDraft:()=>({items:[]}),dnscryptOptions:()=>({protocol:'native'}),
     renderTestAgeCommon:()=>null,renderCatalogBody:()=>{},
     customDnscryptForm:()=>({title:'Добавить свой DNSCrypt'}),
-    card:(title,children)=>({title,children}),foldSection:()=>null,
+    card:(title,children)=>({title,children}),foldSection:(key,title,content)=>({children:[content]}),
     btn:()=>null,E:(tag,attrs,children)=>({tag,attrs,children,appendChild(){},addEventListener(){}})
   };
   vm.createContext(ctx);
@@ -1407,7 +1407,8 @@ function testCustomCatalogFormsMatchEngine(){
   for(const [engine,expected] of [['https-dns-proxy',['Добавить свой DoH']],['dnscrypt-proxy2',['Добавить свой DoH','Добавить свой DNSCrypt']]]){
     nodes=[];ctx.window.dmState={dnscrypt_engine:engine};
     ctx.renderCatalog({querySelector:()=>pane});
-    const forms=nodes.filter(n=>String(n.title||'').startsWith('Добавить свой ')).map(n=>n.title);
+    function formsIn(node){return !node?[]:Array.isArray(node)?node.flatMap(formsIn):String(node.title||'').startsWith('Добавить свой ')?[node.title]:formsIn(node.children);}
+    const forms=formsIn(nodes);
     if(forms.join('|')!==expected.join('|'))throw Error('wrong custom DNS form(s) for '+engine+': '+forms.join(', '));
   }
 }

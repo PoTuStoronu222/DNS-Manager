@@ -109,11 +109,11 @@ const catalogStart=source.indexOf('function loadCatalog(root');
 const catalogEnd=source.indexOf('function showLog(root',catalogStart);
 if(catalogStart<0||catalogEnd<0)throw Error('catalog loader missing');
 (async()=>{
-  for(const mode of ['success','failure','manual-focus','other-route']){
+  for(const selector of ['#dm-catalog-country','#dm-catalog-sort'])for(const mode of ['success','failure','manual-focus','other-route']){
     const body={},oldSelect={},external={};let focused='',current=oldSelect;
     const title={tagName:'H1',focus:o=>{if(!o.preventScroll)throw Error('heading restored with scroll');focused='title';}};
     const country={focus:o=>{if(!o.preventScroll)throw Error('select restored with scroll');focused='country';}};
-    const root={querySelector:s=>s==='#dm-catalog-country'?current:title};
+    const root={querySelector:s=>s===selector?current:title};
     const ctx={state:{pageNotice:{}},document:{activeElement:oldSelect,body},window:{dmCurrentRoot:root},
       renderCatalog(_root,arrival){current=arrival?country:null;if(ctx.document.activeElement===oldSelect)ctx.document.activeElement=body;},
       rootAlive:()=>true,currentRoute:()=>mode==='other-route'?'log':'catalog',catalogCategory:()=>'all',
@@ -121,8 +121,8 @@ if(catalogStart<0||catalogEnd<0)throw Error('catalog loader missing');
       withRpcError:(_prefix,err)=>err.message
     };
     vm.createContext(ctx);vm.runInContext(source.slice(catalogStart,catalogEnd),ctx);
-    await ctx.loadCatalog(root,true);
+    await ctx.loadCatalog(root,selector);
     if(focused!==({success:'country',failure:'title'}[mode]||''))throw Error('catalog focus: '+mode+' -> '+focused);
   }
-  console.log('Catalog country reload: focus restored without stealing focus');
+  console.log('Catalog filter reload: focus restored without stealing focus');
 })().catch(err=>{console.error(err);process.exitCode=1;});

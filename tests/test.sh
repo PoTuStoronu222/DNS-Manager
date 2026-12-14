@@ -17,6 +17,7 @@ sh -n dns-manager-luci.sh || fail "dns-manager-luci.sh: sh -n"
 sh -n tests/openwrt-luci-smoke.sh || fail "tests/openwrt-luci-smoke.sh: sh -n"
 ok "shell syntax"
 node tests/catalog-json-test.js || fail "grouped catalog JSON"
+sh tests/catalog-sort-test.sh || fail "DNS catalog sorting before pagination"
 
 sh tests/background-jobs-test.sh || fail "background operation sequences"
 sh tests/engine-switch-preflight-test.sh || fail "engine switch must preserve staged settings"

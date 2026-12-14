@@ -92,6 +92,8 @@ In the HTTPS DNS Proxy panel, choose parallel or ordered dnsmasq forwarding. Ord
 
 On the DNS Servers tab, drag slots 1–6 by a free area of the card (its top row on touchscreens) (or use Up/Down on a focused handle), then apply the order. The first eligible upstream for general queries is tried first in ordered mode. Slot IDs, device assignments, per-domain routes, and the separate RU slot do not change. If the upstream list is unchanged, the order is saved without restarting dnsmasq.
 
+Next to the country filter, sort DNS servers by latency or availability, or show only responding servers. Sorting applies to the full filtered catalog before pagination, using the active engine’s last measurement. An unmeasured server is never treated as a fast server.
+
 ## Checks and recovery
 
 ![Scheduled check and replacement of an unavailable DoH server](docs/readme/watchdog-actions-en.gif)
