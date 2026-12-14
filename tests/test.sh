@@ -1061,6 +1061,13 @@ EOF_CUSTOM_DNS_SAVE
 chmod +x "$tmp/add_custom_dns_runner.sh"
 "$tmp/add_custom_dns_runner.sh" "$tmp/add_custom_dns_json_fn.sh" "$tmp/custom-dns-save" 'CleanBrowsing Security TEST' 'https://doh.cleanbrowsing.org/doh/security-filter/' doh || fail "Custom DNS URL was lost when the manager backend reused _url"
 ok "Custom DNS URL survives backend loading and is written to catalog field 5"
+"$tmp/add_custom_dns_runner.sh" "$tmp/add_custom_dns_json_fn.sh" "$tmp/custom-dns-ipv6" 'IPv6 DoH' 'https://[2001:db8::1]:8443/dns-query' doh libexec || fail "Custom IPv6 DoH URL was not accepted"
+if "$tmp/add_custom_dns_runner.sh" "$tmp/add_custom_dns_json_fn.sh" "$tmp/custom-dns-bad-ipv6" 'Invalid IPv6 DoH' 'https://[2001:::1]/dns-query' doh libexec; then
+    fail "Invalid IPv6 DoH URL was accepted"
+fi
+[ ! -s "$tmp/custom-dns-bad-ipv6/dns-custom-catalog.conf" ] || fail "Invalid IPv6 URL was stored"
+ok "Custom IPv6 DoH URL is kept intact and invalid IPv6 is rejected"
+
 
 _test_dnscrypt_stamp="$(awk -F'|' '$1=="native_quic_best" {print $5; exit}' libexec/dns-manager-dnscrypt-catalog.conf)"
 [ -n "$_test_dnscrypt_stamp" ] || fail "DNSCrypt stamp fixture missing"
@@ -1543,7 +1550,7 @@ fi
 if grep -q '^assigned_port_for_id()' dns-manager-luci.sh; then
     fail "obsolete assigned-port helper remains"
 fi
-grep -Fq -- '--connect-timeout 1 --max-time 3 --resolve "$host:$port:$ipx"' dns-manager.sh || fail "direct DoH timeout was not reduced"
+grep -F -- 'doh_curl_for_ip "$host" "$port" "$ipx"' dns-manager.sh | grep -Fq -- '--connect-timeout 1 --max-time 3' || fail "direct DoH timeout was not preserved"
 grep -q '(trap - EXIT; test_one_dns "\$_id") &' "$tmp/backend.sh" || fail "selected DNS checks are not parallelized"
 awk '
     /^job_execute_test_current\(\) \{/ { capture=1 }
