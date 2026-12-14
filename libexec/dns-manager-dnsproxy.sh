@@ -35,13 +35,15 @@ dp_query() {
         awk -v name="$name." '/status: NOERROR[, ]/{ok=1} $1==name && $3=="IN" && $4=="A" && $5~/^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$/ && $5!="0.0.0.0"{hit=1} END{exit !(ok&&hit)}'
 }
 dp_pid() {
+    local instance=manager
+    case "${1:-}" in 1540[1-6]) instance=slot$(( $1 - 15400 ));; esac
     ubus -t 3 call service list '{"name":"dns-manager-dnsproxy"}' 2>/dev/null |
-        jsonfilter -e "@['dns-manager-dnsproxy'].instances.manager.pid" 2>/dev/null
+        jsonfilter -e "@['dns-manager-dnsproxy'].instances.$instance.pid" 2>/dev/null
 }
 dp_ready() {
     local i=0 pid port="$1"
     while [ "$i" -lt 5 ]; do
-        if [ "$port" = 15354 ]; then pid="$dp_child"; else pid="$(dp_pid || :)"; fi
+        if [ "$port" = 15354 ]; then pid="$dp_child"; else pid="$(dp_pid "$port" || :)"; fi
         if dp_own "$pid" "$port"; then
             dp_query "$port" example.org +notcp && dp_query "$port" example.net +tcp && dp_own "$pid" "$port"
             return $?
@@ -83,6 +85,24 @@ dp_preflight() {
     mode_line="$(sed -n '2p' "$dp_request")"
     case "$mode_line" in parallel|load_balance) ;; *) return 1;; esac
     profile_line="$(sed -n '3p' "$dp_request")"
+    if [ "$(cat "$engine_file" 2>/dev/null || :)" = dnsproxy ]; then
+        if [ -s "$config_dir/device-dns.conf" ]; then
+            switch_reason='Не удалось изменить набор: сначала снимите привязки устройств.'; return 1
+        fi
+        if [ "$profile_line" != routes ] && grep -q '^route|' "$dp_pool"; then
+            switch_reason='Не удалось заменить набор: сначала сбросьте маршруты на вкладке «DNS-серверы».'; return 1
+        fi
+    fi
+    if [ "$profile_line" = routes ]; then
+        [ "$(cat "$engine_file" 2>/dev/null || :)" = dnsproxy ] || return 1
+        umask 077
+        dp_tmp="$(mktemp "$runtime/dnsproxy-candidate.XXXXXX")" || return 1
+        dp_compile_routes > "$dp_tmp" || {
+            switch_reason='Не удалось сохранить маршруты. Проверьте домены, повторы и наличие общего DNS.'; return 1; }
+        mode_line="$(sed -n 's/^mode|//p' "$dp_tmp")"
+        case "$mode_line" in parallel|load_balance) ;; *) return 1;; esac
+        dp_check_slots || return 1
+    else
     case "$profile_line" in
         custom) servers="$(sed '1,3d' "$dp_request" | "$helpers/../backend.sh" dnsproxy_normalize)" || return 1 ;;
         bypass|clean|security|privacy|adblock|family)
@@ -103,18 +123,14 @@ dp_preflight() {
 $bootstrap
 EOF_DP_BOOT
     [ "$count" -gt 0 ] || return 1
+    fi
     set -- "$executable" -l 127.0.0.1 -p 15354 --timeout=4s --max-go-routines=16 "--upstream-mode=$mode_line"
     while IFS='|' read -r key entry; do
-        case "$key" in server) set -- "$@" -u "$entry";; bootstrap) set -- "$@" -b "$entry";; esac
+        case "$key" in server|scoped) set -- "$@" -u "$entry";; bootstrap) set -- "$@" -b "$entry";; esac
     done < "$dp_tmp"
     printf 'phase=Проверка набора dnsproxy до переключения…\n' >> "$job_dir/state"
-    GOMAXPROCS=2 GOMEMLIMIT=24MiB "$@" --hosts-file-enabled=false </dev/null >/dev/null 2>&1 8>&- &
-    dp_child=$!
     switch_reason='Не удалось проверить набор dnsproxy через UDP и TCP. Текущий DNS не менялся.'
-    dp_ready 15354 || return 1
-    kill "$dp_child" 2>/dev/null || :
-    wait "$dp_child" 2>/dev/null || :
-    dp_child=''
+    dp_probe_args "$@" || return 1
     switch_reason='Не удалось применить набор dnsproxy.'
 }
 dp_install_file() {
@@ -127,7 +143,7 @@ dp_start() {
     dp_install_file "$helpers/dns-manager-dnsproxy.init" "$dp_init" 0755 || return 1
     dp_install_file "$dp_tmp" "$dp_pool" 0600 || return 1
     sh "$helpers/dns-manager-engine-services.sh" start dnsproxy || return 1
-    dp_ready 15353 || { switch_reason='Новый движок не ответил на локальном порту dnsproxy.'; return 1; }
+    dp_ready 15353 && dp_bound_ready || { switch_reason='Новый движок не ответил на локальном порту dnsproxy.'; return 1; }
     if [ "$dp_reapply" != 1 ]; then
         DNS_MANAGER_IGNORE_REGIONAL=1 sh "$helpers/dns-manager-dnscrypt-dnsmasq.sh" 15353 || return 1
     fi
@@ -204,4 +220,74 @@ dp_install_packages() {
     switch_outcome='Пакеты dnsproxy готовы. Текущий DNS не изменён.'
     printf 'phase=%s\n' "$switch_outcome" >> "$job_dir/state"
     echo "$switch_outcome"
+}
+# Rebuild from existing addresses, never from untrusted URLs in route RPC.
+# Input: slot|general|device_listener|space-separated domains. One row per slot.
+dp_compile_routes() {
+    LC_ALL=C awk -F'|' '
+        NR==FNR {
+            if ($1=="server" || $1=="reserved") address[++n]=$2
+            if ($1=="profile" || $1=="mode" || $1=="bootstrap") print
+            next
+        }
+        FNR<4 {next}
+        {
+            if (NF!=4 || $1!~/^[1-6]$/ || $1!=++i || i>n || $2!~/^[01]$/ || $3!~/^[01]$/ || length($4)>768) exit 1
+            g=$2; d=$3; dom=""
+            k=split(tolower($4),a,/[ \t]+/)
+            for(j=1;j<=k;j++){
+                x=a[j]; if(x=="")continue
+                sub(/[.]$/,"",x)
+                if(length(x)>253 || x~/^[.0-9]+$/ || x~/[.][.]/ || x~/^[.]|[.]$/ || x~/[^a-z0-9.-]/ || taken[x]++ || ++total>96)exit 1
+                m=split(x,b,"[.]")
+                for(h=1;h<=m;h++) if(length(b[h])>63 || b[h]~/^-|-$|^$/)exit 1
+                dom=dom (dom==""?"":" ") x
+            }
+            if(!g && !d && dom=="")exit 1
+            print (g?"server":"reserved") "|" address[i]
+            if(g)general++
+            if(!g || d || dom!="") print "route|" i "|" g "|" d "|" dom
+            if(dom!=""){
+                gsub(/ /,"/",dom)
+                print "scoped|[/" dom "/]" address[i]
+            }
+            if(d) print "device|" i "|" address[i]
+            if(d || dom!="")print "test|" i "|" address[i]
+        }
+        END {if(!general || i!=n || n<1 || n>6)exit 1}
+    ' "$dp_pool" "$dp_request"
+}
+dp_probe_args() {
+    GOMAXPROCS=2 GOMEMLIMIT=24MiB "$@" --hosts-file-enabled=false </dev/null >/dev/null 2>&1 8>&- &
+    dp_child=$!
+    dp_ready 15354 || return 1
+    kill "$dp_child" 2>/dev/null || :
+    wait "$dp_child" 2>/dev/null || :
+    dp_child=''
+}
+dp_check_slots() {
+    local tag slot addr key entry n
+    n="$(grep -c '^device|' "$dp_tmp" || :)"
+    if [ "$n" -gt 0 ]; then
+        # No credit for the previous optional listeners before they stop.
+        # Reserve 42 MiB plus 24 MiB per additional process and 8 MiB headroom.
+        awk -v n="$n" '/^MemAvailable:/{ok=$2>=51200+24576*n} END{exit !ok}' /proc/meminfo || {
+            switch_reason='Не удалось создать отдельные DNS для устройств: мало свободной памяти.'; return 1; }
+    fi
+    while IFS='|' read -r tag slot addr; do
+        [ "$tag" = test ] || continue
+        printf 'phase=Проверка DNS %s для маршрутов…\n' "$slot" >> "$job_dir/state"
+        set -- "$executable" -l 127.0.0.1 -p 15354 --timeout=4s --max-go-routines=16 -u "$addr"
+        while IFS='|' read -r key entry; do
+            if [ "$key" = bootstrap ]; then set -- "$@" -b "$entry"; fi
+        done < "$dp_tmp"
+        dp_probe_args "$@" || { switch_reason="Не удалось проверить DNS $slot для маршрутов. Прежний набор сохранён."; return 1; }
+    done < "$dp_tmp"
+}
+dp_bound_ready() {
+    local tag slot addr
+    while IFS='|' read -r tag slot addr; do
+        [ "$tag" = device ] || continue
+        dp_ready "$((15400 + slot))" || return 1
+    done < "$dp_pool"
 }

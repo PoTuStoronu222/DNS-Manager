@@ -11,20 +11,41 @@ boot() {
 }
 
 start_service() {
+    local tag slot addr slots
+    dp_instance manager 15353 '' || return 1
+    slots="$(grep -c '^device|' "$CFG" || :)"
+    [ "$slots" -gt 0 ] || return 0
+    # procd has not spawned even the common instance yet. Allocate the whole
+    # optional group or none; preserve the common path during low-memory boots.
+    if ! awk -v n="$slots" '/^MemAvailable:/{ok=$2>=43008+24576*(n+1)} END{exit !ok}' /proc/meminfo; then
+        logger -t dns-manager 'Недостаточно памяти для DNS-слотов устройств. Работает только общий DNS.'
+        return 0
+    fi
+    while IFS='|' read -r tag slot addr; do
+        [ "$tag" = device ] || continue
+        case "$slot" in [1-6]) ;; *) return 1;; esac
+        [ -n "$addr" ] || return 1
+        dp_instance "slot$slot" "$((15400 + slot))" "$addr" || return 1
+    done < "$CFG"
+}
+dp_instance() {
     [ -s "$CFG" ] && [ -x /usr/bin/dnsproxy ] || return 1
     local tag value count=0 boot=0
-    set -- /usr/bin/dnsproxy -l 127.0.0.1 -p 15353 --timeout=4s --max-go-routines=32
+    local instance="$1" port="$2" dedicated="$3"
+    set -- /usr/bin/dnsproxy -l 127.0.0.1 -p "$port" --timeout=4s --max-go-routines=32
+    if [ -n "$dedicated" ]; then set -- "$@" -u "$dedicated"; count=1; fi
     while IFS='|' read -r tag value; do
         case "$tag" in
-            server) count=$((count+1)); set -- "$@" -u "$value" ;;
+            server) if [ -z "$dedicated" ]; then count=$((count+1)); set -- "$@" -u "$value"; fi ;;
+            scoped) set -- "$@" -u "$value" ;;
             bootstrap) boot=$((boot+1)); set -- "$@" -b "$value" ;;
             mode) case "$value" in parallel|load_balance) set -- "$@" "--upstream-mode=$value";; *) return 1;; esac ;;
-            profile) : ;;
+            profile|reserved|device|route|test) : ;;
             *) return 1 ;;
         esac
     done < "$CFG"
     [ "$count" -ge 1 ] && [ "$count" -le 6 ] && [ "$boot" -ge 1 ] && [ "$boot" -le 3 ] || return 1
-    procd_open_instance manager
+    procd_open_instance "$instance"
     procd_set_param command "$@" --hosts-file-enabled=false
     procd_set_param user nobody
     procd_set_param env GOMAXPROCS=2 GOMEMLIMIT=24MiB

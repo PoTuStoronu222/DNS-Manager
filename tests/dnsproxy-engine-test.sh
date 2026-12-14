@@ -131,3 +131,51 @@ grep -Fq "callSwitchEngine('dnsproxy','install'" dns-manager-luci.sh
    [ ! -e "$d/owned" ]
 )
 echo 'OK: package-only confirmation, retained config, new ownership, idempotency'
+
+(
+    printf 'mode|parallel\nprofile|clean\nserver|tls://dns.one:853\nserver|quic://dns.two:853\nbootstrap|1.1.1.1:53\n' > "$dp_pool"
+    routes(){ printf 'hash\nparallel\nroutes\n%s\n%s\n' "$1" "$2" > "$dp_request"; dp_compile_routes; }
+    routes '1|1|0|' '2|0|1|Example.org. x.y' > "$d/native.pool"
+    grep -Fxq 'scoped|[/example.org/x.y/]quic://dns.two:853' "$d/native.pool"
+    grep -Fxq 'device|2|quic://dns.two:853' "$d/native.pool"
+    grep -Fxq 'reserved|quic://dns.two:853' "$d/native.pool"
+    if routes '1|0|0|example.org' '2|0|1|' >/dev/null; then exit 1; fi
+    if routes '1|1|0|example.org' '2|1|0|EXAMPLE.ORG.' >/dev/null; then exit 1; fi
+    for bad in '1|1|0|*/' '1|1|0|x|foo' '1|1|0|-root.example' '2|1|0|' '1|0|0|' '1|1|0|foo..org' '1|1|0|example.org:53'; do
+        if routes "$bad" '2|1|0|' >/dev/null; then echo "invalid route $bad"; exit 1; fi
+    done
+    CFG="$d/native.pool"
+    procd_open_instance(){ instance=$1; }
+    procd_set_param(){ printf '%s\n' "$@" >> "$d/args.$instance"; }
+    start_service
+    grep -Fxq 'tls://dns.one:853' "$d/args.manager"
+    if grep -Fxq 'quic://dns.two:853' "$d/args.manager"; then exit 1; fi
+    grep -Fxq '[/example.org/x.y/]quic://dns.two:853' "$d/args.manager"
+    grep -Fxq '[/example.org/x.y/]quic://dns.two:853' "$d/args.slot2"
+    grep -Fxq 'quic://dns.two:853' "$d/args.slot2"
+    grep -Fxq 15402 "$d/args.slot2"
+    [ ! -e "$d/args.slot1" ]
+)
+echo 'OK: domain-only slots, shared routing for assigned devices, collision and input guards'
+
+(
+    printf 'MemAvailable: 92160 kB\n' > "$d/test-mem"
+    sed "s|/proc/meminfo|$d/test-mem|g;s|/usr/bin/dnsproxy|/bin/true|g" libexec/dns-manager-dnsproxy.init > "$d/boot-check"
+    . "$d/boot-check"
+    CFG="$d/native.pool"
+    logger(){ :; }
+    procd_open_instance(){ echo "$1" >> "$d/boot-instances"; }
+    procd_set_param(){ :; }
+    start_service
+    [ "$(paste -sd' ' "$d/boot-instances")" = 'manager slot2' ]
+    printf 'device|1|tls://dns.one:853\n' >> "$CFG"
+    : > "$d/boot-instances"
+    start_service
+    [ "$(cat "$d/boot-instances")" = manager ]
+    sed "s|/proc/meminfo|$d/test-mem|g" libexec/dns-manager-dnsproxy.sh > "$d/admit"
+    . "$d/admit"
+    dp_tmp="$CFG"
+    if dp_check_slots; then exit 1; fi
+    case "$switch_reason" in *памяти*) :;; *) exit 1;; esac
+)
+echo 'OK: at 90 MiB admit one additional process, reject two without partial startup'

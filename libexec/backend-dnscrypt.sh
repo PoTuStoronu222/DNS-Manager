@@ -262,10 +262,17 @@ dnsproxy_status() {
     if [ -r "$pool" ]; then
         while IFS='|' read -r tag value; do
             case "$tag" in
-                server) json_add_string '' "$value";;
+                server|reserved) json_add_string '' "$value";;
                 mode) mode=$value;;
                 profile) profile=$value;;
             esac
+        done < "$pool"
+    fi
+    json_close_array
+    json_add_array dnsproxy_routes
+    if [ -r "$pool" ]; then
+        while IFS='|' read -r tag value; do
+            [ "$tag" != route ] || json_add_string '' "$value"
         done < "$pool"
     fi
     json_close_array
@@ -287,7 +294,7 @@ dnsproxy_dispatch() {
             if [ "$key" = hdp_query_log ]; then
                 printf '%s' "$input" | "$LEGACY" "$@"
             else error 'Эта настройка недоступна для dnsproxy'; fi ;;
-        diagnose_domain|runtime|connectivity|page_meta|catalog|lan_devices|job|job_status|multi|set_ntp|update_check|update_catalog|uninstall|uninstall_status|log|test_system|set_cache)
+        diagnose_domain|runtime|connectivity|page_meta|catalog|lan_devices|set_device_dns|job|job_status|multi|set_ntp|update_check|update_catalog|uninstall|uninstall_status|log|test_system|set_cache)
             exec "$LEGACY" "$@" ;;
         *) error 'Действие недоступно для dnsproxy. Текущий DNS не изменён.' ;;
     esac
@@ -314,7 +321,7 @@ switch_start() {
         profile=$(printf '%s' "$input" | jsonfilter -e '@.profile' 2>/dev/null || :)
         strategy=$(printf '%s' "$input" | jsonfilter -e '@.strategy' 2>/dev/null || :)
         expected=$(printf '%s' "$input" | jsonfilter -e '@.expected' 2>/dev/null || :)
-        case "$profile" in custom|bypass|clean|security|privacy|adblock|family) ;; *) error 'Неверный профиль dnsproxy'; return;; esac
+        case "$profile" in custom|routes|bypass|clean|security|privacy|adblock|family) ;; *) error 'Неверный профиль dnsproxy'; return;; esac
         case "$strategy" in parallel|load_balance) ;; *) error 'Неверный режим dnsproxy'; return;; esac
         case "$expected" in
             https-dns-proxy|dnscrypt-proxy2) ;;
@@ -323,7 +330,9 @@ switch_start() {
         esac
         raw=$(printf '%s' "$input" | jsonfilter -e '@.upstreams' 2>/dev/null || :)
         [ "${#raw}" -le 4000 ] || { error 'Слишком большой набор DNS'; return; }
-        if [ "$profile" = custom ]; then
+        if [ "$profile" = routes ]; then
+            [ "$(cat "$ENGINE_FILE" 2>/dev/null)" = dnsproxy ] || { error 'Сначала включите dnsproxy'; return; }
+        elif [ "$profile" = custom ]; then
             if ! printf '%s\n' "$raw" | "$LEGACY" dnsproxy_normalize >/dev/null; then
                 error 'Проверьте адреса и протоколы. Допускается от одного до шести DNS, кроме адресов самого роутера.'; return
             fi

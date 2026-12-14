@@ -94,7 +94,7 @@ switch_restore_previous() {
             case "$f" in "$dp_pool"|"$dp_init") switch_restore_file "$f" "$seq" "$present" || rc=1;; esac
         done < "$snapshot/manifest"
         "$dp_init" enable >/dev/null 2>&1 && "$dp_init" start >/dev/null 2>&1 &&
-            dp_ready 15353 && dp_query 53 example.com +notcp || rc=1
+            dp_ready 15353 && dp_bound_ready && dp_query 53 example.com +notcp || rc=1
         return "$rc"
     fi
     sh "$helpers/dns-manager-engine-services.sh" quiesce "$target" || rc=1

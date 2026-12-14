@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.194
+# Version: 3.30.195
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.194"
+VERSION="3.30.195"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -1181,7 +1181,7 @@ printf 'Service did not become ready: %s\n' "$target" >&2
 exit 1
 EOF_DNSCRYPT_ASSET_8
     fetch_installer_source "$_dc_stage/backend-dnscrypt.sh" "$SOURCE_BASE/libexec/backend-dnscrypt.sh" || { err "Не удалось скачать backend DNSCrypt из выбранного источника."; return 1; }
-    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "34c8e9baebb14620d609f42cb8eafada4d291f7f4a285ed88467beb25ab11af3" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
+    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "33d0973d06b666a9ce2f4130b34a642a533e144b5700b335bf93164a87d9ae5d" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
     cat > "$_dc_stage/dns-manager-device-detach.sh" <<'EOF_DNSCRYPT_ASSET_10'
 #!/bin/sh
 # Detach the Manager-owned per-device redirect before stopping its listeners.
@@ -1358,7 +1358,7 @@ switch_restore_previous() {
             case "$f" in "$dp_pool"|"$dp_init") switch_restore_file "$f" "$seq" "$present" || rc=1;; esac
         done < "$snapshot/manifest"
         "$dp_init" enable >/dev/null 2>&1 && "$dp_init" start >/dev/null 2>&1 &&
-            dp_ready 15353 && dp_query 53 example.com +notcp || rc=1
+            dp_ready 15353 && dp_bound_ready && dp_query 53 example.com +notcp || rc=1
         return "$rc"
     fi
     sh "$helpers/dns-manager-engine-services.sh" quiesce "$target" || rc=1
@@ -2045,20 +2045,41 @@ boot() {
 }
 
 start_service() {
+    local tag slot addr slots
+    dp_instance manager 15353 '' || return 1
+    slots="$(grep -c '^device|' "$CFG" || :)"
+    [ "$slots" -gt 0 ] || return 0
+    # procd has not spawned even the common instance yet. Allocate the whole
+    # optional group or none; preserve the common path during low-memory boots.
+    if ! awk -v n="$slots" '/^MemAvailable:/{ok=$2>=43008+24576*(n+1)} END{exit !ok}' /proc/meminfo; then
+        logger -t dns-manager 'Недостаточно памяти для DNS-слотов устройств. Работает только общий DNS.'
+        return 0
+    fi
+    while IFS='|' read -r tag slot addr; do
+        [ "$tag" = device ] || continue
+        case "$slot" in [1-6]) ;; *) return 1;; esac
+        [ -n "$addr" ] || return 1
+        dp_instance "slot$slot" "$((15400 + slot))" "$addr" || return 1
+    done < "$CFG"
+}
+dp_instance() {
     [ -s "$CFG" ] && [ -x /usr/bin/dnsproxy ] || return 1
     local tag value count=0 boot=0
-    set -- /usr/bin/dnsproxy -l 127.0.0.1 -p 15353 --timeout=4s --max-go-routines=32
+    local instance="$1" port="$2" dedicated="$3"
+    set -- /usr/bin/dnsproxy -l 127.0.0.1 -p "$port" --timeout=4s --max-go-routines=32
+    if [ -n "$dedicated" ]; then set -- "$@" -u "$dedicated"; count=1; fi
     while IFS='|' read -r tag value; do
         case "$tag" in
-            server) count=$((count+1)); set -- "$@" -u "$value" ;;
+            server) if [ -z "$dedicated" ]; then count=$((count+1)); set -- "$@" -u "$value"; fi ;;
+            scoped) set -- "$@" -u "$value" ;;
             bootstrap) boot=$((boot+1)); set -- "$@" -b "$value" ;;
             mode) case "$value" in parallel|load_balance) set -- "$@" "--upstream-mode=$value";; *) return 1;; esac ;;
-            profile) : ;;
+            profile|reserved|device|route|test) : ;;
             *) return 1 ;;
         esac
     done < "$CFG"
     [ "$count" -ge 1 ] && [ "$count" -le 6 ] && [ "$boot" -ge 1 ] && [ "$boot" -le 3 ] || return 1
-    procd_open_instance manager
+    procd_open_instance "$instance"
     procd_set_param command "$@" --hosts-file-enabled=false
     procd_set_param user nobody
     procd_set_param env GOMAXPROCS=2 GOMEMLIMIT=24MiB
@@ -2105,13 +2126,15 @@ dp_query() {
         awk -v name="$name." '/status: NOERROR[, ]/{ok=1} $1==name && $3=="IN" && $4=="A" && $5~/^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$/ && $5!="0.0.0.0"{hit=1} END{exit !(ok&&hit)}'
 }
 dp_pid() {
+    local instance=manager
+    case "${1:-}" in 1540[1-6]) instance=slot$(( $1 - 15400 ));; esac
     ubus -t 3 call service list '{"name":"dns-manager-dnsproxy"}' 2>/dev/null |
-        jsonfilter -e "@['dns-manager-dnsproxy'].instances.manager.pid" 2>/dev/null
+        jsonfilter -e "@['dns-manager-dnsproxy'].instances.$instance.pid" 2>/dev/null
 }
 dp_ready() {
     local i=0 pid port="$1"
     while [ "$i" -lt 5 ]; do
-        if [ "$port" = 15354 ]; then pid="$dp_child"; else pid="$(dp_pid || :)"; fi
+        if [ "$port" = 15354 ]; then pid="$dp_child"; else pid="$(dp_pid "$port" || :)"; fi
         if dp_own "$pid" "$port"; then
             dp_query "$port" example.org +notcp && dp_query "$port" example.net +tcp && dp_own "$pid" "$port"
             return $?
@@ -2153,6 +2176,24 @@ dp_preflight() {
     mode_line="$(sed -n '2p' "$dp_request")"
     case "$mode_line" in parallel|load_balance) ;; *) return 1;; esac
     profile_line="$(sed -n '3p' "$dp_request")"
+    if [ "$(cat "$engine_file" 2>/dev/null || :)" = dnsproxy ]; then
+        if [ -s "$config_dir/device-dns.conf" ]; then
+            switch_reason='Не удалось изменить набор: сначала снимите привязки устройств.'; return 1
+        fi
+        if [ "$profile_line" != routes ] && grep -q '^route|' "$dp_pool"; then
+            switch_reason='Не удалось заменить набор: сначала сбросьте маршруты на вкладке «DNS-серверы».'; return 1
+        fi
+    fi
+    if [ "$profile_line" = routes ]; then
+        [ "$(cat "$engine_file" 2>/dev/null || :)" = dnsproxy ] || return 1
+        umask 077
+        dp_tmp="$(mktemp "$runtime/dnsproxy-candidate.XXXXXX")" || return 1
+        dp_compile_routes > "$dp_tmp" || {
+            switch_reason='Не удалось сохранить маршруты. Проверьте домены, повторы и наличие общего DNS.'; return 1; }
+        mode_line="$(sed -n 's/^mode|//p' "$dp_tmp")"
+        case "$mode_line" in parallel|load_balance) ;; *) return 1;; esac
+        dp_check_slots || return 1
+    else
     case "$profile_line" in
         custom) servers="$(sed '1,3d' "$dp_request" | "$helpers/../backend.sh" dnsproxy_normalize)" || return 1 ;;
         bypass|clean|security|privacy|adblock|family)
@@ -2173,18 +2214,14 @@ dp_preflight() {
 $bootstrap
 EOF_DP_BOOT
     [ "$count" -gt 0 ] || return 1
+    fi
     set -- "$executable" -l 127.0.0.1 -p 15354 --timeout=4s --max-go-routines=16 "--upstream-mode=$mode_line"
     while IFS='|' read -r key entry; do
-        case "$key" in server) set -- "$@" -u "$entry";; bootstrap) set -- "$@" -b "$entry";; esac
+        case "$key" in server|scoped) set -- "$@" -u "$entry";; bootstrap) set -- "$@" -b "$entry";; esac
     done < "$dp_tmp"
     printf 'phase=Проверка набора dnsproxy до переключения…\n' >> "$job_dir/state"
-    GOMAXPROCS=2 GOMEMLIMIT=24MiB "$@" --hosts-file-enabled=false </dev/null >/dev/null 2>&1 8>&- &
-    dp_child=$!
     switch_reason='Не удалось проверить набор dnsproxy через UDP и TCP. Текущий DNS не менялся.'
-    dp_ready 15354 || return 1
-    kill "$dp_child" 2>/dev/null || :
-    wait "$dp_child" 2>/dev/null || :
-    dp_child=''
+    dp_probe_args "$@" || return 1
     switch_reason='Не удалось применить набор dnsproxy.'
 }
 dp_install_file() {
@@ -2197,7 +2234,7 @@ dp_start() {
     dp_install_file "$helpers/dns-manager-dnsproxy.init" "$dp_init" 0755 || return 1
     dp_install_file "$dp_tmp" "$dp_pool" 0600 || return 1
     sh "$helpers/dns-manager-engine-services.sh" start dnsproxy || return 1
-    dp_ready 15353 || { switch_reason='Новый движок не ответил на локальном порту dnsproxy.'; return 1; }
+    dp_ready 15353 && dp_bound_ready || { switch_reason='Новый движок не ответил на локальном порту dnsproxy.'; return 1; }
     if [ "$dp_reapply" != 1 ]; then
         DNS_MANAGER_IGNORE_REGIONAL=1 sh "$helpers/dns-manager-dnscrypt-dnsmasq.sh" 15353 || return 1
     fi
@@ -2274,6 +2311,76 @@ dp_install_packages() {
     switch_outcome='Пакеты dnsproxy готовы. Текущий DNS не изменён.'
     printf 'phase=%s\n' "$switch_outcome" >> "$job_dir/state"
     echo "$switch_outcome"
+}
+# Rebuild from existing addresses, never from untrusted URLs in route RPC.
+# Input: slot|general|device_listener|space-separated domains. One row per slot.
+dp_compile_routes() {
+    LC_ALL=C awk -F'|' '
+        NR==FNR {
+            if ($1=="server" || $1=="reserved") address[++n]=$2
+            if ($1=="profile" || $1=="mode" || $1=="bootstrap") print
+            next
+        }
+        FNR<4 {next}
+        {
+            if (NF!=4 || $1!~/^[1-6]$/ || $1!=++i || i>n || $2!~/^[01]$/ || $3!~/^[01]$/ || length($4)>768) exit 1
+            g=$2; d=$3; dom=""
+            k=split(tolower($4),a,/[ \t]+/)
+            for(j=1;j<=k;j++){
+                x=a[j]; if(x=="")continue
+                sub(/[.]$/,"",x)
+                if(length(x)>253 || x~/^[.0-9]+$/ || x~/[.][.]/ || x~/^[.]|[.]$/ || x~/[^a-z0-9.-]/ || taken[x]++ || ++total>96)exit 1
+                m=split(x,b,"[.]")
+                for(h=1;h<=m;h++) if(length(b[h])>63 || b[h]~/^-|-$|^$/)exit 1
+                dom=dom (dom==""?"":" ") x
+            }
+            if(!g && !d && dom=="")exit 1
+            print (g?"server":"reserved") "|" address[i]
+            if(g)general++
+            if(!g || d || dom!="") print "route|" i "|" g "|" d "|" dom
+            if(dom!=""){
+                gsub(/ /,"/",dom)
+                print "scoped|[/" dom "/]" address[i]
+            }
+            if(d) print "device|" i "|" address[i]
+            if(d || dom!="")print "test|" i "|" address[i]
+        }
+        END {if(!general || i!=n || n<1 || n>6)exit 1}
+    ' "$dp_pool" "$dp_request"
+}
+dp_probe_args() {
+    GOMAXPROCS=2 GOMEMLIMIT=24MiB "$@" --hosts-file-enabled=false </dev/null >/dev/null 2>&1 8>&- &
+    dp_child=$!
+    dp_ready 15354 || return 1
+    kill "$dp_child" 2>/dev/null || :
+    wait "$dp_child" 2>/dev/null || :
+    dp_child=''
+}
+dp_check_slots() {
+    local tag slot addr key entry n
+    n="$(grep -c '^device|' "$dp_tmp" || :)"
+    if [ "$n" -gt 0 ]; then
+        # No credit for the previous optional listeners before they stop.
+        # Reserve 42 MiB plus 24 MiB per additional process and 8 MiB headroom.
+        awk -v n="$n" '/^MemAvailable:/{ok=$2>=51200+24576*n} END{exit !ok}' /proc/meminfo || {
+            switch_reason='Не удалось создать отдельные DNS для устройств: мало свободной памяти.'; return 1; }
+    fi
+    while IFS='|' read -r tag slot addr; do
+        [ "$tag" = test ] || continue
+        printf 'phase=Проверка DNS %s для маршрутов…\n' "$slot" >> "$job_dir/state"
+        set -- "$executable" -l 127.0.0.1 -p 15354 --timeout=4s --max-go-routines=16 -u "$addr"
+        while IFS='|' read -r key entry; do
+            if [ "$key" = bootstrap ]; then set -- "$@" -b "$entry"; fi
+        done < "$dp_tmp"
+        dp_probe_args "$@" || { switch_reason="Не удалось проверить DNS $slot для маршрутов. Прежний набор сохранён."; return 1; }
+    done < "$dp_tmp"
+}
+dp_bound_ready() {
+    local tag slot addr
+    while IFS='|' read -r tag slot addr; do
+        [ "$tag" = device ] || continue
+        dp_ready "$((15400 + slot))" || return 1
+    done < "$dp_pool"
 }
 EOF_DP_LIB
     sh -n "$_dc_stage/backend-dnscrypt.sh"
@@ -2563,7 +2670,18 @@ dmd_valid_mac() {
     '
 }
 
+dmd_dp_port() {
+    local slot="$1" pid
+    case "$slot" in [1-6]) ;; *) return 1;; esac
+    grep -q "^device|$slot|" /etc/dns-manager/config/dnsproxy.pool || return 1
+    pid="$(ubus -t 3 call service list '{"name":"dns-manager-dnsproxy"}' 2>/dev/null |
+        jsonfilter -e "@['dns-manager-dnsproxy'].instances.slot$slot.pid" 2>/dev/null)"
+    case "$pid" in ''|*[!0-9]*) return 1;; esac
+    [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = /usr/bin/dnsproxy ] || return 1
+    printf '%s' "$((15400 + slot))"
+}
 dmd_slot_id() {
+    if [ "${DMD_DP:-0}" = 1 ]; then printf 'dnsproxy-%s' "$1"; return; fi
     case "$1" in
         1) printf '%s' "${SLOT_1:-}" ;; 2) printf '%s' "${SLOT_2:-}" ;;
         3) printf '%s' "${SLOT_3:-}" ;; 4) printf '%s' "${SLOT_4:-}" ;;
@@ -2572,6 +2690,7 @@ dmd_slot_id() {
     esac
 }
 dmd_slot_port() {
+    if [ "${DMD_DP:-0}" = 1 ]; then dmd_dp_port "$1"; return; fi
     case "$1" in
         1) printf '%s' "${PORT_1:-}" ;; 2) printf '%s' "${PORT_2:-}" ;;
         3) printf '%s' "${PORT_3:-}" ;; 4) printf '%s' "${PORT_4:-}" ;;
@@ -2580,6 +2699,7 @@ dmd_slot_port() {
     esac
 }
 dmd_slot_domains() {
+    if [ "${DMD_DP:-0}" = 1 ]; then return 0; fi
     case "$1" in
         1) printf '%s' "${SLOT_1_DOMAINS:-}" ;; 2) printf '%s' "${SLOT_2_DOMAINS:-}" ;;
         3) printf '%s' "${SLOT_3_DOMAINS:-}" ;; 4) printf '%s' "${SLOT_4_DOMAINS:-}" ;;
@@ -2819,6 +2939,12 @@ dmd_build_and_install() {
     PORT_1=""; PORT_2=""; PORT_3=""; PORT_4=""; PORT_5=""; PORT_6=""; PORT_RU=""
     [ ! -r "$DMD_MANAGER_CONFIG" ] || . "$DMD_MANAGER_CONFIG" || { dmd_cleanup_stage; return 1; }
 
+    DMD_DP=0
+    if [ "$(cat /etc/dns-manager/config/dnscrypt-engine 2>/dev/null)" = dnsproxy ]; then
+        DMD_DP=1
+        REGIONAL_MODE=none
+        SLOT_RU=''; PORT_RU=''
+    fi
     DMD_LAN_DEV="$(uci -q get network.lan.device 2>/dev/null || true)"
     [ -n "$DMD_LAN_DEV" ] || DMD_LAN_DEV="br-lan"
     case "$DMD_LAN_DEV" in ''|*[!A-Za-z0-9_.:-]*) dmd_cleanup_stage; return 1 ;; esac
@@ -2836,6 +2962,11 @@ dmd_build_and_install() {
             [ -n "$DMD_SLOTS" ] || continue
             DMD_LISTENER_PORT="$(dmd_ensure_profile "$DMD_SLOTS" "device $DMD_MAC" 2>/dev/null || true)"
             case "$DMD_LISTENER_PORT" in ''|*[!0-9]*)
+                if [ "${DMD_DP:-0}" = 1 ]; then
+                    dmd_log "dnsproxy device listener unavailable; refusing partial per-device redirects."
+                    dmd_cleanup_stage
+                    return 1
+                fi
                 dmd_log "Device $DMD_MAC has no usable DoH profile; it will use the normal LAN DNS path."
                 continue
                 ;;
@@ -3023,7 +3154,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.194"
+SELF_VERSION="3.30.195"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7777,7 +7908,65 @@ catalog_json() {
     printf ']}'; rm -f "$_filtered" "$_paged" "$_regions" 2>/dev/null || true
 }
 
+dmd_dp_port() {
+    local slot="$1" pid
+    case "$slot" in [1-6]) ;; *) return 1;; esac
+    grep -q "^device|$slot|" /etc/dns-manager/config/dnsproxy.pool || return 1
+    pid="$(ubus -t 3 call service list '{"name":"dns-manager-dnsproxy"}' 2>/dev/null |
+        jsonfilter -e "@['dns-manager-dnsproxy'].instances.slot$slot.pid" 2>/dev/null)"
+    case "$pid" in ''|*[!0-9]*) return 1;; esac
+    [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = /usr/bin/dnsproxy ] || return 1
+    printf '%s' "$((15400 + slot))"
+}
+dmd_dp_guard() {
+    local active
+    active="$(cat /etc/dns-manager/config/dnscrypt-engine 2>/dev/null || :)"
+    if [ "$active" = dnsproxy ]; then
+        [ "$(uci -q get dns-manager.global.active_engine)" = dnsproxy ] &&
+            [ -n "$DMD_DP_REV" ] && [ "$DMD_DP_REV" = "$(sha256sum /etc/dns-manager/config/dnsproxy.pool | cut -d' ' -f1)" ] &&
+            [ -z "$(uci -q changes firewall 2>/dev/null)" ] || return 1
+        if [ -n "$DMD_RPC_SLOTS" ]; then
+            detect_steer_dns_runtime >/dev/null 2>&1 || :
+            [ "$STEER_DNS_ACTIVE" != 1 ] || return 1
+        fi
+    else
+        [ -z "$DMD_DP_REV" ] && [ "$active" != dnscrypt-proxy2 ] || return 1
+    fi
+}
+dmd_dp_apply() {
+    local mask port i lan
+    if [ -z "$DMD_DP_REV" ]; then
+        /etc/init.d/dns-manager-device-dns restart >/dev/null 2>&1
+        return $?
+    fi
+    if [ -s "$DMD_RPC_FILE" ]; then
+        /etc/init.d/dns-manager-device-dns enable >/dev/null 2>&1 || return 1
+    fi
+    /etc/init.d/dns-manager-device-dns restart >/dev/null 2>&1 || return 1
+    if [ ! -s "$DMD_RPC_FILE" ]; then
+        /etc/init.d/dns-manager-device-dns disable >/dev/null 2>&1 || return 1
+    fi
+    if [ -z "$DMD_RPC_SLOTS" ]; then
+        ! grep -Fq "ether saddr $DMD_RPC_MAC " /etc/dns-manager/device-dns/redirects.nft 2>/dev/null
+        return $?
+    fi
+    mask=0
+    for i in $(printf '%s' "$DMD_RPC_SLOTS" | tr ',' ' '); do mask=$((mask + (1 << (i-1)))); done
+    port=$((54100 + mask))
+    for i in udp tcp; do
+        grep -Fq "ether saddr $DMD_RPC_MAC $i dport 53 redirect to :$port" /etc/dns-manager/device-dns/redirects.nft || return 1
+    done
+    lan="$(ubus -t 3 call network.interface.lan status 2>/dev/null | jsonfilter -e '@["ipv4-address"][0].address')"
+    case "$lan" in ''|*[!0-9.]*) return 1;; esac
+    for i in 1 2 3; do
+        if listener_port_exists "$port" && dig -r +notcp +noedns +time=4 +tries=1 "@$lan" -p "$port" example.org A 2>/dev/null |
+           awk '/status: NOERROR[, ]/{ok=1} /^example[.]org[.][[:space:]]/ && $4=="A" && $5!="0.0.0.0"{hit=1} END{exit !(ok&&hit)}'; then return 0; fi
+        sleep 1
+    done
+    return 1
+}
 device_dns_slot_id() {
+    if [ -n "${DMD_DP_REV:-}" ]; then printf 'dnsproxy-%s' "$1"; return; fi
     case "$1" in
         1) printf '%s' "${SLOT_1:-}" ;; 2) printf '%s' "${SLOT_2:-}" ;;
         3) printf '%s' "${SLOT_3:-}" ;; 4) printf '%s' "${SLOT_4:-}" ;;
@@ -7786,6 +7975,7 @@ device_dns_slot_id() {
     esac
 }
 device_dns_slot_port() {
+    if [ -n "${DMD_DP_REV:-}" ]; then dmd_dp_port "$1"; return; fi
     case "$1" in
         1) printf '%s' "${PORT_1:-}" ;; 2) printf '%s' "${PORT_2:-}" ;;
         3) printf '%s' "${PORT_3:-}" ;; 4) printf '%s' "${PORT_4:-}" ;;
@@ -7797,6 +7987,15 @@ device_dns_slot_port() {
 set_device_dns_json() {
     DMD_RPC_MAC="$(printf '%s' "${1:-}" | tr 'A-F' 'a-f')"
     DMD_RPC_RAW_SLOTS="${2:-}"
+    DMD_DP_REV=''
+    case "$DMD_RPC_RAW_SLOTS" in
+        dp:*:*)
+            DMD_RPC_RAW_SLOTS=${DMD_RPC_RAW_SLOTS#dp:}
+            DMD_DP_REV=${DMD_RPC_RAW_SLOTS%%:*}
+            DMD_RPC_RAW_SLOTS=${DMD_RPC_RAW_SLOTS#*:}
+            case "$DMD_DP_REV" in ''|*[!0-9a-f]*) json_error 'Обновите список серверов'; return;; esac
+            [ "${#DMD_DP_REV}" = 64 ] || { json_error 'Обновите список серверов'; return; };;
+    esac
     if [ -n "$DMD_RPC_RAW_SLOTS" ]; then
         printf '%s' "$DMD_RPC_RAW_SLOTS" | awk '
             { gsub(/[[:space:]]/, ""); if ($0 !~ /^[1-6](,[1-6])*$/) bad=1 }
@@ -7838,6 +8037,11 @@ set_device_dns_json() {
     load_manager || {
         release_mutation_lock
         json_error "Не удалось перечитать выбранные DNS"
+        return
+    }
+    dmd_dp_guard || {
+        release_mutation_lock
+        json_error "Не удалось применить: набор DNS изменился, есть правки firewall или используется перехват Steer."
         return
     }
     for DMD_RPC_SLOT in $(printf '%s' "$DMD_RPC_SLOTS" | tr ',' ' '); do
@@ -7901,13 +8105,14 @@ set_device_dns_json() {
         return
     }
 
-    if [ ! -x /etc/init.d/dns-manager-device-dns ] || ! /etc/init.d/dns-manager-device-dns restart >/dev/null 2>&1; then
+    if [ ! -x /etc/init.d/dns-manager-device-dns ] || ! dmd_dp_apply; then
         if [ "$DMD_RPC_HAD_FILE" = 1 ]; then
             mv -f "$DMD_RPC_BACKUP" "$DMD_RPC_FILE" 2>/dev/null || true
         else
             rm -f "$DMD_RPC_FILE" "$DMD_RPC_BACKUP" 2>/dev/null || true
         fi
         [ ! -x /etc/init.d/dns-manager-device-dns ] || /etc/init.d/dns-manager-device-dns restart >/dev/null 2>&1 || true
+        if [ -n "$DMD_DP_REV" ] && [ ! -s "$DMD_RPC_FILE" ]; then /etc/init.d/dns-manager-device-dns disable >/dev/null 2>&1 || :; fi
         release_mutation_lock
         json_error "Привязку не удалось применить. Устройство оставлено на обычном DNS-маршруте."
         return
@@ -8536,8 +8741,8 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.194
-var dmUiLoadedVersion='3.30.194';
+// DNS Manager LuCI common module version: 3.30.195
+var dmUiLoadedVersion='3.30.195';
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -11430,7 +11635,9 @@ function saveDeviceDns(mac,controls,root){
   state.busy=true;
   localOperationFeedback('device-dns','Сохраняю привязку DNS…','info',String(mac));
   renderDeviceDns(root,window.dmState||{});
-  callSetDeviceDns(String(mac||''),selected.join(',')).then(awaitSettingResult).then(function(r){
+  var deviceSt=window.dmState||{};
+  var saveRequest=deviceSt.dnscrypt_engine==='dnsproxy'?callSetDeviceDns(String(mac||''),'dp:'+deviceSt.dnsproxy_revision+':'+selected.join(',')):callSetDeviceDns(String(mac||''),selected.join(','));
+  saveRequest.then(awaitSettingResult).then(function(r){
     state.busy=false;
     if(r&&r.ok){
       if(state.deviceDnsDrafts)delete state.deviceDnsDrafts[String(mac||'')];
@@ -12026,9 +12233,75 @@ function attachSlotDrag(handle,entry,slot,table,move){
   });
 }
 
+function dnsproxyRouteRows(st){
+  var rows=(st.dnsproxy_servers||[]).map(function(url,i){return {slot:i+1,url:url,general:true,device:false,domains:''};});
+  (st.dnsproxy_routes||[]).forEach(function(line){
+    var r=String(line).split('|'),slot=rows[Number(r[0])-1];if(!slot)return;
+    slot.general=r[1]==='1';slot.device=r[2]==='1';slot.domains=r[3]||'';
+  });
+  return rows;
+}
+function dnsproxyRoutes(root,st){
+  var rows=dnsproxyRouteRows(st), busy=!!state.busy||!!state.jobRunning, rev=st.dnsproxy_revision;
+  var fields=[],parts=[E('p',{'class':'dm-mini'},'Правило действует для домена и поддоменов. Для остальных запросов оставьте хотя бы один общий DNS. Привязка устройств запускает отдельный процесс на каждый отмеченный сервер.')];
+  var save=btn('Применить маршруты','cbi-button-action',submit);
+  var reset=btn('Сбросить маршруты','cbi-button-neutral',function(){
+    fields.forEach(function(f){f.general.checked=true;f.device.checked=false;f.domains.value='';});
+    sync();
+  });
+  var note=E('p',{'class':'dm-mini','role':'status'});
+  function wire(){return fields.map(function(f){
+    return [f.slot,+f.general.checked,+f.device.checked,f.domains.value.trim().split(/[\s,]+/).join(' ').toLowerCase()].join('|');
+  }).join('\n');}
+  function sync(){
+    var changed=base!==wire(),valid=fields.some(function(f){return f.general.checked;});
+    var unused=fields.some(function(f){return !f.general.checked&&!f.device.checked&&!f.domains.value.trim();});
+    var tooLong=wire().length>4000;
+    note.textContent=!valid?'Нужен общий DNS.':unused?'Для отдельного DNS укажите домены или включите привязку устройств.':tooLong?'Список слишком длинный.':'';
+    save.disabled=busy||!changed||!valid||unused||tooLong;
+    if(changed)save.style.removeProperty('display');else save.style.setProperty('display','none','important');
+    reset.disabled=busy||!fields.some(function(f){return !f.general.checked||f.device.checked||f.domains.value.trim();});
+  }
+  function submit(){
+    if(save.disabled||state.busy||state.jobRunning)return;
+    var request=wire(),count=fields.filter(function(f){return f.device.checked;}).length;
+    confirmAction('Применить маршруты dnsproxy?',[
+      ['Общий DNS',fields.filter(function(f){return f.general.checked;}).map(function(f){return 'DNS '+f.slot;}).join(', ')],
+      ['Слоты для устройств',count?String(count)+' · назначьте устройства на вкладке «Устройства».':'Нет'],
+      ['Проверка','Если проверка не пройдёт, сохранится прежний набор. Правила межсетевого экрана здесь не меняются.']
+    ],function(){
+      if(state.busy||state.jobRunning)return;
+      state.busy=true;state.engineNoticeType='info';state.engineNotice='Проверяю маршруты…';
+      renderSlots(root,st);
+      callSwitchEngine('dnsproxy','verify',request,st.dnsproxy_mode,'routes',rev).then(function(r){
+        if(!r||!r.ok||r.job!=='engine')throw new Error((r&&r.error)||'Не удалось запустить настройку маршрутов.');
+        watchEngine(root);
+      }).catch(function(err){
+        state.busy=false;state.engineNoticeType='error';state.engineNotice=String(err.message||err);
+        renderSlots(root,st);
+      });
+    },'Применить');
+  }
+  rows.forEach(function(r){
+    var domains=E('textarea',{'class':'dm-slot-domains-input','rows':2,'maxlength':768,'aria-label':'Домены DNS '+r.slot,'placeholder':'example.org','spellcheck':'false'});
+    domains.value=r.domains.split(' ').join('\n');
+    var general=E('input',{'type':'checkbox'}),device=E('input',{'type':'checkbox'});
+    general.checked=r.general;device.checked=r.device;
+    [domains,general,device].forEach(function(n){n.disabled=busy;n.addEventListener('change',sync);});
+    domains.addEventListener('input',sync);
+    fields.push({slot:r.slot,general:general,device:device,domains:domains});
+    parts.push(foldSection('dp-slot-'+r.slot,'DNS '+r.slot+' · '+dnsproxyLabel(r.url),E('div',{'class':'dm-slot-domain-panel'},[
+      domains,E('label',{'class':'dm-slot-domain-option'},[general,E('span',{},'Использовать для обычных запросов')]),
+      E('label',{'class':'dm-slot-domain-option'},[device,E('span',{},'Доступен для привязки устройств')])
+    ]),'dm-slot-fold'));
+  });
+  var base=wire();sync();
+  parts.push(note,E('div',{'class':'dm-actions'},[reset,save]));
+  return card('Маршруты по слотам',parts);
+}
 function renderSlots(root,st){
   var e=root.querySelector('#dm-slots');if(!e)return;e.innerHTML='';
-  if(st.dnscrypt_engine==='dnsproxy'){e.appendChild(dnsproxyEditor(root,st));resumeEngine(root);return;}
+  if(st.dnscrypt_engine==='dnsproxy'){e.appendChild(dnsproxyEditor(root,st));e.appendChild(dnsproxyRoutes(root,st));resumeEngine(root);return;}
   if(st.dnscrypt_engine!=='dnscrypt-proxy2'&&Number(st.engine_installed)===0){
     e.appendChild(card('DNS-серверы',[E('p',{'class':'dm-hint'},'Сначала установите и выберите DNS-движок на вкладке «Защищённый DNS».')]));
     return;
@@ -12223,9 +12496,9 @@ function renderDeviceDns(root,st){
       if(state.lanDevicesMessage===msg)state.lanDevicesMessage='';
     }));
   }
-  if(st.dnscrypt_engine==='dnscrypt-proxy2'||st.dnscrypt_engine==='dnsproxy'){
+  if(st.dnscrypt_engine==='dnscrypt-proxy2'){
     var inventory=window.dmLanDevices||{}, devices=Array.isArray(inventory.devices)?inventory.devices:[];
-    var content=[E('p',{'class':'dm-hint'},st.dnscrypt_engine==='dnsproxy'?'Для dnsproxy используется общий набор DNS роутера без индивидуальных привязок.':'В DNS Manager для DNSCrypt нет индивидуальных привязок: запросы к DNS роутера используют общий набор. Заданный на устройстве DNS может перехватываться правилами сети.')];
+    var content=[E('p',{'class':'dm-hint'},'В DNS Manager для DNSCrypt нет индивидуальных привязок: запросы к DNS роутера используют общий набор. Заданный на устройстве DNS может перехватываться правилами сети.')];
     if(!inventory.ok)content.push(E('p',{'class':'dm-hint'},'Не удалось получить список устройств LAN.'));
     else if(!devices.length)content.push(E('p',{'class':'dm-hint'},'Роутер пока не обнаружил устройства LAN.'));
     else content.push(searchableLanRows(devices,devices.map(function(d){
@@ -12242,7 +12515,10 @@ function renderDeviceDns(root,st){
   var inventory=window.dmLanDevices||{};
   var available={};
   var slotNames={};
-  (st.slots||[]).forEach(function(x){
+  var dpDevices=st.dnscrypt_engine==='dnsproxy';
+  var bindingSlots=dpDevices?dnsproxyRouteRows(st).filter(function(x){return x.device;}).map(function(x){return {slot:x.slot,id:'dnsproxy-'+x.slot,port:15400+x.slot,name:dnsproxyLabel(x.url)};}):st.slots;
+  if(dpDevices)deviceChildren.push(E('p',{'class':'dm-hint'},'Слоты для устройств включаются в разделе «DNS-серверы» → «Маршруты по слотам». Доменные правила сохраняют приоритет.'));
+  (bindingSlots||[]).forEach(function(x){
     var n=String(x&&x.slot||'');
     if(/^[1-6]$/.test(n)){
       available[n]=!!(x.id&&x.port);
@@ -12316,7 +12592,7 @@ function renderDeviceDns(root,st){
           E('span',{'class':'dm-device-dns-current-label'},chosen.length?'Индивидуальный выбор':'Общий маршрут'),
           E('span',{'class':'dm-device-dns-current-value'},effectiveText)
         ]),
-        E('div',{'class':'dm-device-dns-section-title'},'Использовать DoH'),
+        E('div',{'class':'dm-device-dns-section-title'},dpDevices?'Использовать DNS':'Использовать DoH'),
         E('div',{'class':'dm-device-dns-section-help'},'Отметьте один или несколько назначенных DNS-слотов.'),
         controls
       ];
@@ -12345,7 +12621,7 @@ function renderDeviceDns(root,st){
   ]));
   if(state.deviceBindingNotice&&!deviceNoticeVisible)deviceChildren.push(renderLocalOperationFeedback('device-dns',state.deviceBindingNotice));
   appendInventoryAction(deviceChildren);
-  e.appendChild(card('Устройства LAN — привязка к DoH',deviceChildren));
+  e.appendChild(dpDevices?card('Устройства LAN — привязка к DNS',deviceChildren):card('Устройства LAN — привязка к DoH',deviceChildren));
 }
 
 function watchdogSlotResult(st,slot,id){
@@ -15683,7 +15959,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.194
+// DNS Manager LuCI version: 3.30.195
 return view.extend({
   load: DM.load,
   render: DM.render,
