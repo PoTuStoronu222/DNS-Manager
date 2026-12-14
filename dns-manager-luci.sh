@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.176
+# Version: 3.30.180
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.176"
+VERSION="3.30.180"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2646,7 +2646,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.176"
+SELF_VERSION="3.30.180"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7625,7 +7625,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.176
+// DNS Manager LuCI common module version: 3.30.180
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -8393,7 +8393,8 @@ function injectStyle(root){
   '.dm-wrap.dm-dashboard{--design-card:#fff;--design-line:#e0e4e8;--design-text:#202831;--design-shadow:0 6px 24px #233a4b09;font-family:system-ui,-apple-system,Segoe UI,sans-serif}html[data-dm-palette="dark"] .dm-wrap.dm-dashboard{--design-card:#191e25;--design-line:#303640;--design-text:#edf0f5;--design-shadow:0 10px 30px #0002}.dm-dashboard section .dm-card,html[data-dm-palette="dark"] .dm-dashboard section .dm-card{background:var(--design-card);border:1px solid var(--design-line);color:var(--design-text);border-radius:12px;box-shadow:var(--design-shadow)}.dm-dashboard section .dm-card>h3{border-bottom:1px solid var(--design-line);font-size:15px;letter-spacing:-.01em}.dm-dashboard section .dm-card>h3:before{display:none}.dm-dashboard section .cbi-button{border-radius:8px}@media(max-width:740px){.dm-dashboard section{min-width:0;width:100%}}'+
   '.dm-dashboard>section+section:not(#dm-page-title){margin-top:14px}.dm-dashboard section>.dm-card+.dm-card{margin-top:14px}.dm-dashboard .dm-mobile-nav{display:none}.dm-dashboard .dm-design-caption a{color:inherit;text-decoration:none}.dm-dashboard .dm-design-caption a:hover{text-decoration:underline}.dm-dashboard .dm-header{background:transparent!important;border:0!important;border-bottom:1px solid var(--design-line)!important;border-radius:0!important;box-shadow:none!important;padding:9px 0 12px!important}.dm-dashboard .dm-header h2{font-size:14px;font-weight:650}.dm-dashboard .dm-header-by{background:transparent!important;border:0!important;padding:0!important}.dm-dashboard .dm-design-status{display:flex;align-items:center;gap:12px;margin:2px 0 18px}.dm-dashboard .dm-design-status-icon{display:grid;place-items:center;flex:none;width:38px;height:38px;background:rgba(44,165,100,.13);color:#238755;border-radius:11px;font-size:20px}.dm-dashboard .dm-design-status strong,.dm-dashboard .dm-design-status small,.dm-dashboard .dm-design-facts small,.dm-dashboard .dm-design-facts strong{display:block}.dm-dashboard .dm-design-status small,.dm-dashboard .dm-design-facts small{font-size:11px;opacity:.7}.dm-dashboard .dm-design-status .dm-badge{margin-left:auto}.dm-dashboard .dm-design-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;border-top:1px solid var(--design-line);padding-top:14px}.dm-dashboard .dm-design-facts strong{font-size:12px;overflow-wrap:anywhere}.dm-dashboard .dm-design-open{display:inline-block;margin-top:14px;font-size:12px;font-weight:650;text-decoration:none}.dm-dashboard .dm-design-open:focus-visible,.dm-dashboard .dm-mobile-link:focus-visible{outline:2px solid #2ca564;outline-offset:2px}'+
   '@media(max-width:740px){.dm-wrap.dm-dashboard{padding-bottom:86px}.dm-dashboard .dm-design-nav{display:none}.dm-dashboard .dm-mobile-nav{display:flex;position:fixed;bottom:0;left:0;right:0;z-index:40;align-items:stretch;justify-content:space-around;background:var(--design-card);border-top:1px solid var(--design-line);padding:6px 3px max(6px,env(safe-area-inset-bottom));box-shadow:0 -3px 16px #0002}.dm-dashboard .dm-mobile-link,.dm-dashboard .dm-mobile-more summary{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;color:var(--design-text);text-decoration:none;font-size:10px;line-height:1.25;padding:3px 5px;cursor:pointer}.dm-dashboard .dm-mobile-link.active{color:#249455;font-weight:700}.dm-dashboard .dm-mobile-icon{font-size:17px;line-height:1}.dm-dashboard .dm-mobile-more{position:relative}.dm-dashboard .dm-mobile-more summary{list-style:none}.dm-dashboard .dm-mobile-more summary::-webkit-details-marker{display:none}.dm-dashboard .dm-mobile-menu{position:absolute;bottom:100%;right:0;width:165px;background:var(--design-card);border:1px solid var(--design-line);border-radius:10px;padding:6px;box-shadow:var(--design-shadow)}.dm-dashboard .dm-mobile-menu .dm-mobile-link{display:flex;flex-direction:row;justify-content:flex-start;gap:8px;font-size:12px;padding:9px}.dm-dashboard .dm-design-facts{gap:7px}.dm-dashboard .dm-design-facts strong{font-size:11px}}'+
-  'body:has(.dm-dashboard)>header,body:has(.dm-dashboard)>footer{display:none}body:has(.dm-dashboard) #maincontent{width:auto;max-width:none;margin:0;padding:0}body:has(.dm-dashboard) #maincontent>.alert-message{margin:12px 24px 12px 254px}body:has(.dm-dashboard) #view{margin:0}.dm-wrap.dm-dashboard{display:block;padding:0 36px 64px 254px;max-width:none;min-height:100vh;box-sizing:border-box}.dm-dashboard .dm-design-nav{position:fixed;inset:0 auto 0 0;width:230px;box-sizing:border-box;border:0;border-right:1px solid var(--design-line);border-radius:0;padding:24px 14px;overflow-y:auto;z-index:20}.dm-dashboard>section,.dm-dashboard>#dm-initial-loading{max-width:1160px;margin-left:0;margin-right:auto}.dm-dashboard #dm-page-title{padding:26px 0 12px}.dm-dashboard #dm-page-title h1{font-size:26px;letter-spacing:-.045em;line-height:1.2;margin:0 0 7px}.dm-dashboard #dm-page-title p{font-size:13px;opacity:.7;margin:0}.dm-dashboard section .dm-card:hover{border-color:var(--design-line);box-shadow:var(--design-shadow)}@media(max-width:740px){body:has(.dm-dashboard) #maincontent>.alert-message{margin:10px 16px}.dm-wrap.dm-dashboard{display:block;padding:0 16px 86px}.dm-dashboard #dm-page-title{padding:20px 0 10px}.dm-dashboard #dm-page-title h1{font-size:23px}}'+
+  // Keep the desktop rail inside the LuCI content area, below any theme navigation.
+  'body:has(.dm-dashboard)>header,body:has(.dm-dashboard)>footer{display:none}body:has(.dm-dashboard) #maincontent{width:auto;max-width:none;margin:0;padding:0}body:has(.dm-dashboard) #maincontent>.alert-message{margin:12px 24px}body:has(.dm-dashboard) #view{margin:0}.dm-wrap.dm-dashboard,#maincontent #view .dm-wrap.dm-dashboard{display:grid;grid-template-columns:230px minmax(0,1fr);align-content:start;gap:0 24px;padding:0 36px 64px 0;max-width:none;min-height:100vh;box-sizing:border-box}.dm-dashboard .dm-design-nav{position:relative;top:auto;width:auto;min-width:0;box-sizing:border-box;border:0;border-right:1px solid var(--design-line);border-radius:0;padding:24px 14px}.dm-dashboard>section,.dm-dashboard>#dm-initial-loading{max-width:1160px;margin-left:0;margin-right:auto}.dm-dashboard #dm-page-title{padding:26px 0 12px}.dm-dashboard #dm-page-title h1{font-size:26px;letter-spacing:-.045em;line-height:1.2;margin:0 0 7px}.dm-dashboard #dm-page-title p{font-size:13px;opacity:.7;margin:0}.dm-dashboard section .dm-card:hover{border-color:var(--design-line);box-shadow:var(--design-shadow)}@media(max-width:740px){body:has(.dm-dashboard) #maincontent>.alert-message{margin:10px 16px}.dm-wrap.dm-dashboard,#maincontent #view .dm-wrap.dm-dashboard{display:block;padding:0 16px 86px}.dm-dashboard #dm-page-title{padding:20px 0 10px}.dm-dashboard #dm-page-title h1{font-size:23px}}'+
   '.dm-dashboard .dm-design-brand{display:flex;align-items:center;gap:10px;padding:0 9px 28px}.dm-dashboard .dm-design-brand-mark{display:grid;place-items:center;flex:none;width:32px;height:32px;border:1px solid #75c99b;border-radius:10px;color:#168451;font-size:18px}html[data-dm-palette="dark"] .dm-dashboard .dm-design-brand-mark{color:#65d494}.dm-dashboard .dm-design-nav{display:flex;flex-direction:column}.dm-dashboard .dm-design-caption{margin-top:auto;padding-top:16px}.dm-dashboard .dm-design-links{margin-bottom:20px}@media(max-width:740px){.dm-dashboard .dm-design-nav{display:none}}'+
   '.dm-dashboard section .dm-toggle-card{background:transparent;border-color:var(--design-line);border-radius:10px}.dm-dashboard section .dm-toggle-card.is-on{background:rgba(35,134,54,.07);border-color:rgba(35,134,54,.55)}.dm-dashboard section .dm-toggle-card:hover:not(:disabled){border-color:rgba(110,118,129,.55)}.dm-dashboard section .dm-input,.dm-dashboard section input:not([type=checkbox]):not([type=radio]),.dm-dashboard section select,.dm-dashboard section textarea{border-color:var(--design-line);border-radius:8px}.dm-dashboard section .cbi-button:focus-visible,.dm-dashboard section input:focus-visible,.dm-dashboard section select:focus-visible,.dm-dashboard section textarea:focus-visible{outline:2px solid #2ca564;outline-offset:2px}.dm-dashboard section .dm-hint{border-radius:8px}.dm-dashboard section .dm-seg .cbi-button{border-radius:8px!important}.dm-dashboard section .dm-setting-desc{line-height:1.5}@media(prefers-reduced-motion:reduce){.dm-dashboard section .dm-toggle-card,.dm-dashboard section .cbi-button{transition:none}}'+
   '@keyframes dm-page-enter{from{opacity:.65}to{opacity:1}}.dm-dashboard.dm-enter>section:not(#dm-header){animation:dm-page-enter 1.24s cubic-bezier(.16,1,.3,1)}.dm-dashboard .dm-design-link,.dm-dashboard .dm-mobile-link{transition:background-color 1.15s ease,color 1.15s ease}.dm-dashboard .cbi-button:active:not(:disabled),.dm-dashboard .dm-toggle-card:active:not(:disabled){transform:scale(.99)}@media(prefers-reduced-motion:reduce){.dm-dashboard.dm-enter>section:not(#dm-header){animation:none}.dm-dashboard .dm-design-link,.dm-dashboard .dm-mobile-link{transition:none}.dm-dashboard .cbi-button:active:not(:disabled),.dm-dashboard .dm-toggle-card:active:not(:disabled){transform:none}}'+
@@ -14379,7 +14380,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.176
+// DNS Manager LuCI version: 3.30.180
 return view.extend({
   load: DM.load,
   render: DM.render,
