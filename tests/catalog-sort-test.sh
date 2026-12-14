@@ -40,6 +40,8 @@ uci(){ printf '%s\n' "$engine"; }
 load_manager(){ :; }
 test_results_max_age_for_category(){ printf 3600; }
 catalog_version(){ printf fixture; }
+# OpenWrt ships the limited BusyBox sort variant without field keys.
+sort(){ if [ "$1" = -u ]; then command sort "$@"; return; fi; [ "$#" -eq 1 ] || { echo "unexpected sort flags: $*" >&2; return 1; }; command sort "$1"; }
 json_error(){ printf '{"ok":false}'; }
 run(){
  engine="$1"; sel="$2"; off="$3"; cap="$4"; expected="$5"; total="$6"; requested_offset="${7:-$off}"
