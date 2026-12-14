@@ -120,7 +120,8 @@ if(catalogStart<0||catalogEnd<0)throw Error('catalog loader missing');
       callCatalog:()=>Promise.resolve().then(()=>{if(mode==='failure')throw Error('RPC failed');if(mode==='manual-focus')ctx.document.activeElement=external;return {ok:true};}),
       withRpcError:(_prefix,err)=>err.message
     };
-    vm.createContext(ctx);vm.runInContext(source.slice(catalogStart,catalogEnd),ctx);
+    vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('// dnsproxy measurements are scoped'),source.indexOf('function dnsproxyCatalogItem')),ctx);
+vm.runInContext(source.slice(catalogStart,catalogEnd),ctx);
     await ctx.loadCatalog(root,selector);
     if(focused!==({success:'country',failure:'title'}[mode]||''))throw Error('catalog focus: '+mode+' -> '+focused);
   }
