@@ -1,0 +1,130 @@
+#!/usr/bin/env node
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+
+const source=fs.readFileSync(path.resolve(__dirname,'../dns-manager-luci.sh'),'utf8');
+const start=source.indexOf('// dnsproxy measurements are scoped');
+const end=source.indexOf('function dnsproxyCatalogItem',start);
+assert(start>=0&&end>start,'missing dnsproxy catalog helpers');
+const helpers=source.slice(start,end);
+const normalized=(value)=>JSON.parse(JSON.stringify(value));
+const row=(id,url,legacyPing=0)=>({id,url,ping:legacyPing,status:'OK'});
+const a=row('a','https://a.example/dns-query',2),b=row('b','https://b.example/dns-query',1),
+  c=row('c','https://c.example/dns-query',1000),d=row('d','https://d.example/dns-query',0);
+const selector='grouped:doh:country-de:clean';
+const root={querySelector:()=>null,querySelectorAll:()=>[]};
+const wait=async function(test){
+  for(let i=0;i<100;i++){
+    if(test())return;
+    await new Promise(resolve=>setImmediate(resolve));
+  }
+  assert.fail('asynchronous check did not reach expected state');
+};
+function fixture(allPages,probe){
+  const calls=[],checks=[],paints=[];
+  let route='catalog';
+  const base=(offset,servers,total=52,count=4)=>({ok:true,offset,total,server_total:count,version:'v9',regions:['de'],servers});
+  const state={category:'clean',catalogCountry:'de',catalogProtocol:'doh',catalogSort:'default',offset:0,limit:2};
+  const ctx=vm.createContext({
+    isUserDnsRecord:d=>String(d.id||'').startsWith('custom_'),
+    setTimeout,clearTimeout, state, window:{dmState:{dnscrypt_engine:'dnsproxy'},dmCurrentRoot:root},
+    rootAlive:value=>value===root,currentRoute:()=>route,
+    catalogSelectorFor:(engine,cat,protocol,country,sort)=>{
+      assert.equal(engine,'dnsproxy');assert.equal(sort,'default');
+      return 'grouped:'+protocol+':country-'+country+':'+cat;
+    },
+    callCatalog:(key,offset,limit,onlyOk)=>{
+      calls.push({key,offset,limit,onlyOk});
+      assert.equal(key,selector);assert.equal(limit,48);assert.equal(onlyOk,0);
+      return Promise.resolve(allPages(offset,base));
+    },
+    callProbeUpstream:addr=>{checks.push(addr); return Promise.resolve().then(()=>probe(addr));},
+    renderCatalog:()=>paints.push('catalog'),
+    E:(tag,attrs,children)=>({tag,attrs,children}),
+    btn:(label,style,fn,attrs)=>({label,style,fn,attrs})
+  });
+  vm.runInContext(helpers,ctx);
+  return {ctx,state,calls,checks,paints,navigate:value=>{route=value;}};
+}
+function twoPages(offset,base){
+  return offset===0?base(0,[a,b]):base(48,[c,row('a-duplicate',a.url),d]);
+}
+
+async function main(){
+  let f=fixture(twoPages,addr=>{
+    if(addr===b.url)return {ok:false,error:'Нет рабочего DNS-ответа от этого сервера.'};
+    if(addr===d.url)return {ok:false,error:'Адрес не распознан.'};
+    return {ok:true,latency_ms:addr===a.url?60:7};
+  });
+  const {ctx,state}=f;
+  ctx.dnsproxyCatalogStart(root);
+  await wait(()=>state.dpCatalogRun&&!state.dpCatalogRun.active);
+  assert.deepEqual(f.calls.map(x=>x.offset),[0,48]);
+  assert.deepEqual(f.checks,[a.url,b.url,c.url,d.url], 'each distinct address once across pages');
+  assert.equal(state.dpCatalogRun.done,4);
+  assert.equal(state.dpCatalogRun.ok,2);
+  assert.equal(state.dpCatalogRun.down,1);
+  assert.equal(state.dpCatalogRun.errors,1);
+  assert.match(ctx.dnsproxyCatalogFeedback(a.url),/60 мс/);
+  assert.match(ctx.dnsproxyCatalogFeedback(b.url),/Нет DNS-ответа/);
+  assert.equal(ctx.dnsproxyCatalogFeedback('https://new.example/'),'Не проверен в этом сеансе');
+  for(const [sort,from,to,expected] of [
+    ['ping',0,2,['c','a']],['ping',2,2,['a-duplicate','b']],
+    ['health',0,2,['a','c']],['up',0,8,['a','c','a-duplicate']],
+  ]){
+    const page=ctx.dnsproxyCatalogSorted(state.dpCatalogRaw,sort,from,to);
+    assert.deepEqual(normalized(page.servers.map(x=>x.id)),expected,sort);
+  }
+  assert.equal(ctx.dnsproxyCatalogPublicPath(row('cleanbrowsing_family','https://doh.cleanbrowsing.org/doh/family-filter/')),'/doh/family-filter/');
+  assert.equal(ctx.dnsproxyCatalogPublicPath(row('cleanbrowsing_adult','https://doh.cleanbrowsing.org/doh/adult-filter/')),'/doh/adult-filter/');
+  assert.equal(ctx.dnsproxyCatalogPublicPath(row('nextdns','https://dns.nextdns.io/private-id')),'');
+  assert.equal(ctx.dnsproxyCatalogPublicPath(row('custom_x','https://doh.cleanbrowsing.org/doh/adult-filter/')),'');
+  assert.equal(ctx.dnsproxyCatalogPublicPath(row('x','https://doh.cleanbrowsing.org/doh/adult-filter/token')),'');
+  const unseen={rows:[a,b,d],meta:{regions:['de']}};
+  let unverified=fixture(twoPages,()=>({}));
+  assert.equal(unverified.ctx.dnsproxyCatalogSorted(unseen,'up',0,18).servers.length,0,
+    'legacy OK measurements must not influence the new engine');
+
+  let release;
+  f=fixture(twoPages,()=>new Promise(resolve=>{release=resolve;}));
+  f.ctx.dnsproxyCatalogStart(root);
+  await wait(()=>release);
+  assert.equal(f.checks.length,1);
+  const control=f.ctx.dnsproxyCatalogControls(root,{server_total:4}).children[0];
+  assert.equal(control.label,'Остановить');
+  control.fn();
+  assert.equal(f.state.dpCatalogRun.stop,true);
+  assert.equal(f.state.dpCatalogRun.active,true,'stop drains the one in-flight check');
+  release({ok:true,latency_ms:17});
+  await wait(()=>!f.state.dpCatalogRun.active);
+  assert.deepEqual(f.checks,[a.url]);
+  assert.equal(f.state.dpCatalogRun.done,1);
+  assert.match(f.state.dpCatalogRun.message,/остановлена/);
+  assert.match(f.ctx.dnsproxyCatalogFeedback(a.url),/17 мс/);
+
+  f=fixture(twoPages,()=>Promise.reject(new Error('offline')));
+  f.ctx.dnsproxyCatalogStart(root);
+  await wait(()=>!f.state.dpCatalogRun.active);
+  assert.equal(f.checks.length,1,'no next request after failed transport');
+  assert.equal(f.state.dpCatalogRun.errors,1);
+
+  f=fixture(twoPages,()=>new Promise(resolve=>{release=resolve;}));
+  release=null;f.ctx.dnsproxyCatalogStart(root);await wait(()=>release);
+  f.navigate('doh');release({ok:true,latency_ms:3});
+  await wait(()=>!f.state.dpCatalogRun.active);
+  assert.equal(f.checks.length,1,'leaving catalog does not leave unattended requests');
+
+  f=fixture((offset,base)=>base(offset,[],513,513),()=>{throw new Error('probed despite oversized data');});
+  f.ctx.dnsproxyCatalogStart(root);
+  await wait(()=>!f.state.dpCatalogRun.active);
+  assert.match(f.state.dpCatalogRun.message,/Слишком много серверов/);
+  assert.equal(f.calls.length,1);
+  assert.equal(f.checks.length,0);
+  assert(source.includes('catalogSortControl(root),dnsproxyCatalogControls(root,data)'));
+  assert(source.includes('state.dpCatalogRun.active)||!!state.catalogCollecting'));
+  console.log('dnsproxy catalog: pages, sequential/stop, real-result sorting and work limits passed');
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});

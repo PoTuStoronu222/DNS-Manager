@@ -83,6 +83,7 @@ import os,pathlib,sys,time,tomllib
 d = pathlib.Path(os.environ["LAB"])
 c = tomllib.loads(pathlib.Path(sys.argv[1]).read_text())
 assert c["listen_addresses"] == ["127.0.0.1:15497"] and not c["cache"] and "query_log" not in c
+assert "cache_file" not in c, "source table key leaked into global config"
 assert c["server_names"] == [c["anonymized_dns"]["routes"][0]["server_name"]]
 assert c["anonymized_dns"]["skip_incompatible"] and not c["anonymized_dns"]["direct_cert_fallback"]
 assert c["ignore_system_dns"] and c["bootstrap_resolvers"] == ["1.1.1.1:53","9.9.9.9:53"]

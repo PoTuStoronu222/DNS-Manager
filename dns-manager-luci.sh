@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.199
+# Version: 3.30.200
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.199"
+VERSION="3.30.200"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -1181,7 +1181,7 @@ printf 'Service did not become ready: %s\n' "$target" >&2
 exit 1
 EOF_DNSCRYPT_ASSET_8
     fetch_installer_source "$_dc_stage/backend-dnscrypt.sh" "$SOURCE_BASE/libexec/backend-dnscrypt.sh" || { err "Не удалось скачать backend DNSCrypt из выбранного источника."; return 1; }
-    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "58c4cb0d30bc7948072f2e3f1be48a8324510d0ffc64c9065d269970e4bdb597" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
+    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "01ca480e5d7a34bf9f5c71e2162d3dfad335c9eff754012519a6e4e6c64be41b" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
     cat > "$_dc_stage/dns-manager-device-detach.sh" <<'EOF_DNSCRYPT_ASSET_10'
 #!/bin/sh
 # Detach the Manager-owned per-device redirect before stopping its listeners.
@@ -3453,7 +3453,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.199"
+SELF_VERSION="3.30.200"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -9040,8 +9040,8 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.199
-var dmUiLoadedVersion='3.30.199';
+// DNS Manager LuCI common module version: 3.30.200
+var dmUiLoadedVersion='3.30.200';
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -11728,23 +11728,212 @@ function dnsproxyEditor(root,st){
     currentRoute()!=='doh'&&state.engineNotice?E('div',{'class':'dm-inline-msg '+(state.engineNoticeType||'info')},state.engineNotice):null
   ].filter(Boolean));
 }
+// dnsproxy measurements are scoped to this page session, never to legacy results.
+var dnsproxyCatalogBound=512, dnsproxyCatalogBudgetMs=20*60*1000, dnsproxyCatalogNodes=new WeakMap();
+function dnsproxyCatalogActive(){
+  return (window.dmState||{}).dnscrypt_engine==='dnsproxy';
+}
+function dnsproxyCatalogSelector(){
+  return catalogSelectorFor('dnsproxy',state.category,state.catalogProtocol,state.catalogCountry,'default');
+}
+function dnsproxyCatalogCurrent(root){
+  return dnsproxyCatalogActive()&&rootAlive(root)&&window.dmCurrentRoot===root&&currentRoute()==='catalog';
+}
+function dnsproxyCatalogAddress(d){
+  var value=String(d&&d.url||'').trim();
+  return /^(https|sdns):\/\//.test(value)&&value.length<=640?value:'';
+}
+function dnsproxyCatalogPublicPath(d){
+  // Exact documented public endpoints only. Do not expose custom/profile path tokens.
+  if(!d||isUserDnsRecord(d))return '';
+  var url=String(d.url||'');
+  var known=/^https:\/\/(?:doh\.cleanbrowsing\.org\/doh\/(?:adult|family|security)-filter\/|freedns\.controld\.com\/(?:p[012]|family|uncensored)|doh\.libredns\.gr\/noads|doh\.applied-privacy\.net\/query)$/;
+  return known.test(url)?url.slice(url.indexOf('/',8)):'';
+}
+function dnsproxyCatalogResult(addr){
+  return state.dpCatalogResults&&state.dpCatalogResults.get(addr);
+}
+function dnsproxyCatalogStore(addr,r){
+  var results=state.dpCatalogResults||(state.dpCatalogResults=new Map());
+  var message=String(r&&r.error||'Нет ответа').slice(0,200);
+  var latency=r&&r.latency_ms!==null&&r.latency_ms!==''?Number(r.latency_ms):NaN;
+  var result=r&&r.ok===true?{status:'ok',ms:Number.isFinite(latency)&&latency>=0?latency:null}:
+    {status:message.indexOf('Нет рабочего DNS-ответа')===0?'down':'error',message:message};
+  // Evict old entries on long-lived sessions. Retests move address to the end.
+  results.delete(addr);results.set(addr,result);
+  if(results.size>1024)results.delete(results.keys().next().value);
+  return result;
+}
+function dnsproxyCatalogFeedback(addr){
+  var job=state.dpCatalogRun;
+  if(state.dpCatalogSingle===addr||(job&&job.active&&job.current===addr))return 'Проверяю…';
+  var result=dnsproxyCatalogResult(addr);
+  return !result?'Не проверен в этом сеансе':result.status==='ok'?
+    (result.ms===null?'Отвечает':'Отвечает · '+result.ms+' мс'):
+    result.status==='down'?'Нет DNS-ответа при проверке':result.message;
+}
+function dnsproxyCatalogTimed(promise,limit){
+  return new Promise(function(resolve,reject){
+    var timer=setTimeout(function(){reject(new Error('Роутер не вернул результат вовремя.'));},limit);
+    Promise.resolve(promise).then(function(value){clearTimeout(timer);resolve(value);},
+      function(error){clearTimeout(timer);reject(error);});
+  });
+}
+function dnsproxyCatalogCollect(selector,stop){
+  var offset=0, step=48, rows=[], seen=new Set(), first=null;
+  function next(){
+    if(stop&&stop())return Promise.reject(new Error('Проверка остановлена.'));
+    return dnsproxyCatalogTimed(callCatalog(selector,offset,step,0),25000).then(function(d){
+      if(!d||d.ok===false||!Array.isArray(d.servers))throw new Error('Не удалось получить список серверов.');
+      var groups=Number(d.total), total=Number(d.server_total);
+      if(!Number.isInteger(groups)||groups<0||!Number.isInteger(total)||total<0||
+          groups>dnsproxyCatalogBound||total>dnsproxyCatalogBound)
+        throw new Error('Слишком много серверов для одной проверки. Выберите категорию или страну.');
+      if((first&&(first.total!==d.total||first.server_total!==d.server_total||first.version!==d.version))||
+          Number(d.offset)!==offset||(offset<groups&&!d.servers.length))
+        throw new Error('Каталог изменился во время загрузки. Повторите проверку.');
+      if(!first)first=d;
+      d.servers.forEach(function(row){
+        var addr=dnsproxyCatalogAddress(row), id=String(row&&row.id||'');
+        if(addr&&!seen.has(id+'\n'+addr)){seen.add(id+'\n'+addr);rows.push(row);}
+      });
+      if(rows.length>dnsproxyCatalogBound)throw new Error('Слишком много серверов. Уточните фильтры.');
+      offset+=step;
+      return offset<groups?next():{selector:selector,stamp:Date.now(),meta:first,rows:rows};
+    });
+  }
+  return next();
+}
+function dnsproxyCatalogSorted(raw,sort,offset,limit){
+  function rank(result){return !result?3:result.status==='ok'?0:result.status==='down'?1:2;}
+  var sorted=raw.rows.map(function(d,i){return {row:d,index:i,probe:dnsproxyCatalogResult(dnsproxyCatalogAddress(d))};});
+  if(sort==='up')sorted=sorted.filter(function(x){return x.probe&&x.probe.status==='ok';});
+  sorted.sort(function(a,b){
+    var diff=rank(a.probe)-rank(b.probe);
+    if(diff)return diff;
+    if(sort==='ping'&&a.probe&&a.probe.status==='ok'){
+      var ax=a.probe.ms===null?Infinity:a.probe.ms,bx=b.probe.ms===null?Infinity:b.probe.ms;
+      if(ax!==bx)return ax<bx?-1:1;
+    }
+    return a.index-b.index;
+  });
+  var total=sorted.length;
+  var page=Math.min(offset,total?Math.floor((total-1)/limit)*limit:0);
+  return Object.assign({},raw.meta,{offset:page,total:total,server_total:total,
+    servers:sorted.slice(page,page+limit).map(function(x){return x.row;})});
+}
+function dnsproxyCatalogLoad(selector){
+  var raw=state.dpCatalogRaw;
+  return raw&&raw.selector===selector&&Date.now()-raw.stamp<60000?Promise.resolve(raw):
+    dnsproxyCatalogCollect(selector).then(function(data){state.dpCatalogRaw=data;return data;});
+}
+function dnsproxyCatalogProgress(job){
+  if(!job)return '';
+  if(job.active&&!job.total)return job.stop?'Останавливаю загрузку списка…':'Загружаю список DNS…';
+  var stats='Проверено '+job.done+' из '+job.total+' · отвечают: '+job.ok+' · не ответили: '+job.down+' · ошибок проверки: '+job.errors+'.';
+  if(job.active)return (job.stop?'Завершаю текущую проверку. ':'')+stats;
+  return job.message+' '+stats;
+}
+function dnsproxyCatalogPaint(root){
+  if(!dnsproxyCatalogCurrent(root))return;
+  var job=state.dpCatalogRun;
+  var progress=root.querySelector('[data-dm-dp-catalog-progress]');
+  if(progress)progress.textContent=dnsproxyCatalogProgress(job);
+  var stop=root.querySelector('[data-dm-dp-catalog-stop]');
+  if(stop&&job&&job.stop){stop.disabled=true;stop.textContent='Останавливаю…';}
+  Array.prototype.forEach.call(root.querySelectorAll('[data-dm-dp-probe-url]'),function(node){
+    node.textContent=dnsproxyCatalogFeedback(dnsproxyCatalogNodes.get(node));
+  });
+}
+function dnsproxyCatalogResort(root){
+  if(!dnsproxyCatalogCurrent(root))return;
+  var raw=state.dpCatalogRaw, sort=state.catalogSort||'default';
+  if(sort!=='default'&&raw&&raw.selector===dnsproxyCatalogSelector()){
+    window.dmCatalog=dnsproxyCatalogSorted(raw,sort,state.offset,state.limit);
+    state.offset=window.dmCatalog.offset;
+  }
+  renderCatalog(root);
+}
+function dnsproxyCatalogStart(root){
+  if(state.dpChecking||state.busy||state.jobRunning||state.catalogLoading)return;
+  var key=dnsproxyCatalogSelector();
+  var job={selector:key,active:true,stop:false,current:'',total:0,done:0,ok:0,down:0,errors:0,
+    deadline:Date.now()+dnsproxyCatalogBudgetMs,message:''};
+  state.dpCatalogRun=job;state.dpChecking=true;renderCatalog(root);
+  function cancelled(){
+    return job.stop||!dnsproxyCatalogCurrent(root)||dnsproxyCatalogSelector()!==key||
+      !!state.busy||!!state.jobRunning||Date.now()>=job.deadline;
+  }
+  function finish(msg){
+    job.current='';job.active=false;job.message=msg;state.dpChecking=false;
+    dnsproxyCatalogResort(root);
+  }
+  function stoppedText(){return Date.now()>=job.deadline?'Достигнут предел времени.':'Проверка остановлена.';}
+  dnsproxyCatalogCollect(key,cancelled).then(function(data){
+    state.dpCatalogRaw=data;
+    var urls=Array.from(new Set(data.rows.map(dnsproxyCatalogAddress).filter(Boolean)));
+    job.total=urls.length;dnsproxyCatalogPaint(root);
+    function next(){
+      if(cancelled()){finish(stoppedText());return;}
+      if(job.done>=job.total){finish(job.total?'Проверка завершена.':'По фильтрам нет DNS-серверов.');return;}
+      var addr=urls[job.done];
+      job.current=addr;dnsproxyCatalogPaint(root);
+      return dnsproxyCatalogTimed(callProbeUpstream(addr),25000).then(function(reply){
+        var result=dnsproxyCatalogStore(addr,reply);
+        job[result.status==='error'?'errors':result.status]++;
+        job.done++;job.current='';
+        if(result.status==='error'&&/^Уже идёт проверка|^Недостаточно свободной памяти|^Для .*нужен/.test(result.message)){
+          finish(result.message);return;
+        }
+        dnsproxyCatalogPaint(root);
+        return next();
+      },function(){
+        dnsproxyCatalogStore(addr,{error:'Ответ проверки не получен.'});job.errors++;job.done++;
+        // No subsequent request after a timeout/rejected RPC; server-side lock may still be held.
+        finish(job.stop?stoppedText():'Связь с роутером прервана. Проверка остановлена.');
+      });
+    }
+    return next();
+  }).catch(function(err){finish(cancelled()?stoppedText():String(err.message||err));});
+}
+function dnsproxyCatalogControls(root,data){
+  var job=state.dpCatalogRun, active=job&&job.active;
+  return E('div',{'class':'dm-actions'},[
+    active?btn(job.stop?'Останавливаю…':'Остановить','cbi-button-neutral',function(){
+      job.stop=true;dnsproxyCatalogPaint(root);
+    },{'data-dm-dp-catalog-stop':'',disabled:job.stop}):
+    btn('Проверить DNS по фильтрам','cbi-button-action',function(){dnsproxyCatalogStart(root);},
+      {disabled:!!(state.dpChecking||state.jobRunning||state.busy||state.catalogLoading||
+        (!Number(data.server_total)&&!(state.dpCatalogRaw&&state.dpCatalogRaw.selector===dnsproxyCatalogSelector()&&state.dpCatalogRaw.rows.length)))}),
+    E('span',{'class':'dm-mini','role':'status','data-dm-dp-catalog-progress':''},
+      job&&job.selector===dnsproxyCatalogSelector()?dnsproxyCatalogProgress(job):'')
+  ]);
+}
+
 function dnsproxyCatalogItem(d,root){
   var draft=dnsproxyDraft(window.dmState||{}),list=dnsproxyLines(draft),addr=String(d.url||'');
   var canonical=addr.replace(/^https:\/\/(\[[^\]]+\]|[^/:]+)\//i,'https://$1:443/');
   var index=list.findIndex(function(v){return v===addr||v===canonical;}), chosen=index>=0;
-  var feedback=E('div',{'class':'dm-catalog-status','role':'status'});
+  var probeAddr=dnsproxyCatalogAddress(d), publicPath=dnsproxyCatalogPublicPath(d);
+  var feedback=E('div',{'class':'dm-catalog-status','role':'status','data-dm-dp-probe-url':''},
+    dnsproxyCatalogFeedback(probeAddr));
+  dnsproxyCatalogNodes.set(feedback,probeAddr);
   var probe=btn('Проверить','cbi-button-neutral',function(){
-    if(state.dpChecking)return;
-    state.dpChecking=true;probe.disabled=true;feedback.textContent='Проверка…';
-    callProbeUpstream(addr).then(function(r){feedback.textContent=r&&r.ok?r.latency_ms+' мс':r&&r.error||'Нет ответа';},function(){feedback.textContent='Ошибка проверки';}).finally(function(){state.dpChecking=false;probe.disabled=false;});
-  },{disabled:!!state.busy});
+    if(!probeAddr||state.dpChecking||state.busy||state.jobRunning)return;
+    state.dpChecking=true;state.dpCatalogSingle=probeAddr;renderCatalog(root);
+    dnsproxyCatalogTimed(callProbeUpstream(probeAddr),25000).then(function(reply){
+      dnsproxyCatalogStore(probeAddr,reply);
+    },function(){dnsproxyCatalogStore(probeAddr,{error:'Ответ проверки не получен.'});}).finally(function(){
+      state.dpCatalogSingle='';state.dpChecking=false;dnsproxyCatalogResort(root);
+    });
+  },{disabled:!!(state.busy||state.jobRunning||state.dpChecking)||!probeAddr});
   return E('div',{'class':'dm-card dm-catalog-item'},[
     E('h4',{},catalogDisplayName(d)),E('div',{'class':'dm-meta'},catName(d.category)),
-    E('div',{'class':'dm-catalog-address'},dnsproxyLabel(addr)),feedback,
+    E('div',{'class':'dm-catalog-address'},dnsproxyLabel(addr)+(publicPath||'')),feedback,
     E('div',{'class':'dm-catalog-controls'},[probe,btn(chosen?'Убрать из набора':'Добавить в набор','cbi-button-neutral'+(chosen?' active':''),function(){
       if(chosen)list.splice(index,1);else list.push(addr);
       draft.raw=list.join('\n');draft.profile='custom';renderCatalog(root);
-    },{disabled:!!state.busy||!addr||(!chosen&&list.length>=6)})])
+    },{disabled:!!(state.busy||state.jobRunning||state.dpChecking)||!addr||(!chosen&&list.length>=6)})])
   ]);
 }
 
@@ -13750,7 +13939,7 @@ function updateDnscryptCatalogProgress(root,j){
   if(arguments[2]!==false&&!state.dnscryptCatalogId)paintCatalogProgress(root,state.dnscryptCatalogProgress);
 }
 function clearCatalogCheckResult(){state.dnscryptCatalogResult='';state.dnscryptCatalogProgress=null;if(state.fullTest&&state.fullTest.origin==='catalog'&&!state.jobRunning){state.fullTest=null;state.catalogProgress=null;}}
-function catalogFilterCheckActive(){return !!state.catalogCollecting||!!(state.dnscryptCatalogChecking&&!state.dnscryptCatalogId)||!!(state.jobRunning&&state.fullTest&&state.fullTest.origin==='catalog'&&state.fullTest.status==='RUNNING');}
+function catalogFilterCheckActive(){return dnsproxyCatalogActive()&&!!(state.dpCatalogRun&&state.dpCatalogRun.active)||!!state.catalogCollecting||!!(state.dnscryptCatalogChecking&&!state.dnscryptCatalogId)||!!(state.jobRunning&&state.fullTest&&state.fullTest.origin==='catalog'&&state.fullTest.status==='RUNNING');}
 function catalogFilteredIds(){
   var selector=catalogCategory(), offset=0, limit=48, ids=[], seen={};
   state.catalogCollecting=true;
@@ -13942,7 +14131,10 @@ function renderCatalog(root,arrival){
   var body=E('div',{'id':'dm-cat-body'});
   if(dp){
     e.appendChild(dnsproxyEditor(root,st));resumeEngine(root);
-    e.appendChild(card('Каталог DNS',[protocols,controls,catalogCountryControls(root,data),statusNotice,body].filter(Boolean),'dm-flat-section'));
+    e.appendChild(card('Каталог DNS',[protocols,controls,
+      E('div',{'class':'dm-catalog-filters'},[catalogCountryControls(root,data),catalogSortControl(root),dnsproxyCatalogControls(root,data)]),
+      E('p',{'class':'dm-mini dm-catalog-help'},'Проверка идёт последовательно по протоколу, категории и стране, включая другие страницы. Результаты и сортировка сохраняются только до перезагрузки страницы.'),
+      statusNotice,body].filter(Boolean),'dm-flat-section'));
     renderCatalogBody(root,data,arrival,false,null,false);return;
   }
   var extras=[customDohForm(root,crypt,nativeOnly)];
@@ -16003,7 +16195,11 @@ function loadCatalog(root,focusSelector){
     if(target&&!target.disabled){if(target.tagName==='H1')target.tabIndex=-1;target.focus({preventScroll:true});}
   }
   state.catalogLoading=true;renderCatalog(root);
-  return callCatalog(catalogCategory(),state.offset,state.limit,0).then(function(d){
+  var dnsproxySort=dnsproxyCatalogActive()&&(state.catalogSort||'default')!=='default';
+  var request=dnsproxySort?dnsproxyCatalogLoad(dnsproxyCatalogSelector()).then(function(raw){
+    return dnsproxyCatalogSorted(raw,state.catalogSort,state.offset,state.limit);
+  }):callCatalog(catalogCategory(),state.offset,state.limit,0);
+  return request.then(function(d){
     if(!d||d.ok===false)throw new Error((d&&d.error)||'Каталог DNS недоступен.');
     if(state.catalogLoadFailed)state.pageNotice.catalog='';state.catalogLoadFailed=false;
     state.catalogLoading=false;state.catalogLoaded=true;state.catalogCacheSelector=catalogCategory();if(Number.isInteger(d.offset)&&d.offset>=0)state.offset=d.offset;window.dmCatalog=d||{};renderCatalog(root,true);restoreFocus();
@@ -16359,7 +16555,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.199
+// DNS Manager LuCI version: 3.30.200
 return view.extend({
   load: DM.load,
   render: DM.render,

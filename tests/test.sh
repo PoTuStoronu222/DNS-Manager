@@ -27,6 +27,7 @@ if command -v python3 >/dev/null 2>&1; then
     python3 tests/dnscrypt-relay-test.py || fail "DNSCrypt relay workflow"
     python3 tests/dnscrypt-installer-assets-test.py || fail "DNSCrypt installer assets"
 fi
+if command -v node >/dev/null 2>&1; then node tests/dnsproxy-catalog-session-test.js || fail "dnsproxy catalog session checks"; fi
 sh tests/package-ownership-install-test.sh || fail "dependency ownership must follow actual installation"
 sh tests/background-test-finish-race.sh || fail "background test completion race"
 sh tests/regional-provider-test.sh || fail "regional provider address parsing"

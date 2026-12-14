@@ -129,7 +129,8 @@ relay_config() {
     printf "server_names = ['%s']\nlisten_addresses = ['127.0.0.1:5053']\n" "$relay_target"
     printf 'max_clients = 64\nipv4_servers = true\nipv6_servers = false\ndnscrypt_servers = true\ndoh_servers = false\nodoh_servers = %s\n' "$relay_odoh"
     printf 'require_dnssec = true\nrequire_nolog = false\nrequire_nofilter = false\ntimeout = 3500\nkeepalive = 20\nnetprobe_timeout = 0\n'
-    sed -n '/^cache[_ ]/p; /^block_/p; /^bootstrap_resolvers = /p; /^ignore_system_dns = /p' "$stage/base"
+    # Keep only global options: signed source tables also contain a cache_file key.
+    sed -n '/^[[:space:]]*\[/q; /^cache[_ ]/p; /^block_/p; /^bootstrap_resolvers = /p; /^ignore_system_dns = /p' "$stage/base"
     if [ "$relay_kind" = anon ]; then printf 'force_tcp = true\n'; else sed -n '/^force_tcp = /p' "$stage/base"; fi
     if [ "$(uci -q get dns-manager.global.dc_query_log)" = 1 ]; then
         printf "log_files_max_size = 1\nlog_files_max_backups = 1\n[query_log]\nfile = '/tmp/dns-manager-dnscrypt-query.log'\nformat = 'ltsv'\n"
