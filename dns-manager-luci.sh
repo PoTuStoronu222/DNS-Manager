@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.140
+# Version: 3.30.141
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.140"
+VERSION="3.30.141"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -75,6 +75,27 @@ fetch_installer_source() {
         return 1
     fi
     [ -s "$_out" ] || { err "Загруженный файл пуст: $_url"; return 1; }
+}
+
+# Direct updates from a freshly downloaded main installer must not borrow a
+# dependency from an older immutable install. Never change an explicit ref,
+# and only move an implicit commit pin when this exact file is published on main.
+select_direct_update_source() {
+    [ -z "${DNS_MANAGER_SOURCE_REF:-}" ] || return 0
+    case "$SOURCE_REF" in *[!0-9a-f]*|'') return 0;; esac
+    [ "${#SOURCE_REF}" = 40 ] && [ -f "$0" ] || return 0
+    local candidate base
+    candidate="$(mktemp /tmp/dns-manager-luci-source.XXXXXX)" || return 0
+    base="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/main"
+    if fetch_installer_source "$candidate" "$COMPANION_URL" && cmp -s "$0" "$candidate"; then
+        : # Keep reproducible direct runs of the actual pinned installer.
+    elif fetch_installer_source "$candidate" "$base/dns-manager-luci.sh" && cmp -s "$0" "$candidate"; then
+        SOURCE_REF=main
+        SOURCE_BASE="$base"
+        COMPANION_URL="$base/dns-manager-luci.sh"
+        BACKEND_URL="$base/dns-manager.sh"
+    fi
+    rm -f "$candidate"
 }
 
 install_runtime_packages() {
@@ -1068,7 +1089,7 @@ done
 printf 'Service did not become ready: %s\n' "$target" >&2
 exit 1
 EOF_DNSCRYPT_ASSET_8
-    fetch_installer_source "$_dc_stage/backend-dnscrypt.sh" "$SOURCE_BASE/libexec/backend-dnscrypt.sh"
+    fetch_installer_source "$_dc_stage/backend-dnscrypt.sh" "$SOURCE_BASE/libexec/backend-dnscrypt.sh" || { err "Не удалось скачать backend DNSCrypt из выбранного источника."; return 1; }
     [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "49aca8a7fac03e403bc42169f9aa8881b56eb96bceae2057510145db3e626875" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
     cat > "$_dc_stage/dns-manager-device-detach.sh" <<'EOF_DNSCRYPT_ASSET_10'
 #!/bin/sh
@@ -2437,7 +2458,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.140"
+SELF_VERSION="3.30.141"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -6214,11 +6235,6 @@ job_json() {
     if [ "$_job_mode" = "one" ] && [ -n "$_job_dns_id" ]; then
         _jms="$(sed -n 's/^ping=//p' "$_d/state" 2>/dev/null | tail -n1)"
         _jst="$(sed -n 's/^dns_status=//p' "$_d/state" 2>/dev/null | tail -n1)"
-        if [ -z "$_jst" ]; then
-            _jr="$(result_for_id "$_job_dns_id" 2>/dev/null || true)"
-            _jms="$(printf '%s' "$_jr" | awk -F'|' 'NF>=5 {print $4;exit}')"
-            _jst="$(printf '%s' "$_jr" | awk -F'|' 'NF>=5 {print $5;exit}')"
-        fi
         printf ',"ping":'; json_quote "$_jms"
         printf ',"dns_status":'; json_quote "$_jst"
     fi
@@ -7302,7 +7318,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.140
+// DNS Manager LuCI common module version: 3.30.141
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -9705,6 +9721,9 @@ function currentDnsCheckNotice(test){
     (test.status==='UNKNOWN'?'Результат проверки пока неизвестен.':test.total===0?'Текущих DNS для проверки нет.':'Проверка текущих DNS завершилась с ошибками.');
   return E('div',{'class':'dm-inline-msg dm-current-test-notice '+(running||success?'info':'error')},[message]);
 }
+function openDnsCatalogLink(){
+  return E('a',{'class':'cbi-button cbi-button-neutral','href':L.url('admin/services/dns-manager/catalog')},'Открыть каталог DNS');
+}
 function renderDoH(root,st){
   var e=root.querySelector('#dm-doh');if(!e)return;e.innerHTML='';
   var uninstall=root.querySelector('#dm-uninstall');
@@ -9752,7 +9771,8 @@ function renderDoH(root,st){
     ]));
     details.push(E('div',{'class':'dm-actions'},[
       btn(runningTest?'Проверяю DNS…':'Проверить DNS','cbi-button-action',function(){dnscryptDiagnostic(root,false);},{disabled:locked,busy:runningTest}),
-      btn('Вернуть начальные серверы','cbi-button-neutral',function(){applyProfile('default',root);},{disabled:locked})
+      btn('Вернуть начальные серверы','cbi-button-neutral',function(){applyProfile('default',root);},{disabled:locked}),
+      openDnsCatalogLink()
     ]));
     if(state.dnscryptDiagnostic){var diagnosticView=dnscryptDiagnosticView();if(diagnosticView)details.push(diagnosticView);}
     var cryptSignature=JSON.stringify([active,selectedServer,activeProfileId(st),auto,servers.length,runningTest,diagnostic]);
@@ -9772,7 +9792,8 @@ function renderDoH(root,st){
   } else ch.push(row('Сейчас используется',E('span',{},'резолверы не настроены')));
   ch.push(E('div',{'class':'dm-actions'},[
     btn('Вернуть начальные серверы','cbi-button-neutral',function(){resetDnsCore(root,'default');},{disabled:!!state.busy||!!state.jobRunning}),
-    btn(state.currentTest&&state.currentTest.status==='RUNNING'?'Проверяю…':'Проверить текущие DNS','cbi-button-action',function(){testCurrent(root);},{disabled:!!state.busy||!!state.jobRunning,busy:!!(state.currentTest&&state.currentTest.status==='RUNNING')})
+    btn(state.currentTest&&state.currentTest.status==='RUNNING'?'Проверяю…':'Проверить текущие DNS','cbi-button-action',function(){testCurrent(root);},{disabled:!!state.busy||!!state.jobRunning,busy:!!(state.currentTest&&state.currentTest.status==='RUNNING')}),
+    openDnsCatalogLink()
   ]));
   var t=state.currentTest;
   ch.push(row('Ответы DNS',!t?badge('dm-muted','не проверены в этом сеансе'):t.status==='RUNNING'?badge('dm-muted','проверяются'):t.status==='DONE'&&t.result==='ok'?badge('dm-ok','последняя проверка пройдена'):t.status==='FAILED'||t.status==='DONE'?badge('dm-warn','последняя проверка с ошибками'):badge('dm-muted','результат неизвестен')));
@@ -11559,7 +11580,9 @@ function renderCatalogBody(root,data,arrival){
   var g=E('div',arrival?{'class':'dm-catalog','data-dm-catalog-arrival':''}:{'class':'dm-catalog'});
   catalogGroups(data.servers||[],function(d){
     var ci=checkInfo(d.id,d);
-    var statusText=stateBadge(ci.status,ci.ping);
+    var recent=state.catalogSingleResult;
+    var current=recent&&recent.id===d.id&&ci.status!=='RUNNING'?recent:null;
+    var statusText=current?catalogSingleBadge(current,ci):stateBadge(ci.status,ci.ping);
     return E('div',{'class':'dm-card dm-catalog-item'+(isUserDnsRecord(d)?' dm-catalog-item-custom':'')},[
       E('h4',{},catalogDisplayName(d)),
       E('div',{'class':'dm-meta'},catName(d.category)),
@@ -12994,7 +13017,7 @@ function testAll(root,origin){
   if(state.jobRunning||state.busy)return;
   var from=origin||state.activeTab||'overview';
   state.jobRunning=true;
-  if(from==='catalog'){clearCatalogStop();state.catalogStarting=true;}
+  if(from==='catalog'){clearCatalogStop();state.catalogStarting=true;state.catalogSingleResult=null;}
   state.catalogCollecting=from==='catalog';
   state.fullTest={status:'RUNNING',origin:from,started:Date.now()};
   if(from==='catalog'){
@@ -13026,9 +13049,44 @@ function testAll(root,origin){
     refresh(root,true);
   });
 }
+function catalogSingleOutcome(id,j){
+  j=j||{};
+  // A committed probe can report result=fail for an actual DNS timeout.
+  // A failed job without a committed probe is not evidence against the DNS.
+  var measured=String(j.status||'').toUpperCase()==='DONE'&&j.dns_id===id&&
+    typeof j.dns_status==='string'&&j.dns_status!==''&&j.dns_status!=='TEST_NO_RESULT'&&!/^INTERNAL_/.test(j.dns_status);
+  return {id:id,measured:measured,unknown:!!j.unknown,status:j.dns_status,ping:j.ping,
+    error:String(j.error||'').trim().slice(0,240)};
+}
+function catalogSingleBadge(result,previous){
+  if(result.measured)return stateBadge(result.status,result.ping);
+  var label=result.unknown?'Результат проверки пока неизвестен':'Проверка не завершена';
+  return E('div',{'role':'status'},[
+    badge('dm-warn',label),
+    previous.status?E('div',{'class':'dm-mini'},['Прошлый замер: ',stateBadge(previous.status,previous.ping)]):null,
+    result.error?E('div',{'class':'dm-mini'},result.error):null
+  ]);
+}
+function finishCatalogSingle(root,id,j){
+  var result=catalogSingleOutcome(id,j);
+  delete state.checking[id];
+  state.jobRunning=false;
+  state.catalogSingleResult=result;
+  var current=function(){return rootAlive(root)&&window.dmCurrentRoot===root&&currentRoute()==='catalog';};
+  if(!current())return;
+  renderCatalog(root); // The result is already available in the job reply.
+  if(!result.measured)return;
+  var category=catalogCategory(),offset=state.offset,limit=state.limit;
+  callCatalog(category,offset,limit,0).then(function(cd){
+    if(!cd||cd.ok===false||!current()||state.catalogSingleResult!==result||
+       category!==catalogCategory()||offset!==state.offset||limit!==state.limit||state.catalogLoading)return;
+    window.dmCatalog=cd;renderCatalog(root);
+  }).catch(function(){ /* Keep the measured result visible if refresh fails. */ });
+}
 function testOne(id,root,origin,done){
   if(state.jobRunning||state.busy||!id)return;
   state.lastJob=null;state.jobRunning=true;
+  if(origin==='catalog')state.catalogSingleResult=null;
   state.checking[id]={status:'RUNNING',ping:'',started:Date.now()};
   render(root,window.dmState||{});
   callTestOne(id).then(function(r){
@@ -13080,10 +13138,12 @@ function testCurrent(root){
   }).catch(function(){watchBackground(root,'combined');});
 }
 function pollJob(root,job,meta,done){
+  var catalogOne=meta&&meta.mode==='one'&&meta.origin==='catalog'&&!done;
   var jobId=(typeof job==='string')?job:(job&&job.id)||'';
   if(!jobId){
     state.jobRunning=false;
     var noJob='Фоновая задача DNS Manager не вернула идентификатор.';
+    if(catalogOne){finishCatalogSingle(root,meta.dns_id,{status:'failed',error:noJob});return;}
     setAction(false,noJob);
     if(meta&&meta.mode==='profile'){state.busy=false;state.profileProgress=null;state.profileNoticeType='error';state.pageNotice.profiles=noJob;}
     if(meta&&meta.mode==='one'&&meta.dns_id)delete state.checking[meta.dns_id];
@@ -13118,6 +13178,7 @@ function pollJob(root,job,meta,done){
     }
   }
   function finish(j){
+    if(catalogOne){finishCatalogSingle(root,meta.dns_id,j);return;}
     if(meta&&meta.mode==='all'&&meta.origin==='catalog')clearCatalogStop();
     if(meta&&meta.mode==='profile'){
       profileFinish(j);
@@ -13129,12 +13190,6 @@ function pollJob(root,job,meta,done){
       state.jobRunning=false;
       if(done)done(ns,j);
       else{
-        if(meta&&meta.mode==='one'&&meta.origin==='catalog'&&window.dmCatalog){
-          return callCatalog(catalogCategory(),state.offset,state.limit,0).then(function(cd){
-            window.dmCatalog=cd||{};
-            render(root,ns);
-          }).catch(function(){render(root,ns);});
-        }
         if(meta&&meta.mode==='all'){
           state.catalogCancelled=j.cancelled==='1';
           var allOk=String(j.status||'').toUpperCase()==='DONE'&&j.result==='ok';
@@ -13711,7 +13766,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.140
+// DNS Manager LuCI version: 3.30.141
 return view.extend({
   load: DM.load,
   render: DM.render,
@@ -13804,6 +13859,7 @@ case "${1:-install}" in
         full_install
         ;;
     update)
+        select_direct_update_source
         install_files
         ;;
     remove|uninstall)

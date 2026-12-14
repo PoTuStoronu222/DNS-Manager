@@ -103,6 +103,7 @@ assert.equal(defaultRows[0].text[0].text, 'HTTPS DNS Proxy');
 assert.equal(defaultRows[0].text[1].text, 'https://cloudflare-dns.com/dns-query');
 
 ctx.resumeEngine = () => {};
+ctx.L = {url: route => '/luci/' + route};
 ctx.appendUninstall = children => children.push({label:'Удалить'});
 vm.runInContext(section('function renderDoH(', 'function renderSlots(').split('function renderSlots(')[0], ctx);
 const panel = {innerHTML:'', children:[], appendChild(node) { this.children.push(node); }};
