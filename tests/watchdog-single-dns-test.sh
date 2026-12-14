@@ -14,7 +14,7 @@ awk '/^load_config\(\) \{/,/^}/' dns-manager.sh > "$tmp/load.sh"
     check_slot || { echo 'FAIL: load_config overwrote caller slot' >&2; exit 1; }
 )
 # A failed bootstrap must never be accepted as a successful direct probe.
-awk '/^test_one_dns\(\) \{/,/^}/' dns-manager.sh > "$tmp/test-one.sh"
+awk '/^doh_host_is_literal\(\) \{/,/^}/; /^doh_curl_for_ip\(\) \{/,/^}/; /^test_one_dns\(\) \{/,/^}/' dns-manager.sh > "$tmp/test-one.sh"
 (
     set +u
     . "$tmp/test-one.sh"

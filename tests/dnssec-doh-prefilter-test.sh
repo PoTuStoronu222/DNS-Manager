@@ -2,7 +2,7 @@
 set -eu
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
-awk '/^dnssec_probe_doh\(\) \(/,/^\)/' dns-manager.sh > "$tmp/probe.sh"
+awk '/^doh_host_is_literal\(\) \{/,/^}/; /^doh_curl_for_ip\(\) \{/,/^}/; /^dnssec_probe_doh\(\) \(/,/^\)/' dns-manager.sh > "$tmp/probe.sh"
 . "$tmp/probe.sh"
 DNSSEC_SCREEN_DIR="$tmp"; SCENARIO=valid
 curl() {
