@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.154
+# Version: 3.30.155
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.154"
+VERSION="3.30.155"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -743,19 +743,18 @@ dnscrypt_select_profile() (
     }
     trap cleanup_dnscrypt_profile EXIT
     trap 'exit 1' HUP INT TERM
-    # This invokes the existing direct DoH tests, including DNSSEC screening.
-    if [ "${DNS_MANAGER_PROTOCOL:-mixed}" = native ]; then
-        SLOT_1=''; SLOT_2=''; SLOT_3=''; SLOT_4=''; SLOT_5=''; SLOT_6=''
-    else
-    started=1
-    if profile_apply_begin "$goal" >&2; then
-        DNSCRYPT_FASTEST_ALL=1 auto_fill_slots "$goal" >&2 || {
-            SLOT_1=''; SLOT_2=''; SLOT_3=''; SLOT_4=''; SLOT_5=''; SLOT_6=''
-        }
-    else
-        [ "$goal" = dnssec ] && command -v dig >/dev/null 2>&1 || return 1
-        SLOT_1=''; SLOT_2=''; SLOT_3=''; SLOT_4=''; SLOT_5=''; SLOT_6=''
-    fi
+    # Never carry a configured or stale DoH slot into this selection.
+    SLOT_1=''; SLOT_2=''; SLOT_3=''; SLOT_4=''; SLOT_5=''; SLOT_6=''
+    if [ "${DNS_MANAGER_PROTOCOL:-mixed}" != native ]; then
+        started=1
+        if profile_apply_begin "$goal" >&2; then
+            DNSCRYPT_FASTEST_ALL=1 auto_fill_slots "$goal" >&2 || {
+                SLOT_1=''; SLOT_2=''; SLOT_3=''; SLOT_4=''; SLOT_5=''; SLOT_6=''
+            }
+        elif [ "$goal" = dnssec ] && ! command -v dig >/dev/null 2>&1; then
+            return 1
+        fi
+        # A failed DoH screen must not prevent independent DNSCrypt probes.
     fi
     count=0
     for id in "${SLOT_1:-}" "${SLOT_2:-}" "${SLOT_3:-}" "${SLOT_4:-}" "${SLOT_5:-}" "${SLOT_6:-}"; do
@@ -2606,7 +2605,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.154"
+SELF_VERSION="3.30.155"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7578,7 +7577,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.154
+// DNS Manager LuCI common module version: 3.30.155
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -14338,7 +14337,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.154
+// DNS Manager LuCI version: 3.30.155
 return view.extend({
   load: DM.load,
   render: DM.render,

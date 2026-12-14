@@ -14,19 +14,18 @@ dnscrypt_select_profile() (
     }
     trap cleanup_dnscrypt_profile EXIT
     trap 'exit 1' HUP INT TERM
-    # This invokes the existing direct DoH tests, including DNSSEC screening.
-    if [ "${DNS_MANAGER_PROTOCOL:-mixed}" = native ]; then
-        SLOT_1=''; SLOT_2=''; SLOT_3=''; SLOT_4=''; SLOT_5=''; SLOT_6=''
-    else
-    started=1
-    if profile_apply_begin "$goal" >&2; then
-        DNSCRYPT_FASTEST_ALL=1 auto_fill_slots "$goal" >&2 || {
-            SLOT_1=''; SLOT_2=''; SLOT_3=''; SLOT_4=''; SLOT_5=''; SLOT_6=''
-        }
-    else
-        [ "$goal" = dnssec ] && command -v dig >/dev/null 2>&1 || return 1
-        SLOT_1=''; SLOT_2=''; SLOT_3=''; SLOT_4=''; SLOT_5=''; SLOT_6=''
-    fi
+    # Never carry a configured or stale DoH slot into this selection.
+    SLOT_1=''; SLOT_2=''; SLOT_3=''; SLOT_4=''; SLOT_5=''; SLOT_6=''
+    if [ "${DNS_MANAGER_PROTOCOL:-mixed}" != native ]; then
+        started=1
+        if profile_apply_begin "$goal" >&2; then
+            DNSCRYPT_FASTEST_ALL=1 auto_fill_slots "$goal" >&2 || {
+                SLOT_1=''; SLOT_2=''; SLOT_3=''; SLOT_4=''; SLOT_5=''; SLOT_6=''
+            }
+        elif [ "$goal" = dnssec ] && ! command -v dig >/dev/null 2>&1; then
+            return 1
+        fi
+        # A failed DoH screen must not prevent independent DNSCrypt probes.
     fi
     count=0
     for id in "${SLOT_1:-}" "${SLOT_2:-}" "${SLOT_3:-}" "${SLOT_4:-}" "${SLOT_5:-}" "${SLOT_6:-}"; do
@@ -92,5 +91,5 @@ dnscrypt_select_profile() (
         fi
         return 1
     fi
-    awk -F'|' '{printf "%d|%010.0f|%s\n", $4, $3, $0}' "$tmp" | LC_ALL=C sort | cut -d'|' -f3- | head -n 6 | cut -d'|' -f1,2
+    awk -F'|' '{printf "%d|%010.0f|%s\n", $4, $3, $0}' "$tmp" | LC_ALL=C sort | awk -F'|' 'NR<=6 {print $3 "|" $4}'
 )

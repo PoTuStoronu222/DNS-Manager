@@ -61,6 +61,33 @@ if grep -q '^native_adguard_' "$TMP_DIR/result"; then exit 1; fi
     grep -q '^native_quad9_unfiltered|' "$TMP_DIR/native-only"
     if grep -q '^one|' "$TMP_DIR/native-only"; then exit 1; fi
 )
+# A failed DoH screen must still allow one verified native server per profile.
+(
+    FAIL_BEGIN=1
+    SLOT_1=one
+    dnscrypt_catalog_snapshot() {
+        [ "$1" = "$scope" ] || return 1
+        printf '%s|20\n' "$candidate"
+    }
+    for goal in bypass clean security privacy adblock family all; do
+        scope=$goal
+        case "$goal" in
+            bypass) candidate=native_quic_best ;;
+            clean) candidate=native_adguard_unfiltered ;;
+            security) candidate=native_quad9_secure ;;
+            privacy) candidate=native_cryptostorm_fr ;;
+            adblock) candidate=native_adguard_default ;;
+            family) candidate=native_adguard_family ;;
+            all) scope=native; candidate=native_adguard_unfiltered ;;
+        esac
+        dnscrypt_select_profile "$goal" > "$TMP_DIR/result"
+        awk -F'|' -v id="$candidate" 'NF != 2 || $1 != id || $2 !~ /^sdns:\/\// {exit 1} END {if (NR != 1) exit 1}' "$TMP_DIR/result"
+    done
+    # Failed or absent native servers cannot trigger a fallback to stale DoH.
+    dnscrypt_catalog_snapshot() { printf '%s|-1\n' native_adguard_unfiltered; }
+    if dnscrypt_select_profile clean > "$TMP_DIR/result" 2> "$TMP_DIR/error"; then exit 1; fi
+    [ ! -s "$TMP_DIR/result" ]
+)
 # A listed but unreachable bypass server must not be reported as absent.
 dnscrypt_catalog_snapshot() { [ "$1" = bypass ] && printf 'native_quic|FAIL\n'; }
 if DNS_MANAGER_PROTOCOL=native dnscrypt_select_profile bypass > "$TMP_DIR/result" 2> "$TMP_DIR/error"; then exit 1; fi
