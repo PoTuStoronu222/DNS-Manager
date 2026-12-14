@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.158
+# Version: 3.30.159
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.158"
+VERSION="3.30.159"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -1655,6 +1655,7 @@ native_adguard_family|family|dnscrypt|AdGuard DNS семейный (DNSCrypt)|sd
 native_quad9_unfiltered|clean|dnscrypt|Quad9 без фильтрации (DNSCrypt)|sdns://AQcAAAAAAAAADTkuOS45LjEwOjg0NDMgZ8hHuMh1jNEgJFVDvnVnRt803x2EwAuMRwNo34Idhj4ZMi5kbnNjcnlwdC1jZXJ0LnF1YWQ5Lm5ldA|any|official
 native_quad9_secure|security|dnscrypt|Quad9 защита от угроз (DNSCrypt)|sdns://AQMAAAAAAAAADDkuOS45Ljk6ODQ0MyBnyEe4yHWM0SAkVUO-dWdG3zTfHYTAC4xHA2jfgh2GPhkyLmRuc2NyeXB0LWNlcnQucXVhZDkubmV0|any|official
 native_scaleway_fr|clean|dnscrypt|Scaleway France (DNSCrypt)|sdns://AQcAAAAAAAAADjIxMi40Ny4yMjguMTM2IOgBuE6mBr-wusDOQ0RbsV66ZLAvo8SqMa4QY2oHkDJNHzIuZG5zY3J5cHQtY2VydC5mci5kbnNjcnlwdC5vcmc|fr|official
+native_quad9_privacy|privacy|dnscrypt|Quad9 без фильтрации · резерв|sdns://AQcAAAAAAAAAEzE0OS4xMTIuMTEyLjEwOjg0NDMgZ8hHuMh1jNEgJFVDvnVnRt803x2EwAuMRwNo34Idhj4ZMi5kbnNjcnlwdC1jZXJ0LnF1YWQ5Lm5ldA|any|official
 native_cryptostorm_fr|privacy|dnscrypt|CryptoStorm France (DNSCrypt)|sdns://AQcAAAAAAAAADTE2My4xNzIuMzQuNTYgMTNyrVlWMsJBa4cvCY-FG925ZShMbL6aTxkJZDDbqVoeMi5kbnNjcnlwdC1jZXJ0LmNyeXB0b3N0b3JtLmlz|fr|official
 native_adguard_family_2|family|dnscrypt|AdGuard DNS семейный 2 (DNSCrypt)|sdns://AQMAAAAAAAAAETk0LjE0MC4xNS4xNjo1NDQzILgxXdexS27jIKRw3C7Wsao5jMnlhvhdRUXWuMm1AFq6ITIuZG5zY3J5cHQuZmFtaWx5Lm5zMS5hZGd1YXJkLmNvbQ|any|official
 native_cleanbrowsing_family|family|dnscrypt|CleanBrowsing семейный (DNSCrypt)|sdns://AQMAAAAAAAAAFDE4NS4yMjguMTY4LjE2ODo4NDQzILysMvrVQ2kXHwgy1gdQJ8MgjO7w6OmflBjcd2Bl1I8pEWNsZWFuYnJvd3Npbmcub3Jn|any|official
@@ -1705,7 +1706,7 @@ ucode -e '''import { stdin } from "fs";
 let servers = json(stdin.read("all"));
 map(servers, s => {
  if (s.proto == "DNSCrypt" && !s.ipv6 && match(s.name, /^[A-Za-z0-9_.-]+$/) && match(s.stamp, /^sdns:\/\/[A-Za-z0-9_-]+$/))
-  print(s.name, "|", s.stamp, "|", s.nofilter ? "clean" : "unknown", "|", replace(replace(s.description || "", /\n/g, " "), /\|/g, "/"), "\n");
+  print(s.name, "|", s.stamp, "|", s.name == "dnscrypt.ca-ipv4" && s.nolog && s.nofilter ? "privacy" : s.nofilter ? "clean" : "unknown", "|", replace(replace(s.description || "", /\n/g, " "), /\|/g, "/"), "\n");
 });''' < "$tmp/source.json" > "$tmp/records"
 [ -s "$tmp/records" ] || { echo "В подписанном списке нет серверов DNSCrypt" >&2; exit 1; }
 cat "$helpers/dns-manager-dnscrypt-catalog.conf" > "$tmp/catalog"
@@ -1912,7 +1913,14 @@ EOF_DNSCRYPT_UPDATE
     # Remove the retired resolver from an existing downloaded catalog too.
     _dc_catalog=/etc/dns-manager/config/dnscrypt-native-catalog.conf
     if [ -f "$_dc_catalog" ]; then
-        awk -F'|' 'BEGIN {OFS="|"}
+        _dc_catalog_tmp=$(mktemp "$_dc_catalog.XXXXXX") || return 1
+        awk -F'|' -v canadaid="official_39ce4c70600dec62eef55c5b2ca5476a083037b3e069ad1fe5cefb73c9119c60" -v canadastamp="sdns://AQcAAAAAAAAAEzE4NS4xMTEuMTg4LjQ2Ojg0NDMgC-tbTwd-08e_JtBJmgsvjAG9i10itE-LBNCwjTflezQiMi5kbnNjcnlwdC1jZXJ0LmRuc2NyeXB0LmNhLTEtaXB2NA" 'BEGIN {OFS="|"}
+            FNR==NR {
+                if ($1=="native_quad9_privacy") {reserved_id=$1; reserved_stamp=$5; print}
+                next
+            }
+            $1==reserved_id || $5==reserved_stamp {next}
+            $1==canadaid && $5==canadastamp {$2="privacy"}
             $1 == "official_c682a5209242ecbd51fd17c7078c8708aa10a1344adb2cfb2a0f8549715a8869" {next}
             $1 ~ /^official_/ {
                 if ($4 == "Quad9 Dnscrypt Ip4 Filter Ecs Pri") $4="Quad9 защита от угроз · ECS"
@@ -1921,8 +1929,8 @@ EOF_DNSCRYPT_UPDATE
                 else if ($4 == "Quad9 Dnscrypt Ip4 Nofilter Pri") $4="Quad9 без фильтрации"
                 else if ($4 == "Dnsforfamily No Safe Search") $4="DNS for Family без безопасного поиска"
                 else if ($4 == "Ksol.io Ns2 Dnscrypt [HU]") $4="KSOL DNS [HU]"
-            } {print}' "$_dc_catalog" > "$_dc_catalog.new"
-        mv -f "$_dc_catalog.new" "$_dc_catalog"
+            } {print}' "$_dc_dest/dns-manager-dnscrypt-catalog.conf" "$_dc_catalog" > "$_dc_catalog_tmp" &&
+        mv -f "$_dc_catalog_tmp" "$_dc_catalog" || { rm -f "$_dc_catalog_tmp"; return 1; }
     fi
     # Existing DNSCrypt installations receive the same boot guard on update.
     if [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null)" = dnscrypt-proxy2 ] && [ -x /etc/init.d/dnscrypt-proxy ]; then
@@ -2634,7 +2642,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.158"
+SELF_VERSION="3.30.159"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -7606,7 +7614,7 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.158
+// DNS Manager LuCI common module version: 3.30.159
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -14349,7 +14357,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.158
+// DNS Manager LuCI version: 3.30.159
 return view.extend({
   load: DM.load,
   render: DM.render,

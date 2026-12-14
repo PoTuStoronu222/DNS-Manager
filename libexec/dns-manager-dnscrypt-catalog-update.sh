@@ -12,7 +12,7 @@ ucode -e '''import { stdin } from "fs";
 let servers = json(stdin.read("all"));
 map(servers, s => {
  if (s.proto == "DNSCrypt" && !s.ipv6 && match(s.name, /^[A-Za-z0-9_.-]+$/) && match(s.stamp, /^sdns:\/\/[A-Za-z0-9_-]+$/))
-  print(s.name, "|", s.stamp, "|", s.nofilter ? "clean" : "unknown", "|", replace(replace(s.description || "", /\n/g, " "), /\|/g, "/"), "\n");
+  print(s.name, "|", s.stamp, "|", s.name == "dnscrypt.ca-ipv4" && s.nolog && s.nofilter ? "privacy" : s.nofilter ? "clean" : "unknown", "|", replace(replace(s.description || "", /\n/g, " "), /\|/g, "/"), "\n");
 });''' < "$tmp/source.json" > "$tmp/records"
 [ -s "$tmp/records" ] || { echo "В подписанном списке нет серверов DNSCrypt" >&2; exit 1; }
 cat "$helpers/dns-manager-dnscrypt-catalog.conf" > "$tmp/catalog"
