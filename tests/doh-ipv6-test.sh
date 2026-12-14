@@ -28,7 +28,7 @@ for url in 'https://2001:db8::1/dns-query' 'https://[2001:::1]/dns-query' \
 done
 encoded=$(sh "$work/stamp" 'https://[2001:db8::1]:8443/dns-query')
 [ "$encoded" = 'sdns://AgAAAAAAAAAAAAASWzIwMDE6ZGI4OjoxXTo4NDQzCi9kbnMtcXVlcnk' ]
-awk '/^(doh_host_is_literal|doh_curl_for_ip|url_host|url_port|test_one_dns)\(\) \{/ {show=1} show{print} /^\}$/ {show=0}' dns-manager.sh > "$work/core"
+awk '/^(normalize_url|doh_host_is_literal|doh_curl_for_ip|url_host|url_port|test_one_dns)\(\) \{/ {show=1} show{print} /^\}$/ {show=0}' dns-manager.sh > "$work/core"
 . "$work/core"
 TMP_DIR="$work"
 HAS_DIG=yes
