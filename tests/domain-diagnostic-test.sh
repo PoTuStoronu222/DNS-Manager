@@ -3,7 +3,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
-sed -n '/^diagnose_domain_json() {/,/^}/p' "$ROOT/dns-manager-luci.sh" > "$tmp/function"
+sed -n '/^diagnose_reverse_dns_json() {/,/^}/p; /^diagnose_domain_json() {/,/^}/p; /^local_dns_address_awk() {/,/^}/p; /^local_dns_ip_key() {/,/^}/p' "$ROOT/dns-manager-luci.sh" > "$tmp/function"
 cat > "$tmp/run" <<'RUN'
 jget() {
     case "$1" in domain) printf '%s' "$TEST_DOMAIN";; qtype) printf '%s' "$TEST_TYPE";; esac
@@ -16,6 +16,17 @@ command() {
     case "$*" in '-v dig') [ "$LOOKUP" = dig ];; '-v nslookup'|'-v steer') return 0;; *) return 1;; esac
 }
 dig() {
+    if [ "$EXPECT_TYPE" = PTR ]; then
+        case "$TEST_DOMAIN" in fd00::4) address=fd00:0:0:0:0:0:0:4;; *) address="$TEST_DOMAIN";; esac
+        [ "$*" = "+nosearch +norecurse +time=2 +tries=1 +noall +comments +answer @127.0.0.1 -x $address" ] || return 92
+        case "$MODE" in
+            record) printf ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\nlookup. 30 IN PTR nas.lan.\nlookup. 30 IN PTR nas.lan.\nlookup. 30 IN CNAME extra.lan.\n';;
+            refused) printf ';; ->>HEADER<<- opcode: QUERY, status: REFUSED, id: 1\n';;
+            nodata) printf ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\n';;
+            timeout) printf ';; connection refused\n'; return 9;;
+        esac
+        return 0
+    fi
     [ "$1 $2 $3 $4 $5 $6 $7 $8 $9" = "+nosearch +time=3 +tries=1 +noall +comments +answer @127.0.0.1 $TEST_DOMAIN $EXPECT_TYPE" ] || return 92
     case "$MODE" in
       record) printf ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\n%s. 30 IN %s example-data\n' "$TEST_DOMAIN" "$EXPECT_TYPE";;
@@ -76,8 +87,20 @@ check example.com HTTPS dig aliases HTTPS nodata
 check example.com AAAA dig nxdomain AAAA nxdomain
 check example.com SVCB dig refused SVCB dns_error
 check example.com SVCB dig timeout SVCB timeout
-for args in 'example.com HTTPS nslookup' 'example.com TXT dig' 'a..example A dig'; do
+check example.com CNAME dig record CNAME record
+check example.com MX dig record MX record
+check example.com TXT dig record TXT record
+for args in 'example.com HTTPS nslookup' 'example.com TXT nslookup' 'a..example A dig' '999.1.1.1 PTR dig' 'fe80::a%br-lan PTR dig' 'example.org PTR dig' '192.168.1.1 PTR nslookup'; do
     set -- $args
     run "$1" "$2" "$3" unexpected unused | python3 -c 'import json,sys; d=json.load(sys.stdin); assert not d["ok"] and d["error"], d'
 done
-printf '%s\n' 'OK: read-only local diagnostics, four query types, BusyBox fallback, routing hints and outcome distinctions'
+for args in '192.168.1.20 record record nas.lan.' 'fd00::4 record record nas.lan.' '10.99.0.1 refused local_miss' '10.99.0.2 nodata local_miss' '10.99.0.3 timeout timeout'; do
+    set -- $args
+    run "$1" PTR dig "$2" PTR | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+assert d["ok"] and d["qtype"]=="PTR" and d["scope"]=="local" and d["outcome"]==sys.argv[1] and d["answer"]==sys.argv[2], d
+assert "steer" not in d and "configured_rules" not in d, d
+' "$3" "${4:-}"
+done
+printf '%s\n' 'OK: local diagnostics, expanded types, PTR no recursion, BusyBox fallback, routing hints and outcome distinctions'

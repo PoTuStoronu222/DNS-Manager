@@ -1394,6 +1394,20 @@ async function testDomainDiagnosticStaleResult(){
   respond({ok:true,qtype:'HTTPS',outcome:'nodata',answer:'NOERROR',configured_rules:''});
   await new Promise(resolve=>setImmediate(resolve));
   assert.match(result.textContent,/записи HTTPS нет/);
+  edit('192.168.1.20');button.click();
+  assert.deepEqual(domainSent,['192.168.1.20','PTR']);
+  respond({ok:true,qtype:'PTR',scope:'local',outcome:'record',answer:'nas.lan.'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(result.textContent,/Найдено локальное имя/);
+  edit('fd00::4');button.click();
+  assert.deepEqual(domainSent,['fd00::4','PTR']);
+  respond({ok:true,qtype:'PTR',scope:'local',outcome:'local_miss',answer:''});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(result.textContent,/PTR-запись не найдена/);
+  edit('example.com');button.click();
+  assert.deepEqual(domainSent,['example.com','HTTPS']);
+  respond({ok:true,qtype:'HTTPS',outcome:'record'});
+  await new Promise(resolve=>setImmediate(resolve));
 }
 
 function testCustomCatalogFormsMatchEngine(){

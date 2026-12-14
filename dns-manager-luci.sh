@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.177
+# Version: 3.30.178
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.177"
+VERSION="3.30.178"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -2646,7 +2646,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.177"
+SELF_VERSION="3.30.178"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -4415,11 +4415,46 @@ browser_dns_status_json() {
     printf ',"browser_dns":%s,"browser_dns_loaded":%s' "$_browser_dns" "$_browser_loaded"
 }
 
+diagnose_reverse_dns_json() {
+    local address="$1" key raw rcode ptr outcome=unknown rc=0
+    # This is deliberately a local diagnostic for every IP, not a recursive PTR lookup.
+    case "$address" in ''|*[!0-9a-fA-F:.]*) json_error 'Введите IPv4 или IPv6 без порта и зоны интерфейса.'; return;; esac
+    key="$(local_dns_ip_key "$address")"
+    [ -n "$key" ] || { json_error 'Введите корректный IPv4 или IPv6.'; return; }
+    command -v dig >/dev/null 2>&1 || { json_error 'Для поиска имени по IP нужен пакет bind-dig.'; return; }
+    address="${key#*/}"
+    raw="$(LC_ALL=C dig +nosearch +norecurse +time=2 +tries=1 +noall +comments +answer @127.0.0.1 -x "$address" 2>&1)" || rc=$?
+    rcode="$(printf '%s\n' "$raw" | sed -n 's/^;; ->>HEADER<<- .*status: \([A-Z0-9]*\),.*/\1/p' | head -n1)"
+    ptr=''
+    if [ "$rc" -eq 0 ]; then
+        case "$rcode" in
+            NOERROR)
+                ptr="$(printf '%s\n' "$raw" | awk '$0 !~ /^;/ && $3=="IN" && $4=="PTR" && $5!="" && !seen[$5]++ && n++<16 { print $5 }')"
+                if [ -n "$ptr" ]; then outcome=record; else outcome=local_miss; fi
+                ;;
+            NXDOMAIN|REFUSED) outcome=local_miss;;
+            '') outcome=unknown;;
+            *) outcome=dns_error;;
+        esac
+    fi
+    if [ "$outcome" = unknown ] && printf '%s\n' "$raw" | grep -qiE 'timed out|no servers could be reached|connection refused'; then outcome=timeout; fi
+    printf '{"ok":true,"qtype":"PTR","scope":"local","address":'; json_quote "$address"
+    printf ',"outcome":'; json_quote "$outcome"
+    printf ',"rcode":'; json_quote "$rcode"
+    printf ',"answer":'; json_quote "$ptr"
+    printf '}\n'
+}
+
 diagnose_domain_json() {
     local domain qtype answer rc outcome rcode lookup slot names item rules explain engine id label
     domain="$(jget domain | tr 'A-Z' 'a-z')"
     qtype="$(jget qtype | tr 'a-z' 'A-Z')"
-    case "$qtype" in '') qtype=A;; A|AAAA|HTTPS|SVCB) ;; *) json_error 'Выберите тип записи: A, AAAA, HTTPS или SVCB.'; return;; esac
+    case "$qtype" in
+        '') qtype=A;;
+        PTR) diagnose_reverse_dns_json "$domain"; return;;
+        A|AAAA|HTTPS|SVCB|CNAME|MX|TXT) ;;
+        *) json_error 'Неизвестный тип DNS-записи.'; return;;
+    esac
     case "$domain" in ''|.*|*.|*..*|*[!a-z0-9.-]*) json_error 'Введите домен латиницей или в формате Punycode.'; return;; esac
     [ "${#domain}" -le 253 ] || { json_error 'Слишком длинное имя домена.'; return; }
     if ! printf '%s\n' "$domain" | awk -F. '{for(i=1;i<=NF;i++) if(length($i)>63 || $i !~ /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/) exit 1}'; then
@@ -4444,7 +4479,7 @@ diagnose_domain_json() {
             esac
         elif printf '%s\n' "$answer" | grep -qiE 'timed out|no servers could be reached|connection refused'; then outcome=timeout; fi
     else
-        case "$qtype" in HTTPS|SVCB) json_error 'Для HTTPS и SVCB нужен пакет bind-dig. A и AAAA доступны без него.'; return;; esac
+        case "$qtype" in A|AAAA) ;; *) json_error 'Для этого типа записи нужен пакет bind-dig. A и AAAA доступны без него.'; return;; esac
         command -v nslookup >/dev/null 2>&1 || { json_error 'Не найден инструмент проверки DNS (nslookup или dig).'; return; }
         lookup=nslookup
         rc=0
@@ -7938,8 +7973,8 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.177
-var dmUiLoadedVersion='3.30.177';
+// DNS Manager LuCI common module version: 3.30.178
+var dmUiLoadedVersion='3.30.178';
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -11875,7 +11910,7 @@ function localDnsNamesPanel(){
 
 function renderNetwork(root,st){
 function domainDiagnosticCard(){
-  var input=E('input',{'type':'text','placeholder':'example.com','aria-label':'Домен','maxlength':'253'});
+  var input=E('input',{'type':'text','placeholder':'example.com или 192.168.1.20','aria-label':'Домен или IP-адрес','maxlength':'253'});
   var result=E('div',{'class':'dm-mini dm-diagnostic-result','role':'status','aria-live':'polite'});
   var resize;
   function changeResult(write){
@@ -11891,23 +11926,44 @@ function domainDiagnosticCard(){
   }
   function message(text,kind){return E('p',{'class':'dm-inline-msg dm-operation-result '+kind},[text]);}
   function feedback(text,kind){changeResult(function(){result.replaceChildren(message(text,kind));});}
-  var inputRevision=0;
+  var inputRevision=0, automaticType=null;
   function clearResult(){inputRevision++;changeResult(function(){result.textContent='';});}
-  if(input.addEventListener)input.addEventListener('input',clearResult);
+  function isAddress(value){return value.indexOf(':')>=0||/^(?:[0-9]{1,3}[.]){3}[0-9]{1,3}$/.test(value);}
+  function syncAddressType(){
+    if(isAddress(input.value.trim())){
+      if(type.value!=='PTR'){automaticType=type.value||'A';type.value='PTR';}
+    }else if(automaticType){
+      type.value=automaticType;automaticType=null;
+    }
+  }
   var type=E('select',{'class':'cbi-input-select','aria-label':'Тип DNS-записи'},[
-    ['A','A · IPv4'],['AAAA','AAAA · IPv6'],['HTTPS','HTTPS'],['SVCB','SVCB']
+    ['A','A · IPv4'],['AAAA','AAAA · IPv6'],['PTR','PTR · имя по IP'],['CNAME','CNAME · алиас'],['MX','MX · почта'],['TXT','TXT · текст'],['HTTPS','HTTPS'],['SVCB','SVCB']
   ].map(function(item){return E('option',{'value':item[0]},[item[1]]);}));
-  if(type.addEventListener)type.addEventListener('change',clearResult);
+  if(input.addEventListener)input.addEventListener('input',function(){syncAddressType();clearResult();});
+  if(type.addEventListener)type.addEventListener('change',function(){automaticType=null;clearResult();});
   var button=btn('Проверить','cbi-button',function(){
+    syncAddressType();
     var domain=input.value.trim(), qtype=type.value||'A', revision=inputRevision;
     function isCurrent(){return revision===inputRevision&&input.value.trim()===domain&&(type.value||'A')===qtype;}
-    if(!domain){feedback('Введите домен.','error');return;}
+    if(!domain){feedback('Введите домен или IP-адрес.','error');return;}
     button.disabled=true;button.classList.add('dm-pending');button.setAttribute('aria-busy','true');feedback('Проверяю…','info');
     callDiagnoseDomain(domain,qtype).then(function(r){
       button.disabled=false;button.classList.remove('dm-pending');button.removeAttribute('aria-busy');
       if(!isCurrent())return;
       if(!r||!r.ok){feedback((r&&r.error)||'Не удалось выполнить проверку.','error');return;}
       if((r.qtype||'A')!==qtype){feedback('DNS-тип не подтверждён сервером. Обновите DNS Manager и перезагрузите страницу.','error');return;}
+      if(qtype==='PTR'){
+        if(r.scope!=='local'){feedback('Роутер не подтвердил локальный режим PTR.','error');return;}
+        var ptrOutcomes={record:['Найдено локальное имя для '+domain+'.','ok'],local_miss:['Локальная PTR-запись не найдена.','info'],
+          timeout:['Локальный DNS не ответил вовремя.','error'],dns_error:['Локальный DNS вернул ошибку.','error'],unknown:['Не удалось разобрать ответ локального DNS.','error']};
+        var ptrStatus=ptrOutcomes[r.outcome]||ptrOutcomes.unknown;
+        changeResult(function(){
+          result.replaceChildren(message(ptrStatus[0],ptrStatus[1]),
+            r.answer?E('pre',{},[r.answer]):E('span',{},[]),
+            E('p',{'class':'dm-mini'},'Проверен только DNS роутера, без запроса к внешним серверам.'));
+        });
+        return;
+      }
       var outcomes={record:['DNS роутера вернул запись '+qtype+'.','ok'],address:['DNS роутера вернул запись A.','ok'],nxdomain:['DNS роутера ответил: домен не найден (NXDOMAIN).','info'],nodata:['DNS роутера ответил, но записи '+qtype+' нет.','info'],timeout:['Не удалось связаться с локальным DNS или дождаться ответа.','error'],dns_error:['DNS роутера вернул ошибку.','error'],unknown:['Не удалось определить результат ответа DNS.','error']};
       var status=outcomes[r.outcome]||(r.query_ok?['Ответ DNS роутера:','ok']:['Не удалось получить ответ DNS роутера.','error']);
       changeResult(function(){
@@ -11921,7 +11977,7 @@ function domainDiagnosticCard(){
       });
     }).catch(function(){button.disabled=false;button.classList.remove('dm-pending');button.removeAttribute('aria-busy');if(isCurrent())feedback('Не удалось выполнить проверку.','error');});
   });
-  return card('Диагностика домена',[E('p',{'class':'dm-mini'},'Запрашивает выбранную запись у DNS роутера и показывает настроенные правила. Для HTTPS и SVCB нужен bind-dig.'),E('div',{'class':'dm-actions dm-diagnostic-controls'},[input,type,button]),result]);
+  return card('Диагностика DNS',[E('p',{'class':'dm-mini'},'Домен: запись и правила DNS. IP-адрес: имя по PTR, только локально. Для типов кроме A и AAAA нужен bind-dig.'),E('div',{'class':'dm-actions dm-diagnostic-controls'},[input,type,button]),result]);
 }
   var e=root.querySelector('#dm-network');if(!e)return;
   var diagnostic=state.domainDiagnosticCard||(state.domainDiagnosticCard=domainDiagnosticCard());
@@ -14869,7 +14925,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.177
+// DNS Manager LuCI version: 3.30.178
 return view.extend({
   load: DM.load,
   render: DM.render,
