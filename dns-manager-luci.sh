@@ -16244,16 +16244,10 @@ function toggleLogAuto(root){
   renderLog(root);
 }
 
-var autoStatusTimer=null;
-var uptimeTimer=null;
-var fullStatusTimer=null;
 var dashboardPollTimer=null, dashboardVisibility=null;
 function stopAutoStatus(){
   if(logAutoTimer){clearInterval(logAutoTimer);logAutoTimer=null;}
   state.logAuto=false;
-  if(autoStatusTimer){clearInterval(autoStatusTimer);autoStatusTimer=null;}
-  if(uptimeTimer){clearInterval(uptimeTimer);uptimeTimer=null;}
-  if(fullStatusTimer){clearInterval(fullStatusTimer);fullStatusTimer=null;}
   if(dashboardPollTimer){clearInterval(dashboardPollTimer);dashboardPollTimer=null;}
   if(dashboardVisibility){document.removeEventListener('visibilitychange',dashboardVisibility);dashboardVisibility=null;}
 }

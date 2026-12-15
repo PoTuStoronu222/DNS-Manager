@@ -463,6 +463,7 @@ node tests/version-check-display-test.js "$tmp/common.js" || fail "version check
 node tests/loading-indicator-test.js "$tmp/common.js" || fail "loading indicators"
 node tests/dns-flow-test.js "$tmp/common.js" || fail "DNS flow map"
 node tests/dns-cache-overview-test.js "$tmp/common.js" || fail "DNS cache overview occupancy"
+node tests/cache-ui-test.js "$tmp/common.js" || fail "DNS cache settings form and RPC"
 sh tests/dns-flow-rpc-test.sh || fail "DNS flow bounded log RPC"
 sh tests/local-cname-test.sh || fail "local DNS aliases"
 node tests/catalog-background-display-test.js "$tmp/common.js" || fail "automatic catalog refresh"

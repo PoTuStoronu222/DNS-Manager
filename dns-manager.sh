@@ -244,18 +244,6 @@ cleanup_stale_tmp_dirs() {
 
         if printf '%s' "$_pid" | grep -Eq '^[0-9]+$'; then
             if kill -0 "$_pid" 2>/dev/null; then
-                _cmd=""
-
-                if [ -r "/proc/$_pid/cmdline" ]; then
-                    _cmd="$(tr '\0' ' ' < "/proc/$_pid/cmdline" 2>/dev/null)"
-                fi
-
-                if [ -n "$_cmd" ]; then
-                    case "$_cmd" in
-                        *dns-manager*) continue ;;
-                    esac
-                fi
-
                 # PID жив: каталог не трогаем. Это безопаснее при переиспользовании PID.
                 continue
             fi
@@ -5111,11 +5099,7 @@ _apply_settings_impl() {
     if [ "$CORE_ONLY" != 1 ] && [ "$NTP_IP_FALLBACK" = 1 ]; then
         apply_ntp_host_ips || { err_msg "Не удалось подготовить серверы времени."; tx_restore_on_failure; return 1; }
     fi
-    if [ "$DNS_PROFILE" = hybrid ] && [ "${HYBRID_STAGE_SKIP:-0}" != 1 ]; then
-        validate_selected_slots || { err_msg "Выбранный набор DNS больше не соответствует последней полной проверке."; tx_restore_on_failure; return 1; }
-    else
-        validate_selected_slots || { err_msg "Выбранный набор DNS больше не соответствует последней полной проверке."; tx_restore_on_failure; return 1; }
-    fi
+    validate_selected_slots || { err_msg "Выбранный набор DNS больше не соответствует последней полной проверке."; tx_restore_on_failure; return 1; }
     if [ "$DOH_REBUILD_NEEDED" = 1 ] && [ "${DOH_TOTAL:-0}" -gt 0 ]; then
         apply_progress "Останавливаю текущие экземпляры https-dns-proxy перед пересборкой."
         /etc/init.d/https-dns-proxy stop >/dev/null 2>&1 || { err_msg "Не удалось остановить https-dns-proxy."; tx_restore_on_failure; return 1; }

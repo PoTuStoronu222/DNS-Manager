@@ -763,7 +763,7 @@ async function testLogAutoRefresh(){
   const root={contains:el=>!!el},state={logLoading:false},doc={hidden:false,activeElement:null};
   const ctx={state,document:doc,window:{dmCurrentRoot:root},rootAlive:()=>true,currentRoute:()=> 'log',
     setInterval:(fn,ms)=>{tick=fn;interval=ms;return 7;},clearInterval:()=>{cleared++;},showLog:()=>{refreshes++;},renderLog:()=>{renders++;}};
-  vm.createContext(ctx);vm.runInContext(extract('var logAutoTimer=null;','var autoStatusTimer=null;'),ctx);
+  vm.createContext(ctx);vm.runInContext(extract('var logAutoTimer=null;','var dashboardPollTimer=null, dashboardVisibility=null;'),ctx);
   ctx.toggleLogAuto(root);if(!state.logAuto||interval!==5000)throw Error('log auto refresh not enabled at 5 seconds');
   tick();if(refreshes!==1)throw Error('log auto refresh did not run');
   state.logLoading=true;tick();state.logLoading=false;doc.hidden=true;tick();doc.hidden=false;doc.activeElement={tagName:'INPUT'};tick();

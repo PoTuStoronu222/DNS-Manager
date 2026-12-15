@@ -1,25 +1,84 @@
 'use strict';
-const fs=require('fs'), vm=require('vm');
-const source=fs.readFileSync(process.argv[2],'utf8');
-const a=source.indexOf('function cacheCard(root,st){'),b=source.indexOf('function renderNetwork(root,st){',a);
-if(a<0||b<0)throw Error('cache form missing');
-const inputs=[],selects=[],buttons=[];let request,feedback;
-const ctx={
-  state:{busy:false,busySetting:''},
-  E:(tag,attrs,children)=>{const e={tag,attrs,children,value:attrs&&attrs.value};if(tag==='input')inputs.push(e);if(tag==='select')selects.push(e);return e;},
-  btn:(label,style,click,attrs)=>{const e={label,click,attrs};buttons.push(e);return e;},
-  settingFeedback:()=>null,setSettingFeedback:(key,msg,type)=>{feedback={key,msg,type};},
-  renderNetwork:()=>{},callSetCache:(size,ttl)=>{request=[size,ttl];return Promise.resolve({ok:true,job:'action'});},
-  awaitSettingResult:()=>Promise.resolve({ok:true}),refresh:()=>Promise.resolve(),withRpcError:(s,e)=>s+e,
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(process.argv[2], 'utf8');
+const start = source.indexOf('function cacheCard(root,st){');
+const end = source.indexOf('function dnsPortCard(st,animate){', start);
+assert(start >= 0 && end > start, 'cache controls not found');
+
+const requests = [];
+let feedback, settle;
+
+function element(tag, attributes, children) {
+  return {
+    tag, attributes, children: children == null ? [] : [].concat(children),
+    appendChild(child) { this.children.push(child); }
+  };
+}
+
+const ctx = {
+  state: {busy: false, jobRunning: false},
+  window: {},
+  E: element,
+  btn(label, style, click, attrs) { return {...element('button', attrs, label), click}; },
+  pendingSettingChoice: () => false,
+  settingFeedback: () => null,
+  setSettingFeedback(key, message, type) { feedback = {key, message, type}; },
+  renderNetwork() {},
+  callSetCache(size, ttl) {
+    requests.push([size, ttl]);
+    return new Promise(resolve => { settle = resolve; });
+  },
+  awaitSettingResult: result => Promise.resolve(result),
+  refresh: () => Promise.resolve(),
+  withRpcError: (message, error) => message + error,
 };
-vm.createContext(ctx);vm.runInContext(source.slice(a,b),ctx);
-ctx.cacheCard({}, {cache_total:1200,cache_ttl:0});
-if(inputs.length!==1||inputs[0].value!=='1200'||selects[0].value!=='0'||selects[0].children.map(o=>o.attrs.value).join(',')!=='0,300,900,1800')throw Error('cache form defaults incorrect');
-inputs[0].value='1600';selects[0].value='900';buttons[0].click();
-setTimeout(()=>{
-  if(!request||request.join(',')!=='1600,900'||feedback.type!=='ok'||ctx.state.busy)throw Error('cache apply did not complete');
-  request=null;inputs.length=0;selects.length=0;buttons.length=0;ctx.cacheCard({}, {cache_total:0,cache_ttl:37});
-  if(selects[0].value!=='37'||!selects[0].children.some(o=>o.attrs.value==='37'))throw Error('existing TTL was lost');
-  selects[0].value='3601';buttons[0].click();
-  if(request||feedback.type!=='error')throw Error('invalid TTL was accepted');
-},20);
+
+vm.createContext(ctx);
+vm.runInContext(source.slice(start, end), ctx);
+
+function descendants(node) {
+  return typeof node === 'object' && node ? [node, ...node.children.flatMap(descendants)] : [];
+}
+
+function control(card, startsWith) {
+  const match = descendants(card).find(node => node.tag === 'button' && node.children[0].startsWith(startsWith));
+  assert(match, 'missing cache control: ' + startsWith);
+  return match;
+}
+
+(async () => {
+  const base = {cache_total: 1200, cache_ttl: 37};
+  let card = ctx.cacheCard({}, base);
+  assert(descendants(card).some(node => node.children.includes('Текущее значение: 1200 записей')));
+  assert(descendants(card).some(node => node.children.includes('Текущее значение: 37 сек.')));
+  control(card, 'Расширенный').click();
+  assert.deepEqual(requests, [[4096, 37]], 'size must preserve TTL');
+  assert.equal(ctx.state.busy, true);
+
+  card = ctx.cacheCard({}, base);
+  assert.equal(control(card, 'Расширенный').attributes['aria-pressed'], 'true');
+  assert.equal(control(card, '15 минут').attributes.disabled, true);
+  control(card, '15 минут').click();
+  assert.equal(requests.length, 1, 'no second RPC while apply is pending');
+  settle({ok: true});
+  await new Promise(setImmediate);
+  assert.equal(feedback.type, 'ok');
+  assert.equal(ctx.state.busy, false);
+  assert.equal(ctx.state.cacheDraft, null);
+
+  card = ctx.cacheCard({}, {cache_total: 4096, cache_ttl: 37});
+  control(card, 'Расширенный').click();
+  assert.equal(requests.length, 1, 'active choice must not send an RPC');
+  control(card, '15 минут').click();
+  assert.deepEqual(requests, [[4096, 37], [4096, 900]], 'TTL must preserve cache size');
+  settle({ok: false, error: 'test failure'});
+  await new Promise(setImmediate);
+  assert.equal(feedback.type, 'error');
+  assert.equal(ctx.state.busy, false);
+  assert.equal(ctx.state.cacheDraft, null);
+  console.log('DNS cache form: saved values, pending requests and failure recovery OK');
+})().catch(err => { console.error(err); process.exitCode = 1; });
