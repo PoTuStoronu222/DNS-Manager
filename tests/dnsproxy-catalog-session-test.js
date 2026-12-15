@@ -53,6 +53,111 @@ function twoPages(offset,base){
   return offset===0?base(0,[a,b]):base(48,[c,row('a-duplicate',a.url),d]);
 }
 
+async function healthControls(){
+  const start=source.indexOf('function dnsproxyHealthControls(');
+  const end=source.indexOf('function dnsproxyEditor(',start);
+  assert(start>=0&&end>start,'missing dnsproxy health controls');
+  const controls=source.slice(start,end);
+  const pending=()=>{
+    let resolve,reject;
+    const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});
+    return {promise,resolve,reject};
+  };
+  for(const initialRoute of ['catalog','doh']){
+    let route=initialRoute,request=null;
+    const calls=[],renders=[];
+    const state={busy:false,jobRunning:false};
+    const st={dnsproxy_health_auto:0};
+    const ctx=vm.createContext({
+      state,currentRoute:()=>route,
+      E:(tag,attrs,children)=>({
+        tag,attrs,children:Array.isArray(children)?children:[],
+        textContent:typeof children==='string'?children:''
+      }),
+      btn:(textContent,style,fn,attrs)=>({
+        textContent,disabled:!!attrs.disabled,
+        click(){if(!this.disabled)fn.call(this);}
+      }),
+      callSetting:(setting,value)=>{
+        calls.push([setting,value]);
+        request=pending();
+        return request.promise;
+      },
+      callSystemDnsTest:()=>{
+        calls.push(['manual']);
+        request=pending();
+        return request.promise;
+      },
+      withRpcError:(prefix,error)=>prefix+' '+error.message,
+      renderDoH:()=>{renders.push(route);route='doh';},
+      renderCatalog:()=>{renders.push(route);route='catalog';}
+    });
+    vm.runInContext(controls,ctx);
+    const panel=ctx.dnsproxyHealthControls(root,st,false);
+    const info=panel.children[1];
+    const [manual,toggle]=panel.children[2].children;
+    const locked=()=>manual.disabled&&toggle.disabled;
+    const unlocked=()=>!manual.disabled&&!toggle.disabled;
+
+    assert.equal(toggle.textContent,'Включить автопроверку',initialRoute);
+    toggle.click();
+    assert(locked(),initialRoute+': controls locked until saving completes');
+    toggle.click();manual.click();
+    assert.deepEqual(calls,[['dnsproxy_health',1]],initialRoute+': no duplicate while saving');
+    request.resolve({ok:true});
+    await wait(()=>st.dnsproxy_health_auto===1);
+    assert.deepEqual(renders,[],initialRoute+': updating the setting must not rerender or replace the route');
+    assert.equal(route,initialRoute);
+    await wait(unlocked);
+    assert.equal(toggle.textContent,'Выключить автопроверку');
+
+    toggle.click();
+    assert(locked());
+    assert.deepEqual(calls[1],['dnsproxy_health',0],initialRoute+': immediate second click uses the saved value');
+    request.resolve({ok:false,error:'Router refused'});
+    await wait(unlocked);
+    assert.equal(st.dnsproxy_health_auto,1);
+    assert.equal(toggle.textContent,'Выключить автопроверку');
+    assert.match(info.textContent,/Router refused/);
+
+    toggle.click();
+    request.reject(new Error('Connection lost'));
+    await wait(unlocked);
+    assert.equal(st.dnsproxy_health_auto,1);
+    assert.match(info.textContent,/Connection lost/);
+    toggle.click();
+    request.resolve({ok:true});
+    await wait(unlocked);
+    assert.equal(st.dnsproxy_health_auto,0);
+    assert.equal(toggle.textContent,'Включить автопроверку');
+
+    manual.click();
+    assert(locked());
+    assert.deepEqual(calls.at(-1),['manual']);
+    request.resolve({output:'UDP and TCP answered',dnsproxy_health_time:1,dnsproxy_health_result:'ok',dnsproxy_health_reason:''});
+    await wait(unlocked);
+    assert.equal(info.textContent,'UDP and TCP answered');
+    assert.equal(st.dnsproxy_health_time,1);
+    assert.equal(st.dnsproxy_health_result,'ok');
+    assert.equal(st.dnsproxy_health_auto,0,initialRoute+': a manual check never changes the setting');
+
+    manual.click();
+    request.reject(new Error('DNS timed out'));
+    await wait(unlocked);
+    assert.match(info.textContent,/DNS timed out/);
+
+    toggle.click();
+    state.jobRunning=true;
+    request.resolve({ok:true});
+    await wait(()=>st.dnsproxy_health_auto===1);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert(locked(),initialRoute+': completing the request must not unlock an unrelated active job');
+    assert.deepEqual(renders,[],initialRoute+': health controls stay on the original panel');
+    assert.equal(route,initialRoute);
+  }
+  console.log('dnsproxy health UI: both routes, saved toggle, retry, manual check and busy preservation passed');
+}
+
 async function main(){
   let f=fixture(twoPages,addr=>{
     if(addr===b.url)return {ok:false,error:'Нет рабочего DNS-ответа от этого сервера.'};
@@ -126,5 +231,6 @@ async function main(){
   assert(source.includes('catalogSortControl(root),dnsproxyCatalogControls(root,data)'));
   assert(source.includes('state.dpCatalogRun.active)||!!state.catalogCollecting'));
   console.log('dnsproxy catalog: pages, sequential/stop, real-result sorting and work limits passed');
+  await healthControls();
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
