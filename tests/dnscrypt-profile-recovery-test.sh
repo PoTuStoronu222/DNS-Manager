@@ -49,7 +49,8 @@ case "$1" in
         case "$2" in
             'dmdhcp.@dnsmasq[0]') echo dnsmasq ;;
             *) key=${2##*.}; grep "^$key=" "$visible" >/dev/null || exit 1
-               sed -n "s/^$key=//p" "$visible" | paste -sd ' ' - ;;
+               sed -n "s/^$key=//p" "$visible" |
+                   awk '{ if (NR > 1) printf " "; printf "%s", $0 } END { if (NR) printf "\n" }' ;;
         esac;;
     delete)
         key=${2##*.}
