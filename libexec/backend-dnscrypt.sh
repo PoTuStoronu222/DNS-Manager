@@ -664,6 +664,22 @@ switch_start() {
     printf '{"ok":true,"job":"engine"}\n'
 }
 
+# Called inside the profile transaction, before it releases the rollback data.
+dnscrypt_publish_profile() {
+    local state_profile
+    state_profile=$goal
+    case "$goal" in server:*|pool:*) state_profile=none;; esac
+    {
+        printf 'profile=%s\nprotocol=%s\nstrategy=%s\n' "$state_profile" "$DNS_MANAGER_PROTOCOL" "$DNS_MANAGER_LB_STRATEGY" || return 1
+        if [ "$DNS_MANAGER_AUTO_CATALOG" = 1 ]; then printf 'auto_catalog=1\n' || return 1; fi
+        case "$goal" in
+            server:*) printf 'selected=%s\n' "${goal#server:}" || return 1
+                      dnscrypt_pool_records | sed 's/^/available=/' || return 1;;
+        esac
+        sed 's/^/server=/' "$1" || return 1
+    } > "$state_tmp" && chmod 0600 "$state_tmp" && mv -f "$state_tmp" "$STATE_FILE"
+}
+
 profile_worker() {
     goal=$1
     valid_profile "$goal" || exit 1
@@ -693,8 +709,8 @@ profile_worker() {
     load_manager_functions || exit 1
     rc=1
     if preflight_readonly >/dev/null 2>&1 && init_dirs >/dev/null 2>&1 &&
-       load_config >/dev/null 2>&1 && acquire_mutation_lock; then
-        if ! engine_selected; then
+       acquire_mutation_lock; then
+        if ! load_config >/dev/null 2>&1 || ! engine_selected; then
             printf '%s\n' 'DNS-движок изменился до начала применения.'
             release_mutation_lock
             job_write result fail; job_write status failed; job_write finished "$(date +%s)"
@@ -712,7 +728,6 @@ profile_worker() {
             job_write result fail; job_write status failed; job_write finished "$(date +%s)"
             exit 1
         fi
-        restore_persistent_test_results >/dev/null 2>&1 || true
         refresh_runtime_capabilities >/dev/null 2>&1 || true
         if relay_parse "$goal"; then
             if relay_apply "$goal"; then rc=0; fi
@@ -720,9 +735,8 @@ profile_worker() {
            [ -r "$HELPERS/dns-manager-dnscrypt-profile-apply.sh" ]; then
             . "$HELPERS/dns-manager-dnscrypt-profile.sh"
             . "$HELPERS/dns-manager-dnscrypt-profile-apply.sh"
-            records=''; state_tmp=''
-            if mkdir -p "$CONFIG_DIR" && records=$(mktemp "$CONFIG_DIR/.dnscrypt-profile.XXXXXX") &&
-               state_tmp=$(mktemp "$CONFIG_DIR/.dnscrypt-state.XXXXXX"); then
+            state_tmp=''
+            if mkdir -p "$CONFIG_DIR" && state_tmp=$(mktemp "$CONFIG_DIR/.dnscrypt-state.XXXXXX"); then
                 if [ "$DNS_MANAGER_AUTO_CATALOG" = 1 ]; then
                     printf 'phase=Запускаю автоподбор из официального каталога DNSCrypt\nprogress_total=0\n' >> "$JOB_DIR/profile/state"
                     printf '%s\n' 'DNSCrypt выбирает серверы из подписанного официального каталога.'
@@ -753,32 +767,13 @@ profile_worker() {
                                 dnscrypt_pool_records | awk -F '|' -v id="$chosen" '$1 == id {print; found=1; exit} END {if (!found) exit 1}'
                             } ;;
                         esac
-                    DNS_MANAGER_KEEP_DNSMASQ=$DNS_MANAGER_AUTO_CATALOG DNS_MANAGER_NO_UPDATE=1 SILENT_APPLY=1 dnscrypt_apply_profile_pool "$goal" 5053 "$BOOTSTRAP_DNS"
-                ) > "$records"; then
-                    state_profile=$goal
-                    case "$goal" in server:*|pool:*) state_profile=none;; esac
-                    if "$DNSCRYPT_INIT" enable &&
-                       { printf 'profile=%s\nprotocol=%s\nstrategy=%s\n' "$state_profile" "$DNS_MANAGER_PROTOCOL" "$DNS_MANAGER_LB_STRATEGY";
-                         [ "$DNS_MANAGER_AUTO_CATALOG" != 1 ] || printf 'auto_catalog=1\n';
-                         case "$goal" in server:*) printf 'selected=%s\n' "${goal#server:}"; dnscrypt_pool_records | sed 's/^/available=/';; esac
-                         sed 's/^/server=/' "$records"; } > "$state_tmp" &&
-                       chmod 0600 "$state_tmp" && mv -f "$state_tmp" "$STATE_FILE"; then
-                        rc=0
-                    else
-                        printf '%s\n' 'Не удалось включить автозапуск или сохранить профиль. Восстанавливаю стандартный DNS.'
-                        if sh "$HELPERS/dns-manager-dnscrypt-dnsmasq.sh" restore 5053; then
-                            rm -f "$STATE_FILE"
-                            "$DNSCRYPT_INIT" stop >/dev/null 2>&1 || true
-                            "$DNSCRYPT_INIT" disable >/dev/null 2>&1 || true
-                        else
-                            printf '%s\n' 'Не удалось полностью восстановить стандартный DNS.'
-                        fi
-                    fi
+                    DNS_MANAGER_KEEP_DNSMASQ=$DNS_MANAGER_AUTO_CATALOG DNS_MANAGER_NO_UPDATE=1 SILENT_APPLY=1 dnscrypt_apply_profile_pool "$goal" 5053 "$BOOTSTRAP_DNS" publish
+                ); then
+                    rc=0
                 fi
             else
                 printf '%s\n' 'Не удалось подготовить файлы профиля.'
             fi
-            [ -z "$records" ] || rm -f "$records"
             [ -z "$state_tmp" ] || rm -f "$state_tmp"
         else
             printf '%s\n' 'Файлы профиля DNSCrypt отсутствуют.'

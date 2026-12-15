@@ -906,8 +906,8 @@ EOF_DNSCRYPT_ASSET_5
     cat > "$_dc_stage/dns-manager-dnscrypt-profile-apply.sh" <<'EOF_DNSCRYPT_ASSET_6'
 #!/bin/sh
 # Sourced by the DNSCrypt backend after the manager and selector are loaded.
-# The caller owns the DNS Manager mutation lock and commits UI metadata only
-# after this function succeeds. stdout is the applied catalog ID|URL list.
+# The caller owns the mutation lock. Workers request atomic metadata publication;
+# direct callers receive the applied catalog ID|URL list on stdout.
 dnscrypt_apply_profile_pool() (
     local goal port bootstrap apply dnsmasq_apply records urls config init backup had_config dnsmasq_ready server found
     goal=${1:-}
@@ -946,7 +946,62 @@ dnscrypt_apply_profile_pool() (
         [ -f "$config" ] && cp -p "$config" "$backup" || return 1
         had_config=1
     fi
+    # Keep both the prior service and the *exact* DHCP file until the worker
+    # has verified port 53 and atomically published the selected profile.
+    local pending dhcp_tx was_enabled was_running dns_changed pool_changed prior_ok enabled_changed
+    dhcp_tx=$(mktemp -d "${TMP_DIR:-/tmp}/dnscrypt-route.XXXXXX") || return 1
+    was_enabled=0; was_running=0; dns_changed=0; pool_changed=0; enabled_changed=0
+    "$init" enabled >/dev/null 2>&1 && was_enabled=1
+    "$init" running >/dev/null 2>&1 && was_running=1
+    finish_profile() {
+        trap - EXIT HUP INT TERM
+        if [ "$pool_changed" = 1 ]; then
+            prior_ok=1
+            if [ "$was_running" = 1 ] && [ "$had_config" = 0 ]; then prior_ok=0; fi
+            if [ "$had_config" = 1 ]; then
+                if mv -f "$backup" "$config"; then
+                    backup=''
+                    if [ "$was_running" = 1 ]; then
+                        "$init" restart >/dev/null 2>&1 || prior_ok=0
+                    fi
+                else
+                    echo "Не удалось восстановить DNSCrypt. Копия: $backup" >&2
+                    backup=''; prior_ok=0
+                fi
+            fi
+            if [ "$dns_changed" = 1 ]; then
+                DNS_MANAGER_DNSCRYPT_DHCP_TX="$dhcp_tx" sh "$dnsmasq_apply" rollback "$port" >&2 || prior_ok=0
+            fi
+            if [ "$enabled_changed" = 1 ] && [ "$was_enabled" = 0 ]; then
+                "$init" disable >/dev/null 2>&1 || prior_ok=0
+            fi
+            if [ "$was_running" = 0 ] && [ "$prior_ok" = 1 ] && [ "${4:-}" = publish ]; then
+                # Never remove the only listener if dnsmasq still routes to it.
+                if ! uci -q get 'dhcp.@dnsmasq[0].server' 2>/dev/null | tr ' ' '\n' | grep -Fxq "127.0.0.1#$port"; then
+                    "$init" stop >/dev/null 2>&1 || prior_ok=0
+                    if [ "$had_config" = 0 ] && [ "$prior_ok" = 1 ]; then rm -f "$config" || prior_ok=0; fi
+                else
+                    prior_ok=0
+                fi
+            fi
+            if [ "${4:-}" = publish ]; then
+                local_dns_query_ok 53 example.com || prior_ok=0
+            fi
+            [ "$prior_ok" = 1 ] || echo 'Не удалось подтвердить восстановление прежнего DNS. Проверьте конфигурацию и службы.' >&2
+        fi
+        rm -f "$records" "$urls"
+        [ -z "$backup" ] || rm -f "$backup"
+        rm -rf "$dhcp_tx"
+    }
+    trap 'finish_profile "$@"' EXIT
+    if [ "${4:-}" = publish ]; then
+        pending=$(uci -q changes dhcp) || return 1
+        [ -z "$pending" ] || { echo 'Сначала примените или отмените несохранённые изменения DHCP.' >&2; return 1; }
+        command -v local_dns_query_ok >/dev/null 2>&1 || return 1
+        command -v dnscrypt_publish_profile >/dev/null 2>&1 || return 1
+    fi
     sh "$apply" "$port" "$bootstrap" < "$urls" || return 1
+    pool_changed=1
     dnsmasq_ready=0
     if [ "${DNS_MANAGER_KEEP_DNSMASQ:-0}" = 1 ] &&
        [ "$(uci -q get 'dhcp.@dnsmasq[0].noresolv')" = 1 ] && service dnsmasq running >/dev/null 2>&1; then
@@ -961,48 +1016,90 @@ dnscrypt_apply_profile_pool() (
         [ "$found" = 1 ] && dnsmasq_ready=1
     fi
     if [ "$dnsmasq_ready" != 1 ]; then
-        echo "Запускаю dnsmasq; udhcpc может проверять наличие другого DHCP-сервера." >&2
+        echo 'Применяю настройки dnsmasq.' >&2
+        DNS_MANAGER_DNSCRYPT_DHCP_TX="$dhcp_tx" sh "$dnsmasq_apply" "$port" || return 1
+        dns_changed=1
     fi
-    if [ "$dnsmasq_ready" != 1 ] && ! sh "$dnsmasq_apply" "$port"; then
-        # The pool helper has already switched the proxy. Restore its previous
-        # configuration so a failed dnsmasq update does not silently change
-        # the DNS servers behind an existing profile.
-        if [ "$had_config" = 1 ]; then
-            if mv -f "$backup" "$config"; then
-                backup=''
-                "$init" restart >/dev/null 2>&1 || echo 'Failed to restart previous DNSCrypt pool' >&2
-            else
-                echo "Failed to restore DNSCrypt configuration; backup retained at $backup" >&2
-                backup=''
-            fi
-        else
-            # dnsmasq may still reference this listener if even its fallback
-            # restart failed; keep the answering pool alive in that case.
-            echo 'Previous DNSCrypt configuration absent; keeping the new listener running' >&2
-        fi
-        return 1
+    if [ "${4:-}" = publish ]; then
+        local_dns_query_ok 53 example.org || { echo 'DNS роутера не ответил. Возвращаю прежние настройки.' >&2; return 1; }
+        enabled_changed=1
+        "$init" enable && dnscrypt_publish_profile "$records" || {
+            echo 'Не удалось включить автозапуск или сохранить профиль. Возвращаю прежние настройки.' >&2
+            return 1
+        }
+    else
+        cat "$records" || return 1
     fi
-    cat "$records"
+    pool_changed=0
 )
 EOF_DNSCRYPT_ASSET_6
     cat > "$_dc_stage/dns-manager-dnscrypt-dnsmasq.sh" <<'EOF_DNSCRYPT_ASSET_7'
 #!/bin/sh
-# Configure the main dnsmasq instance for DNSCrypt or restore OpenWrt defaults.
-set -e
+# Apply only a complete, isolated DHCP candidate. Never commit the caller's UCI deltas.
+set -eu
+umask 077
 mode=encrypted
-case "${1:-}" in restore|clean) mode=stock; shift ;; esac
+case "${1:-}" in restore|clean) mode=stock; shift ;; rollback) mode=rollback; shift ;; esac
 [ "$#" -eq 1 ] || exit 2
 port=$1
 case "$port" in ''|*[!0-9]*) exit 2;; esac
 [ "$port" -gt 0 ] && [ "$port" -le 65535 ] || exit 2
-
-restore_dns() {
-    for option in noresolv localuse cachesize server; do
-        uci -q delete "dhcp.@dnsmasq[0].$option" || :
-    done
-    uci commit dhcp
+live=${DNS_MANAGER_DHCP_FILE:-/etc/config/dhcp}
+delta=${DNS_MANAGER_DHCP_DELTA:-/tmp/.uci/dhcp}
+[ -f "$live" ] && [ ! -L "$live" ] && [ ! -L "$delta" ] || exit 1
+tx=${DNS_MANAGER_DNSCRYPT_DHCP_TX:-}
+owned=0
+if [ -z "$tx" ]; then
+    [ "$mode" != rollback ] || exit 2
+    tx=$(mktemp -d /tmp/dnscrypt-dhcp.XXXXXX) || exit 1
+    owned=1
+fi
+[ -d "$tx" ] && [ ! -L "$tx" ] || exit 1
+# Use a private package name too: uci -P adds a delta path, it does not
+# remove the default lookup path. Never read pending changes for real dhcp.
+stage() { uci -c "$tx" -P "$tx/delta" "$@"; }
+same_file() {
+    a=$(sha256sum "$1") && b=$(sha256sum "$2") && [ "${a%% *}" = "${b%% *}" ]
 }
-
+publish() (
+    [ -s "$1" ] && [ -f "$live" ] && [ ! -L "$live" ] || return 1
+    mkdir -p "$(dirname "$delta")" || return 1
+    exec 8<"$live" 9>>"$delta"
+    flock -n 8 && flock -n 9 || return 1
+    [ ! -s "$delta" ] && same_file "$live" "$2" || return 1
+    tmp=$(mktemp "$live.dnscrypt.XXXXXX") || return 1
+    trap 'rm -f "$tmp"' EXIT
+    cp -p "$1" "$tmp" && same_file "$tmp" "$1" && mv -f "$tmp" "$live"
+)
+recover() {
+    if ! same_file "$live" "$tx/before"; then
+        publish "$tx/before" "$tx/dmdhcp" || return 1
+    fi
+    [ ! -s "$delta" ] && service dnsmasq restart
+}
+changed=0
+cleanup() {
+    trap - EXIT HUP INT TERM
+    if [ "$changed" = 1 ]; then
+        recover || echo 'Не удалось восстановить dnsmasq. Проверьте конфигурацию DHCP и службу.' >&2
+    fi
+    [ "$owned" != 1 ] || rm -rf "$tx"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+if [ "$mode" = rollback ]; then
+    recover
+    exit $?
+fi
+[ ! -s "$delta" ] || { echo 'Сначала примените или отмените несохранённые изменения DHCP.' >&2; exit 1; }
+mkdir "$tx/delta"
+cp -p "$live" "$tx/before"
+cp -p "$tx/before" "$tx/dmdhcp"
+[ "$(stage -q get 'dmdhcp.@dnsmasq[0]')" = dnsmasq ] || exit 1
+for option in noresolv localuse cachesize server; do
+    key="dmdhcp.@dnsmasq[0].$option"
+    if stage -q get "$key" >/dev/null; then stage delete "$key"; fi
+done
 add_regional_servers() {
     [ "${DNS_MANAGER_IGNORE_REGIONAL:-0}" != 1 ] || return 0
     regional_mode=$(uci -q get dns-manager.global.dnscrypt_regional_mode || :)
@@ -1014,35 +1111,29 @@ add_regional_servers() {
     esac
     for zone in ru su xn--p1ai by kz avito.st wbcontent.net wbstatic.net ozonusercontent.com ae-pic-a1.aliexpress-media.com yastatic.net; do
         for ip in $regional_ips; do
-            uci add_list "dhcp.@dnsmasq[0].server=/$zone/$ip" || return 1
+            stage add_list "dmdhcp.@dnsmasq[0].server=/$zone/$ip" || return 1
         done
     done
 }
-
-service dnsmasq stop
-trap 'restore_dns || :; service dnsmasq start || :; exit 1' HUP INT TERM
 if [ "$mode" = encrypted ]; then
-    if ! {
-        uci set 'dhcp.@dnsmasq[0].noresolv=1' &&
-        uci set 'dhcp.@dnsmasq[0].localuse=1' &&
-        uci set 'dhcp.@dnsmasq[0].cachesize=0' &&
-        { uci -q delete 'dhcp.@dnsmasq[0].server' || :; } &&
-        uci add_list "dhcp.@dnsmasq[0].server=127.0.0.1#$port" &&
-        add_regional_servers &&
-        uci commit dhcp && service dnsmasq start
-    }; then
-        restore_dns || :
-        service dnsmasq start || :
-        exit 1
-    fi
-else
-    if ! restore_dns; then
-        service dnsmasq start || :
-        exit 1
-    fi
-    service dnsmasq start
+    stage set 'dmdhcp.@dnsmasq[0].noresolv=1'
+    stage set 'dmdhcp.@dnsmasq[0].localuse=1'
+    stage set 'dmdhcp.@dnsmasq[0].cachesize=0'
+    stage add_list "dmdhcp.@dnsmasq[0].server=127.0.0.1#$port"
+    add_regional_servers
 fi
-trap - HUP INT TERM
+stage commit dmdhcp
+[ "$(stage -q get 'dmdhcp.@dnsmasq[0]')" = dnsmasq ] || exit 1
+if [ "$mode" = encrypted ]; then
+    [ "$(stage -q get 'dmdhcp.@dnsmasq[0].noresolv')" = 1 ] || exit 1
+    set -f
+    set -- $(stage -q get 'dmdhcp.@dnsmasq[0].server')
+    [ "${1:-}" = "127.0.0.1#$port" ] || exit 1
+fi
+changed=1
+publish "$tx/dmdhcp" "$tx/before" || { changed=0; echo 'Конфигурация DHCP изменилась или занята.' >&2; exit 1; }
+[ ! -s "$delta" ] && service dnsmasq restart || exit 1
+changed=0
 EOF_DNSCRYPT_ASSET_7
     cat > "$_dc_stage/dns-manager-engine-services.sh" <<'EOF_DNSCRYPT_ASSET_8'
 #!/bin/sh
@@ -1181,7 +1272,7 @@ printf 'Service did not become ready: %s\n' "$target" >&2
 exit 1
 EOF_DNSCRYPT_ASSET_8
     fetch_installer_source "$_dc_stage/backend-dnscrypt.sh" "$SOURCE_BASE/libexec/backend-dnscrypt.sh" || { err "Не удалось скачать backend DNSCrypt из выбранного источника."; return 1; }
-    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "01ca480e5d7a34bf9f5c71e2162d3dfad335c9eff754012519a6e4e6c64be41b" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
+    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "bca163cbd06a35131df60b373e825a540baa8ebd5f61f46b01e3432fa135ed97" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
     cat > "$_dc_stage/dns-manager-device-detach.sh" <<'EOF_DNSCRYPT_ASSET_10'
 #!/bin/sh
 # Detach the Manager-owned per-device redirect before stopping its listeners.

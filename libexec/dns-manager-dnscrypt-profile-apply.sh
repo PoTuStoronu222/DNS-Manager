@@ -1,7 +1,7 @@
 #!/bin/sh
 # Sourced by the DNSCrypt backend after the manager and selector are loaded.
-# The caller owns the DNS Manager mutation lock and commits UI metadata only
-# after this function succeeds. stdout is the applied catalog ID|URL list.
+# The caller owns the mutation lock. Workers request atomic metadata publication;
+# direct callers receive the applied catalog ID|URL list on stdout.
 dnscrypt_apply_profile_pool() (
     local goal port bootstrap apply dnsmasq_apply records urls config init backup had_config dnsmasq_ready server found
     goal=${1:-}
@@ -40,7 +40,62 @@ dnscrypt_apply_profile_pool() (
         [ -f "$config" ] && cp -p "$config" "$backup" || return 1
         had_config=1
     fi
+    # Keep both the prior service and the *exact* DHCP file until the worker
+    # has verified port 53 and atomically published the selected profile.
+    local pending dhcp_tx was_enabled was_running dns_changed pool_changed prior_ok enabled_changed
+    dhcp_tx=$(mktemp -d "${TMP_DIR:-/tmp}/dnscrypt-route.XXXXXX") || return 1
+    was_enabled=0; was_running=0; dns_changed=0; pool_changed=0; enabled_changed=0
+    "$init" enabled >/dev/null 2>&1 && was_enabled=1
+    "$init" running >/dev/null 2>&1 && was_running=1
+    finish_profile() {
+        trap - EXIT HUP INT TERM
+        if [ "$pool_changed" = 1 ]; then
+            prior_ok=1
+            if [ "$was_running" = 1 ] && [ "$had_config" = 0 ]; then prior_ok=0; fi
+            if [ "$had_config" = 1 ]; then
+                if mv -f "$backup" "$config"; then
+                    backup=''
+                    if [ "$was_running" = 1 ]; then
+                        "$init" restart >/dev/null 2>&1 || prior_ok=0
+                    fi
+                else
+                    echo "Не удалось восстановить DNSCrypt. Копия: $backup" >&2
+                    backup=''; prior_ok=0
+                fi
+            fi
+            if [ "$dns_changed" = 1 ]; then
+                DNS_MANAGER_DNSCRYPT_DHCP_TX="$dhcp_tx" sh "$dnsmasq_apply" rollback "$port" >&2 || prior_ok=0
+            fi
+            if [ "$enabled_changed" = 1 ] && [ "$was_enabled" = 0 ]; then
+                "$init" disable >/dev/null 2>&1 || prior_ok=0
+            fi
+            if [ "$was_running" = 0 ] && [ "$prior_ok" = 1 ] && [ "${4:-}" = publish ]; then
+                # Never remove the only listener if dnsmasq still routes to it.
+                if ! uci -q get 'dhcp.@dnsmasq[0].server' 2>/dev/null | tr ' ' '\n' | grep -Fxq "127.0.0.1#$port"; then
+                    "$init" stop >/dev/null 2>&1 || prior_ok=0
+                    if [ "$had_config" = 0 ] && [ "$prior_ok" = 1 ]; then rm -f "$config" || prior_ok=0; fi
+                else
+                    prior_ok=0
+                fi
+            fi
+            if [ "${4:-}" = publish ]; then
+                local_dns_query_ok 53 example.com || prior_ok=0
+            fi
+            [ "$prior_ok" = 1 ] || echo 'Не удалось подтвердить восстановление прежнего DNS. Проверьте конфигурацию и службы.' >&2
+        fi
+        rm -f "$records" "$urls"
+        [ -z "$backup" ] || rm -f "$backup"
+        rm -rf "$dhcp_tx"
+    }
+    trap 'finish_profile "$@"' EXIT
+    if [ "${4:-}" = publish ]; then
+        pending=$(uci -q changes dhcp) || return 1
+        [ -z "$pending" ] || { echo 'Сначала примените или отмените несохранённые изменения DHCP.' >&2; return 1; }
+        command -v local_dns_query_ok >/dev/null 2>&1 || return 1
+        command -v dnscrypt_publish_profile >/dev/null 2>&1 || return 1
+    fi
     sh "$apply" "$port" "$bootstrap" < "$urls" || return 1
+    pool_changed=1
     dnsmasq_ready=0
     if [ "${DNS_MANAGER_KEEP_DNSMASQ:-0}" = 1 ] &&
        [ "$(uci -q get 'dhcp.@dnsmasq[0].noresolv')" = 1 ] && service dnsmasq running >/dev/null 2>&1; then
@@ -55,26 +110,19 @@ dnscrypt_apply_profile_pool() (
         [ "$found" = 1 ] && dnsmasq_ready=1
     fi
     if [ "$dnsmasq_ready" != 1 ]; then
-        echo "Запускаю dnsmasq; udhcpc может проверять наличие другого DHCP-сервера." >&2
+        echo 'Применяю настройки dnsmasq.' >&2
+        DNS_MANAGER_DNSCRYPT_DHCP_TX="$dhcp_tx" sh "$dnsmasq_apply" "$port" || return 1
+        dns_changed=1
     fi
-    if [ "$dnsmasq_ready" != 1 ] && ! sh "$dnsmasq_apply" "$port"; then
-        # The pool helper has already switched the proxy. Restore its previous
-        # configuration so a failed dnsmasq update does not silently change
-        # the DNS servers behind an existing profile.
-        if [ "$had_config" = 1 ]; then
-            if mv -f "$backup" "$config"; then
-                backup=''
-                "$init" restart >/dev/null 2>&1 || echo 'Failed to restart previous DNSCrypt pool' >&2
-            else
-                echo "Failed to restore DNSCrypt configuration; backup retained at $backup" >&2
-                backup=''
-            fi
-        else
-            # dnsmasq may still reference this listener if even its fallback
-            # restart failed; keep the answering pool alive in that case.
-            echo 'Previous DNSCrypt configuration absent; keeping the new listener running' >&2
-        fi
-        return 1
+    if [ "${4:-}" = publish ]; then
+        local_dns_query_ok 53 example.org || { echo 'DNS роутера не ответил. Возвращаю прежние настройки.' >&2; return 1; }
+        enabled_changed=1
+        "$init" enable && dnscrypt_publish_profile "$records" || {
+            echo 'Не удалось включить автозапуск или сохранить профиль. Возвращаю прежние настройки.' >&2
+            return 1
+        }
+    else
+        cat "$records" || return 1
     fi
-    cat "$records"
+    pool_changed=0
 )
