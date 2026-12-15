@@ -159,7 +159,60 @@ async function healthControls(){
   console.log('dnsproxy health UI: both routes, saved toggle, retry, manual check and busy preservation passed');
 }
 
+async function catalogRouteKeepsSessionSort(){
+  function extract(first,last){
+    const from=source.indexOf(first),to=source.indexOf(last,from);
+    assert(from>=0&&to>from,first);
+    return source.slice(from,to);
+  }
+  const route=extract('function routeStatusCall(){','function ensureStatusPromise(')+
+    extract('function catalogSelectorFor(','function catalogSortControl(')+
+    extract('function loadCatalog(root,focusSelector){','function showLog(root,fromAuto){');
+  const state={category:'clean',catalogCountry:'de',catalogProtocol:'doh',catalogSort:'default',
+    offset:0,limit:8,pageNotice:{}};
+  const calls=[];
+  let engine='dnsproxy', legacyAllowed=false, page='catalog';
+  const window={dmState:{dnscrypt_engine:engine}};
+  const ctx=vm.createContext({
+    state,window,setTimeout,clearTimeout,renderCatalog:()=>{},currentRoute:()=>page,
+    callDohStatus:async()=>({ok:true,dnscrypt_engine:engine}),
+    callPageMeta:async()=>({ok:true,catalog_engine:'dnsproxy'}),
+    callCatalog:async(key,offset,limit)=>{
+      calls.push({key,offset,limit});
+      if(key!==selector){
+        assert(legacyAllowed,'dnsproxy used legacy latency results: '+key);
+        assert.equal(key,'grouped:sort-up:doh:country-de:clean');
+      }
+      const servers=key===selector?[a,b,c,d]:[b];
+      return {ok:true,offset,total:servers.length,server_total:servers.length,version:'v9',regions:['de'],servers};
+    }
+  });
+  vm.runInContext(helpers+route,ctx);
+  ctx.dnsproxyCatalogStore(c.url,{ok:true,latency_ms:7});
+  ctx.dnsproxyCatalogStore(a.url,{ok:true,latency_ms:60});
+  ctx.dnsproxyCatalogStore(b.url,{ok:false,error:'Нет рабочего DNS-ответа от этого сервера.'});
+  for(const [sort,expected] of [
+    ['up',['a','c']],['ping',['c','a','b','d']],['health',['a','c','b','d']]
+  ]){
+    state.catalogSort=sort;
+    await ctx.loadCatalog(root);
+    assert.deepEqual(normalized(window.dmCatalog.servers.map(row=>row.id)),expected,sort+' filtered');
+    page='doh';await ctx.routeStatusCall(page);
+    page='catalog';await ctx.routeStatusCall(page);
+    assert.deepEqual(normalized(window.dmCatalog.servers.map(row=>row.id)),expected,sort+' after re-entering');
+  }
+  assert.deepEqual(calls,[{key:selector,offset:0,limit:48}],'one uncached catalog read for this session');
+  // DNSCrypt and dnsproxy have the same encoded selector but different metrics.
+  // Live engine status wins if page metadata was read during a switch.
+  state.catalogSort='up';
+  legacyAllowed=true;engine='dnscrypt-proxy2';
+  await ctx.routeStatusCall('catalog');
+  assert.deepEqual(normalized(window.dmCatalog.servers.map(row=>row.id)),['b'],'actual engine after switch');
+  assert.deepEqual(calls.at(-1),{key:'grouped:sort-up:doh:country-de:clean',offset:0,limit:8});
+}
+
 async function main(){
+  await catalogRouteKeepsSessionSort();
   let f=fixture(twoPages,addr=>{
     if(addr===b.url)return {ok:false,error:'Нет рабочего DNS-ответа от этого сервера.'};
     if(addr===d.url)return {ok:false,error:'Адрес не распознан.'};
