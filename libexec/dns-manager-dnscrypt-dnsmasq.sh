@@ -19,9 +19,11 @@ if [ -z "$tx" ]; then
     owned=1
 fi
 [ -d "$tx" ] && [ ! -L "$tx" ] || exit 1
-# Use a private package name too: uci -P adds a delta path, it does not
-# remove the default lookup path. Never read pending changes for real dhcp.
-stage() { uci -c "$tx" -P "$tx/delta" "$@"; }
+# -P can leave all changes in the delta file even after commit. Use -t
+# to commit the private package, then read the file with a separate empty
+# savedir so a staged change cannot masquerade as an on-disk update.
+stage() { uci -c "$tx" -t "$tx/delta" "$@"; }
+readback() { uci -c "$tx" -t "$tx/readback" -q get "$1"; }
 same_file() {
     a=$(sha256sum "$1") && b=$(sha256sum "$2") && [ "${a%% *}" = "${b%% *}" ]
 }
@@ -56,7 +58,7 @@ if [ "$mode" = rollback ]; then
     exit $?
 fi
 [ ! -s "$delta" ] || { echo 'Сначала примените или отмените несохранённые изменения DHCP.' >&2; exit 1; }
-mkdir "$tx/delta"
+mkdir "$tx/delta" "$tx/readback"
 cp -p "$live" "$tx/before"
 cp -p "$tx/before" "$tx/dmdhcp"
 [ "$(stage -q get 'dmdhcp.@dnsmasq[0]')" = dnsmasq ] || exit 1
@@ -87,12 +89,18 @@ if [ "$mode" = encrypted ]; then
     add_regional_servers
 fi
 stage commit dmdhcp
-[ "$(stage -q get 'dmdhcp.@dnsmasq[0]')" = dnsmasq ] || exit 1
+[ "$(readback 'dmdhcp.@dnsmasq[0]')" = dnsmasq ] || exit 1
 if [ "$mode" = encrypted ]; then
-    [ "$(stage -q get 'dmdhcp.@dnsmasq[0].noresolv')" = 1 ] || exit 1
+    [ "$(readback 'dmdhcp.@dnsmasq[0].noresolv')" = 1 ] || exit 1
+    [ "$(readback 'dmdhcp.@dnsmasq[0].localuse')" = 1 ] || exit 1
+    [ "$(readback 'dmdhcp.@dnsmasq[0].cachesize')" = 0 ] || exit 1
     set -f
-    set -- $(stage -q get 'dmdhcp.@dnsmasq[0].server')
+    set -- $(readback 'dmdhcp.@dnsmasq[0].server')
     [ "${1:-}" = "127.0.0.1#$port" ] || exit 1
+else
+    for option in noresolv localuse cachesize server; do
+        if readback "dmdhcp.@dnsmasq[0].$option" >/dev/null; then exit 1; fi
+    done
 fi
 changed=1
 publish "$tx/dmdhcp" "$tx/before" || { changed=0; echo 'Конфигурация DHCP изменилась или занята.' >&2; exit 1; }

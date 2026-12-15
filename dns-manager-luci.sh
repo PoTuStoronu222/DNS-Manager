@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.202
+# Version: 3.30.203
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.202"
+VERSION="3.30.203"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -1055,9 +1055,11 @@ if [ -z "$tx" ]; then
     owned=1
 fi
 [ -d "$tx" ] && [ ! -L "$tx" ] || exit 1
-# Use a private package name too: uci -P adds a delta path, it does not
-# remove the default lookup path. Never read pending changes for real dhcp.
-stage() { uci -c "$tx" -P "$tx/delta" "$@"; }
+# -P can leave all changes in the delta file even after commit. Use -t
+# to commit the private package, then read the file with a separate empty
+# savedir so a staged change cannot masquerade as an on-disk update.
+stage() { uci -c "$tx" -t "$tx/delta" "$@"; }
+readback() { uci -c "$tx" -t "$tx/readback" -q get "$1"; }
 same_file() {
     a=$(sha256sum "$1") && b=$(sha256sum "$2") && [ "${a%% *}" = "${b%% *}" ]
 }
@@ -1092,7 +1094,7 @@ if [ "$mode" = rollback ]; then
     exit $?
 fi
 [ ! -s "$delta" ] || { echo 'Сначала примените или отмените несохранённые изменения DHCP.' >&2; exit 1; }
-mkdir "$tx/delta"
+mkdir "$tx/delta" "$tx/readback"
 cp -p "$live" "$tx/before"
 cp -p "$tx/before" "$tx/dmdhcp"
 [ "$(stage -q get 'dmdhcp.@dnsmasq[0]')" = dnsmasq ] || exit 1
@@ -1123,12 +1125,18 @@ if [ "$mode" = encrypted ]; then
     add_regional_servers
 fi
 stage commit dmdhcp
-[ "$(stage -q get 'dmdhcp.@dnsmasq[0]')" = dnsmasq ] || exit 1
+[ "$(readback 'dmdhcp.@dnsmasq[0]')" = dnsmasq ] || exit 1
 if [ "$mode" = encrypted ]; then
-    [ "$(stage -q get 'dmdhcp.@dnsmasq[0].noresolv')" = 1 ] || exit 1
+    [ "$(readback 'dmdhcp.@dnsmasq[0].noresolv')" = 1 ] || exit 1
+    [ "$(readback 'dmdhcp.@dnsmasq[0].localuse')" = 1 ] || exit 1
+    [ "$(readback 'dmdhcp.@dnsmasq[0].cachesize')" = 0 ] || exit 1
     set -f
-    set -- $(stage -q get 'dmdhcp.@dnsmasq[0].server')
+    set -- $(readback 'dmdhcp.@dnsmasq[0].server')
     [ "${1:-}" = "127.0.0.1#$port" ] || exit 1
+else
+    for option in noresolv localuse cachesize server; do
+        if readback "dmdhcp.@dnsmasq[0].$option" >/dev/null; then exit 1; fi
+    done
 fi
 changed=1
 publish "$tx/dmdhcp" "$tx/before" || { changed=0; echo 'Конфигурация DHCP изменилась или занята.' >&2; exit 1; }
@@ -3552,7 +3560,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.202"
+SELF_VERSION="3.30.203"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -9137,8 +9145,8 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.202
-var dmUiLoadedVersion='3.30.202';
+// DNS Manager LuCI common module version: 3.30.203
+var dmUiLoadedVersion='3.30.203';
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -11741,6 +11749,8 @@ function dnsproxyAction(root,st,d){
 }
 function dnsproxyHealthControls(root,st,busy){
   var enabled=Number(st.dnsproxy_health_auto)===1;
+  function toggleLabel(){return enabled?'Выключить автопроверку':'Включить автопроверку';}
+  function release(){var currentBusy=busy||!!state.busy||!!state.jobRunning;action.disabled=currentBusy;toggle.disabled=currentBusy;}
   var stamp=Number(st.dnsproxy_health_time||0), age=Date.now()/1000-stamp;
   var code=String(st.dnsproxy_health_result||'');
   var reason=String(st.dnsproxy_health_reason||'');
@@ -11756,15 +11766,16 @@ function dnsproxyHealthControls(root,st,busy){
         st.dnsproxy_health_result=r.dnsproxy_health_result;
         st.dnsproxy_health_reason=r.dnsproxy_health_reason;
       }
-    }).catch(function(e){info.textContent=withRpcError('Не удалось проверить DNS.',e);}).finally(function(){action.disabled=busy;toggle.disabled=busy;});
+    }).catch(function(e){info.textContent=withRpcError('Не удалось проверить DNS.',e);}).finally(release);
   },{disabled:busy});
-  var toggle=btn(enabled?'Выключить автопроверку':'Включить автопроверку','cbi-button-neutral',function(){
+  var toggle=btn(toggleLabel(),'cbi-button-neutral',function(){
     var next=enabled?0:1;action.disabled=true;toggle.disabled=true;
     callSetting('dnsproxy_health',next).then(function(r){
       if(!r||!r.ok)throw new Error(r&&r.error||'Настройка не сохранена.');
+      enabled=next===1;
       st.dnsproxy_health_auto=next;
-      renderDoH(root,st);
-    }).catch(function(e){info.textContent=withRpcError('Не удалось изменить автопроверку.',e);action.disabled=busy;toggle.disabled=busy;});
+      toggle.textContent=toggleLabel();
+    }).catch(function(e){info.textContent=withRpcError('Не удалось изменить автопроверку.',e);}).finally(release);
   },{disabled:busy});
   return E('div',{'class':'dm-dnsproxy-health'},[
     E('div',{'class':'dm-mini'},'Проверяет DNS каждые 5 минут, не меняет серверы.'),
@@ -16646,7 +16657,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.202
+// DNS Manager LuCI version: 3.30.203
 return view.extend({
   load: DM.load,
   render: DM.render,
