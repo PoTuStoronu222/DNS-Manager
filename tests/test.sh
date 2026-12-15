@@ -21,6 +21,7 @@ sh tests/catalog-sort-test.sh || fail "DNS catalog sorting before pagination"
 
 sh tests/background-jobs-test.sh || fail "background operation sequences"
 sh tests/engine-switch-preflight-test.sh || fail "engine switch must preserve staged settings"
+sh tests/dnscrypt-profile-recovery-test.sh || fail "DNSCrypt profile publication and rollback"
 sh tests/dnsproxy-engine-test.sh || fail "dnsproxy mixed pool and rollback"
 if command -v python3 >/dev/null 2>&1; then python3 tests/dnsproxy-periodic-health-test.py || fail "dnsproxy periodic DNS health"; fi
 if command -v python3 >/dev/null 2>&1; then
