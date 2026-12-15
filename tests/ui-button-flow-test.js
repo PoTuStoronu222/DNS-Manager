@@ -290,11 +290,23 @@ async function testResumeCache(){
   resolveJob({ok:true});await delay();
   if(ctx.state.busy||ctx.state.busySetting||feedback[feedback.length-1].type!=='ok')throw Error('cache resume did not complete');
 }
+{
+  const input={disabled:true,__dmCacheLocked:true}, pending={disabled:true};
+  const card={querySelectorAll:()=>[input,pending]};
+  const ctx={state:{statusFromCache:true,domainDiagnosticCard:card},domainDiagnosticCard:()=>{throw Error('recreated cached diagnostic card');}};
+  vm.createContext(ctx);
+  const setup=extract('  var diagnostic=state.domainDiagnosticCard||','  var diagnosticFocus=');
+  vm.runInContext(setup,ctx);assert.equal(input.disabled,true);
+  ctx.state.statusFromCache=false;vm.runInContext(setup,ctx);
+  assert.equal(input.disabled,false);assert.equal(input.__dmCacheLocked,undefined);
+  assert.equal(pending.disabled,true);
+}
 async function testReopenNamedJobs(){
+  const now=1730000000000;
   let route='network', renders=0, feedback=[], lookups=[], refreshes=0;
   let job={ok:true,status:'failed',result:'fail',name:'force',
-    finished:String(Math.floor(Date.now()/1000)),output:JSON.stringify({error:'Steer уже обрабатывает DNS'})};
-  let ctx={state:{pageNotice:{}},window:{dmState:{}},rootAlive:()=>true,currentRoute:()=>route,
+    finished:String(Math.floor(now/1000)),output:JSON.stringify({error:'Steer уже обрабатывает DNS'})};
+  let ctx={Date:{now:()=>now},state:{pageNotice:{}},window:{dmState:{}},rootAlive:()=>true,currentRoute:()=>route,
     callJob:async id=>{lookups.push(id);return job;},awaitSettingResult:()=>{throw Error('terminal job was polled again');},
     setSettingFeedback:(key,msg,type)=>feedback.push([key,msg,type]),render:()=>{renders++;},
     refresh:()=>{refreshes++;return Promise.resolve();}};
@@ -315,7 +327,7 @@ async function testReopenNamedJobs(){
   ctx.state.pageNotice.time='';
   await ctx.resumeAction({});
   assert.equal(ctx.state.pageNotice.time,'','a completed action must not appear again after returning');
-  job={...job,name:'set_cache',finished:String(Math.floor(Date.now()/1000)-301)};
+  job={...job,name:'set_cache',finished:String(Math.floor(now/1000)-301)};
   route='network';await ctx.resumeAction({});
   assert.equal(renders,4);
   assert.equal(refreshes,0);
