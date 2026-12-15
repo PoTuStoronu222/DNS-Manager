@@ -932,6 +932,7 @@ async function testProfileClickBothEngines(){
     const ctx={state,st:{dnscrypt_engine:engine,engine_installed:1},root,PROFILE:[['clean','Без фильтрации'],['privacy','Конфиденциальность'],['dnssec','DNSSEC']],activeProfileId:()=>'clean',dnscryptOptions:()=>({protocol:'mixed'}),dnscryptOptionsChanged:()=>false,
       E:(tag,attrs,children)=>attrs.class==='dm-seg dm-profile-seg'?{appendChild:b=>buttons.push(b)}:{tag,children},btn:(label,cls,click,opts)=>({label,click,opts}),applyProfile:(...args)=>calls.push(args),renderProfiles:()=>{}};
     vm.createContext(ctx);const snippet=extract("  var g=E('div',{'class':'dm-seg dm-profile-seg'","  var current=activeProfileLabel(st);");
+    vm.runInContext(extract('function profileTiles(','function renderProfiles(root,st){'),ctx);
     vm.runInContext(snippet,ctx);if(!ctx.profileAction||ctx.profileAction.children[0].label!=='Проверить и обновить DNS')throw Error('profile recheck missing');
     if(buttons.length!==2||buttons.some(b=>b.opts['data-dm-profile-id']==='dnssec'))throw Error('DNSSEC repeated in the regular profile grid');
     if(buttons.some(b=>b.label.length!==2))throw Error('profile card should contain only title and purpose');
@@ -945,6 +946,54 @@ async function testProfileClickBothEngines(){
     if(state.pendingProfile||state.dnscryptProtocol||state.dnscryptStrategy||calls.length!==1)throw Error('Cancel did not undo the local draft without RPC');
 
   }
+}
+async function testDnsproxyProfileCards(){
+  const state={}, sent=[];
+  const st={dnscrypt_engine:'dnsproxy',dnsproxy_revision:'42',dnsproxy_profile:'clean',dnsproxy_mode:'load_balance',dnsproxy_servers:['tls://dns.quad9.net']};
+  function el(tag,attrs={},children){
+    const classes=new Set((attrs.class||'').split(' '));
+    return {tag,attrs,children:Array.isArray(children)?children.slice():[],textContent:typeof children==='string'?children:'',
+      value:'',hidden:false,disabled:!!attrs.disabled,style:{removeProperty(){},setProperty(){}},
+      classList:{toggle:(key,on)=>on?classes.add(key):classes.delete(key),contains:key=>classes.has(key)},
+      setAttribute(k,v){this.attrs[k]=v;},addEventListener(k,v){this[k]=v;},appendChild(n){this.children.push(n);},
+      set innerHTML(v){this.children=[];}};
+  }
+  const ctx={state,E:el,btn:(label,cls,fn,opts)=>Object.assign(el('button',{class:cls,...opts},label),{click:fn}),
+    currentRoute:()=> 'doh',card:(name,items)=>el('section',{},items),badge:(kind,label)=>el('span',{class:kind},label),
+    row:()=>null,dnsproxyHealthControls:()=>null};
+  vm.createContext(ctx);
+  vm.runInContext(extract('var PROFILE = [','var CATEGORY = [')+
+    extract('function profileName(p){','function isProfileId(p){')+
+    extract('function dnsproxyDraft(st){','function dnsproxyAction(root,st,d){')+
+    extract('function dnsproxyEditor(root,st){','// dnsproxy measurements')+
+    extract('function profileTiles(','function renderProfiles(root,st){'),ctx);
+  ctx.dnsproxyAction=(root,st,d)=>sent.push(d.profile);
+  const root=ctx.dnsproxyEditor({},st);
+  const all=()=>{const out=[];function visit(n){if(n){out.push(n);(n.children||[]).forEach(visit);}}visit(root);return out;};
+  const item=id=>all().find(n=>n.attrs['data-dm-profile-id']===id);
+  const action=name=>all().find(n=>n.tag==='button'&&n.textContent===name);
+  if(all().filter(n=>n.classList.contains('dm-profile-tile')).length!==6||item('dnssec')||
+     !item('clean').classList.contains('active')||item('clean').attrs['aria-pressed']!=='true')
+    throw Error('dnsproxy does not share the six standard cards and applied status');
+  item('privacy').click();
+  if(sent.length||item('privacy').attrs['aria-pressed']!=='true'||!item('privacy').classList.contains('dm-policy-draft')||
+      !item('clean').classList.contains('active'))throw Error('dnsproxy selection misrepresented or applied before confirmation');
+  action('Применить профиль').click();
+  if(sent.join(',')!=='privacy')throw Error('wrong profile applied');
+  action('Отмена').click();
+  if(item('clean').attrs['aria-pressed']!=='true'||!action('Отмена').hidden)throw Error('discard did not restore applied profile');
+  item('custom').click();
+  const input=all().find(n=>n.tag==='textarea');
+  if(input.hidden||action('Применить набор').disabled||
+    item('custom').attrs['aria-pressed']!=='true')throw Error('custom collection unavailable');
+  input.value='';input.input();
+  if(!action('Применить набор').disabled)throw Error('empty custom collection can be applied');
+  action('Отмена').click();
+  if(input.value!==st.dnsproxy_servers[0]||!input.hidden)throw Error('cancel lost the saved custom address');
+  const mode=all().find(n=>n.tag==='select');
+  mode.value='parallel';mode.change();
+  if(action('Применить настройки').disabled)throw Error('mode-only edit missing its action');
+  if(item('clean').attrs['aria-pressed']!=='true')throw Error('strategy updated selected profile');
 }
 async function testTimePresetWhitespace(){
   const ctx={};vm.createContext(ctx);vm.runInContext(extract('function ntpPresetName(p){','function renderTime(root,st){'),ctx);
@@ -1554,7 +1603,7 @@ function testOperationFeedbackLifetime(){
 }
 testOperationFeedbackLifetime();
 testCustomCatalogFormsMatchEngine();
-Promise.all([testUpdatedPageReload(),testUpdateVersionReadback(),testReopenNamedJobs(),testReopenDnscryptPool(),testDomainDiagnosticStaleResult(),testRecentJobUsesSingleRequest(),testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testCanceledOverviewStatus(),testBackgroundStartsAfterStatus(),testAdditionalRouteCache(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testJournalReadModes(),testLogAutoRefresh(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});
+Promise.all([testUpdatedPageReload(),testUpdateVersionReadback(),testReopenNamedJobs(),testReopenDnscryptPool(),testDomainDiagnosticStaleResult(),testRecentJobUsesSingleRequest(),testCatalogFinalProgress(),testSettingFeedbackBeforeRefresh(),testSettingResponsivePolling(),testDnscryptCatalogToggle(),testCatalogProtocolOnFirstOpen(),testDnscryptCatalogCardActions(),testCatalogPageStartAndStop(),testDnscryptAutoBadge(),testDnscryptCatalogProgress(),testDnscryptCatalogNativeLatency(),testVersionCheckBackground(),testEngineCardsBothDirections(),testEngineSwitchConfirmation(),testSystemDnsSuccessNotice(),testProfileNotice(),testForcedDnsControls(),testEncryptedDnsControls(),testBrowserDnsControls(),testDnscryptAutoCatalogNetworkControls(),testCurrentDnsNotice(),testTestAgePresets(),testCatalogCardActions(),testCachePresets(),testTimePresetCards(),testSettingToggle(),testProfileApplyWithoutPopup(),testDnscryptDiagnosticDisplay(),testRunningProfileTimeout(),testTimePresetWhitespace(),testPoolSelectionRefresh(),testProfileClickBothEngines(),testDnsproxyProfileCards(),testDnscryptPoolPresentation(),testRegionalSelection(),testResumeCatalog(),testBackgroundStartTimeout(),testBackgroundUnknown(),testBackgroundNavigation(),testBackgroundFailure(),testDoHRemove(),testSingleError(),testBadgeWithoutDuration(),testPollNavigation(),testLongCatalogProgress(117),testLongCatalogProgress(5,true),testRouteCache(),testCachedReadOnly(),testInitialStatusDuringJob(),testCanceledOverviewStatus(),testBackgroundStartsAfterStatus(),testAdditionalRouteCache(),testResumeCache(),testSettingConnectionLoss(),testRegionalConnectionLoss(),testProfileMissingJob(),testJobTransientError(),testUninstallUnresponsiveStatus(),testProfileStatus(),testSlotDraft(),testDeviceSave(),testCatalogError(),testFoldState(),testCustomDnsFeedback(),testBootstrapForm(),testLogScroll(),testJournalReadModes(),testLogAutoRefresh(),testHeaderCheckKind()]).catch(e=>{console.error(e);process.exitCode=1;});
 
 {
   const nodes=Object.create(null);
