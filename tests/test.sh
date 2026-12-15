@@ -1479,7 +1479,6 @@ ok "forced-DNS is observed without recovery; watchdog uses one cron pass"
         export FORCE_DOH DNS_TEST_FORCE DNS_TEST_NOTRACK DNS_TEST_REDIRECT DNS_TEST_REDIRECT_PORT
         FORCED_DNS_ACTIVE=0
         FORCED_DNS_EXTERNAL=0
-        FORCED_DNS_SOURCE=none
         detect_forced_dns_path || fail "forced-DNS detector returned an error"
     }
     : > "$NFT_FIXTURE"
