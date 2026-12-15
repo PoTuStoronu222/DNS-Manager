@@ -156,10 +156,17 @@ rotate_runtime_logs() {
     fi
 }
 cleanup_transaction_history() {
+    local _txd _tx_pid _lock_pid
     [ -d "$STATE_DIR" ] || return 0
+    _lock_pid="$(cat "$MUTATION_LOCK_DIR/pid" 2>/dev/null || true)"
     for _txd in "$STATE_DIR"/tx-*; do
         [ -d "$_txd" ] || continue
         [ "$_txd" = "${TX_DIR:-}" ] && continue
+        _tx_pid="${_txd##*-}"
+        case "$_tx_pid" in
+            ''|0|*[!0-9]*) ;;
+            *) [ "$_tx_pid" = "$_lock_pid" ] && kill -0 "$_tx_pid" 2>/dev/null && continue ;;
+        esac
         find "$_txd" -maxdepth 0 -mmin +"$TX_KEEP_MINUTES" -exec rm -rf {} \; 2>/dev/null || true
     done
 }
@@ -347,6 +354,12 @@ cleanup_runtime() {
     [ -n "${UPDATE_TMP_FILE:-}" ] && rm -f "$UPDATE_TMP_FILE" 2>/dev/null || true
     [ -n "${UPDATE_STAGE_FILE:-}" ] && rm -f "$UPDATE_STAGE_FILE" 2>/dev/null || true
 
+    # Signals must not interrupt a recovery already in progress. Keep the
+    # mutation lock (and diagnostics scratch directory) until recovery ends.
+    if [ "${TX_ACTIVE:-0}" = 1 ]; then
+        trap '' INT TERM
+        tx_restore_on_failure || true
+    fi
     release_mutation_lock 2>/dev/null || true
     release_test_lock 2>/dev/null || true
 
@@ -740,7 +753,7 @@ write_catalogs() {
             [ -z "$_catalog_config_backup" ] || rm -f "$_catalog_config_backup"
             chmod 600 "$DNS_CATALOG" 2>/dev/null || true
             if [ "$_old_shecan_url" != "$_new_shecan_url" ]; then
-                for _result_file in "$TEST_RESULTS" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
+                for _result_file in "$TEST_RESULTS" "$BASE_DIR/state/dns-test-results.conf"; do
                     [ -s "$_result_file" ] || continue
                     _result_tmp="$(mktemp "${_result_file}.tmp.XXXXXX" 2>/dev/null)" || continue
                     awk -F'|' '$1!="shecan" {print}' "$_result_file" > "$_result_tmp" 2>/dev/null &&
@@ -749,7 +762,7 @@ write_catalogs() {
                 done
             fi
             if [ "$_old_astracat_url" != "$_new_astracat_url" ]; then
-                for _result_file in "$TEST_RESULTS" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
+                for _result_file in "$TEST_RESULTS" "$BASE_DIR/state/dns-test-results.conf"; do
                     [ -s "$_result_file" ] || continue
                     _result_tmp="$(mktemp "${_result_file}.tmp.XXXXXX" 2>/dev/null)" || continue
                     awk -F'|' '$1!="astracat" {print}' "$_result_file" > "$_result_tmp" 2>/dev/null &&
@@ -758,7 +771,7 @@ write_catalogs() {
                 done
             fi
             if [ "$_old_magicdns_url" != "$_new_magicdns_url" ]; then
-                for _result_file in "$TEST_RESULTS" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
+                for _result_file in "$TEST_RESULTS" "$BASE_DIR/state/dns-test-results.conf"; do
                     [ -s "$_result_file" ] || continue
                     _result_tmp="$(mktemp "${_result_file}.tmp.XXXXXX" 2>/dev/null)" || continue
                     awk -F'|' '$1!="magicdns" {print}' "$_result_file" > "$_result_tmp" 2>/dev/null &&
@@ -767,7 +780,7 @@ write_catalogs() {
                 done
             fi
             if [ "$_old_geohide_url" != "$_new_geohide_url" ]; then
-                for _result_file in "$TEST_RESULTS" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
+                for _result_file in "$TEST_RESULTS" "$BASE_DIR/state/dns-test-results.conf"; do
                     [ -s "$_result_file" ] || continue
                     _result_tmp="$(mktemp "${_result_file}.tmp.XXXXXX" 2>/dev/null)" || continue
                     awk -F'|' '$1!="geohide" {print}' "$_result_file" > "$_result_tmp" 2>/dev/null &&
@@ -776,7 +789,7 @@ write_catalogs() {
                 done
             fi
             for _catalog_id in $_updated_catalog_ids; do
-                for _result_file in "$TEST_RESULTS" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
+                for _result_file in "$TEST_RESULTS" "$BASE_DIR/state/dns-test-results.conf"; do
                     [ -s "$_result_file" ] || continue
                     _result_tmp="$(mktemp "${_result_file}.tmp.XXXXXX" 2>/dev/null)" || continue
                     awk -F'|' -v id="$_catalog_id" '$1!=id {print}' "$_result_file" > "$_result_tmp" 2>/dev/null &&
@@ -3119,8 +3132,7 @@ return 1
 # ==========================================
 validate_selected_slots() {
     _urls="$TMP_DIR/selected-urls"
-    _ports="$TMP_DIR/selected-ports"
-    : > "$_urls"; : > "$_ports"
+    : > "$_urls" || return 1
     for s in 1 2 3 4 5 6 RU; do
         eval "_id=\${SLOT_$s}"
         [ -n "$_id" ] || continue
@@ -4603,11 +4615,9 @@ verify_after_apply_with_repair() {
         if [ "${DNS_SELECTION_MODE:-}" = profile ] && [ "${DNS_SELECTION_CATEGORY:-}" = dnssec ]; then
             [ "$FAILED_SLOT" != RU ] || return 1
             if profile_retry_dnssec_slots; then
-                tx_snapshot_after_apply
                 verify_after_apply && return 0
             fi
         elif profile_prune_failed_slots; then
-            tx_snapshot_after_apply
             verify_after_apply && return 0
         fi
         return 1
@@ -4633,10 +4643,29 @@ verify_after_apply_with_repair() {
             rm -f "$REPAIR_BAD_IDS" 2>/dev/null
             return 1
         fi
-        tx_snapshot_after_apply
     done
     rm -f "$REPAIR_BAD_IDS" 2>/dev/null
     return 1
+}
+verify_requested_apply() {
+    if [ "${SKIP_POST_APPLY_VERIFY:-0}" = 1 ]; then
+        # Explicit manual choices do not run auto-replacement, but DNS at
+        # the router must still answer before the change is committed.
+        apply_progress "Проверяю основной DNS роутера без автозамены серверов."
+        if ! local_dns_query_ok 53 example.com; then
+            err_msg "DNS роутера не ответил после ручного изменения."
+            return 1
+        fi
+        apply_progress_ok "DNS роутера отвечает. Отдельные серверы не проверялись."
+    else
+        apply_progress "Проверяю dnsmasq, локальные DoH-порты и дополнительные настройки."
+        if ! verify_after_apply_with_repair; then
+            err_msg "Конфигурация не прошла локальную проверку после запуска."
+            return 1
+        fi
+        apply_progress_ok "Все локальные проверки после применения пройдены."
+    fi
+    return 0
 }
 dnsmasq_failure_diagnostics() {
     local _dnsmasq_diag _dnsmasq_line _dnsmasq_sec _dnsmasq_conf _dnsmasq_test _dnsmasq_test_rc _dnsmasq_found _dnsmasq_sections
@@ -4783,33 +4812,93 @@ verify_after_apply() {
     return 0
 }
 # ==========================================
+tx_snapshot_paths() {
+    printf '%s\n' "$CONFIG_FILE" "$OWNERSHIP" "$FIREWALL_OWNERSHIP" \
+        "$WATCHDOG_SERVICE_PATH" "$WATCHDOG_LEGACY_DAEMON_PATH" /usr/bin/dns-manager-watchdog \
+        /etc/config/dhcp /etc/config/https-dns-proxy /etc/config/firewall /etc/config/system \
+        /etc/dnsmasq.d/90-dns-manager-bogus.conf /etc/dnsmasq.d/90-dns-manager-canary.conf
+}
+
+tx_service() {
+    local _svc="$1"
+    shift
+    [ -x "/etc/init.d/$_svc" ] || return 1
+    "/etc/init.d/$_svc" "$@" >/dev/null 2>&1
+}
+
+tx_uci_edits() {
+    # Never commit pending edits from a different CLI request as part of
+    # this transaction; undo only staged packages that were clean at entry.
+    local _mode="$1" _pkg _edits _rc=0
+    for _pkg in dhcp https-dns-proxy firewall system; do
+        if ! _edits="$(uci -q changes "$_pkg" 2>/dev/null)"; then
+            [ ! -e "/etc/config/$_pkg" ] && continue
+            warn_msg "Не удалось прочитать несохранённые настройки UCI: $_pkg."
+            _rc=1
+            continue
+        fi
+        [ -n "$_edits" ] || continue
+        if [ "$_mode" = prepare ]; then
+            warn_msg "В UCI есть несохранённые настройки $_pkg. Сначала сохраните или отмените их."
+            _rc=1
+        elif ! uci -q revert "$_pkg" >/dev/null 2>&1; then
+            warn_msg "Не удалось отменить несохранённые настройки UCI: $_pkg."
+            _rc=1
+        fi
+    done
+    return "$_rc"
+}
+
+tx_write_snapshot() {
+    local _path _key=0 _existed
+    while IFS= read -r _path; do
+        [ -n "$_path" ] || return 1
+        _key=$((_key + 1))
+        _existed=0
+        # A symlink or special file cannot be faithfully restored by the
+        # regular-file rollback; do not begin an unsafe transaction.
+        [ ! -L "$_path" ] || return 1
+        if [ -e "$_path" ]; then
+            [ -f "$_path" ] && cp -p "$_path" "$TX_DIR/files/$_key" || return 1
+            _existed=1
+        fi
+        printf '%s|%s|%s\n' "$_path" "$_key" "$_existed" || return 1
+    done < "$TX_DIR/paths"
+    [ "$_key" -gt 0 ] || return 1
+    TX_SNAPSHOT_FILES="$_key"
+}
+
 tx_snapshot_start() {
-TX_DIR="$STATE_DIR/tx-$TX_ID"
-rm -rf "$TX_DIR" 2>/dev/null
-mkdir -p "$TX_DIR/files" || return 1
-TX_ACTIVE=1
-TX_WD_CRON_ENABLED=0
-watchdog_service_enabled && TX_WD_CRON_ENABLED=1
-for f in "$CONFIG_FILE" "$OWNERSHIP" "$WATCHDOG_SERVICE_PATH" "$WATCHDOG_LEGACY_DAEMON_PATH" /etc/config/dhcp /etc/config/https-dns-proxy /etc/config/firewall /etc/config/system /etc/dnsmasq.d/90-dns-manager-bogus.conf /etc/dnsmasq.d/90-dns-manager-canary.conf ; do
-key="$(printf '%s' "$f" | sed 's#^/##; s#[/ ]#_#g')"
-if [ -f "$f" ]; then cp -p "$f" "$TX_DIR/files/$key"; file_hash "$f" > "$TX_DIR/$key.before"; printf '%s|%s|1\n' "$f" "$key" >> "$TX_DIR/manifest"; else printf '%s|%s|0\n' "$f" "$key" >> "$TX_DIR/manifest"; fi
-done
-: > "$TX_DIR/after.manifest"
-log_tx "TX" "transaction" "SNAPSHOT" "OK" "dir=$TX_DIR"
+    local _tx_dir="$STATE_DIR/tx-$TX_ID"
+    [ "$TX_ACTIVE" = 0 ] || return 1
+    tx_uci_edits prepare || return 1
+    # Refuse to overwrite any previous transaction; the directory is private.
+    mkdir -m 700 "$_tx_dir" || return 1
+    TX_DIR="$_tx_dir"
+    if ! { mkdir "$TX_DIR/files" &&
+        tx_snapshot_paths > "$TX_DIR/paths" &&
+        tx_write_snapshot > "$TX_DIR/manifest"; }; then
+        log_tx "TX" "transaction" "SNAPSHOT" "FAIL" "dir=$TX_DIR"
+        rm -rf "$TX_DIR" 2>/dev/null || true
+        TX_DIR=""
+        return 1
+    fi
+    rm -f "$TX_DIR/paths" 2>/dev/null || true
+    TX_WD_CRON_ENABLED=0
+    TX_WATCHDOG_CHANGED=0
+    TX_HDP_RUNNING=0
+    TX_HDP_ENABLED=0
+    TX_NTP_RUNNING=0
+    TX_NTP_CHANGED=0
+    watchdog_service_enabled && TX_WD_CRON_ENABLED=1
+    tx_service https-dns-proxy running && TX_HDP_RUNNING=1
+    tx_service https-dns-proxy enabled && TX_HDP_ENABLED=1
+    tx_service sysntpd running && TX_NTP_RUNNING=1
+    TX_ACTIVE=1
+    log_tx "TX" "transaction" "SNAPSHOT" "OK" "dir=$TX_DIR"
+    return 0
 }
-tx_snapshot_after_apply() {
-[ "$TX_ACTIVE" = 1 ] || return 0
-: > "$TX_DIR/after.manifest"
-while IFS='|' read -r f key existed; do
-[ -n "$f" ] || continue
-if [ -f "$f" ]; then
-file_hash "$f" > "$TX_DIR/$key.after"
-printf '%s|%s|1\n' "$f" "$key" >> "$TX_DIR/after.manifest"
-else
-printf '%s|%s|0\n' "$f" "$key" >> "$TX_DIR/after.manifest"
-fi
-done < "$TX_DIR/manifest"
-}
+
 tx_restore_watchdog_state() {
     if [ "${TX_WD_CRON_ENABLED:-0}" = 1 ]; then
         watchdog_service_start_enable
@@ -4817,39 +4906,102 @@ tx_restore_watchdog_state() {
         watchdog_service_stop_disable
     fi
 }
-tx_restore_on_failure() {
-[ "$TX_ACTIVE" = 1 ] || return 0
-warn_msg "Применение не прошло проверку. Выполняю автоматический откат этой транзакции."
-watchdog_cron_remove_owned_block >/dev/null 2>&1 || true
-if [ -f "$TX_DIR/manifest" ]; then
-    while IFS='|' read -r f key existed; do
-        [ -n "$f" ] || continue
-        if [ "$existed" = 1 ]; then
-            if [ -f "$TX_DIR/files/$key" ]; then
-                cp -p "$TX_DIR/files/$key" "$f" 2>/dev/null || warn_msg "Не удалось восстановить $f"
-            fi
-        else
-            rm -f "$f" 2>/dev/null || true
-        fi
-    done < "$TX_DIR/manifest"
-fi
-tx_restore_watchdog_state
-/etc/init.d/https-dns-proxy restart >/dev/null 2>&1 || true
-/etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
-reload_fw >/dev/null 2>&1 || true
-TX_ACTIVE=0
-DEFER_CONFIG_SAVE=0
-load_config || log_msg "Откат: не удалось перечитать восстановленную конфигурацию DNS Manager."
-log_tx "ROLLBACK" "transaction" "RESTORE" "OK" "dir=$TX_DIR;guarded=no"
-rm -rf "$TX_DIR" 2>/dev/null || true
-TX_DIR=""
+
+tx_restore_file() {
+    local _path="$1" _copy="$2" _existed="$3" _tmp
+    case "$_existed" in
+        0) rm -f "$_path" 2>/dev/null; return $? ;;
+        1) [ -f "$_copy" ] || return 1 ;;
+        *) return 1 ;;
+    esac
+    [ ! -d "$_path" ] || return 1
+    _tmp="$(mktemp "${_path}.tx.XXXXXX" 2>/dev/null)" || return 1
+    if ! cp -p "$_copy" "$_tmp" || ! mv -f "$_tmp" "$_path"; then
+        rm -f "$_tmp" 2>/dev/null || true
+        return 1
+    fi
 }
+
+tx_restore_service() {
+    local _svc="$1" _running="$2"
+    if [ "$_running" = 1 ]; then
+        tx_service "$_svc" restart
+    elif tx_service "$_svc" running; then
+        tx_service "$_svc" stop
+    else
+        return 0
+    fi
+}
+
+tx_restore_on_failure() {
+    [ "$TX_ACTIVE" = 1 ] || return 0
+    local _path _key _existed _files_ok=1 _result=0 _seen=0
+    warn_msg "Применение не завершилось. Восстанавливаю предыдущую конфигурацию."
+    tx_uci_edits restore || _files_ok=0
+    if [ -s "$TX_DIR/manifest" ]; then
+        while IFS='|' read -r _path _key _existed; do
+            _seen=$((_seen + 1))
+            if [ "$_key" != "$_seen" ] || [ -z "$_path" ] ||
+                ! tx_restore_file "$_path" "$TX_DIR/files/$_key" "$_existed"; then
+                warn_msg "Не удалось восстановить $_path."
+                _files_ok=0
+            fi
+        done < "$TX_DIR/manifest"
+        if [ "$_seen" != "${TX_SNAPSHOT_FILES:-0}" ]; then
+            warn_msg "Список файлов для отката неполный."
+            _files_ok=0
+        fi
+    else
+        warn_msg "Не найден список файлов для отката."
+        _files_ok=0
+    fi
+
+    DEFER_CONFIG_SAVE=0
+    if [ "$_files_ok" = 1 ]; then
+        load_config || { warn_msg "Не удалось перечитать восстановленную конфигурацию DNS Manager."; _result=1; }
+        tx_restore_service https-dns-proxy "${TX_HDP_RUNNING:-0}" ||
+            { warn_msg "Не удалось восстановить работу https-dns-proxy."; _result=1; }
+        if [ "${TX_HDP_ENABLED:-0}" = 1 ]; then
+            tx_service https-dns-proxy enabled || tx_service https-dns-proxy enable ||
+                { warn_msg "Не удалось восстановить автозапуск https-dns-proxy."; _result=1; }
+        elif tx_service https-dns-proxy enabled; then
+            tx_service https-dns-proxy disable ||
+                { warn_msg "Не удалось вернуть отключённый автозапуск https-dns-proxy."; _result=1; }
+        fi
+        dnsmasq_restart_checked || _result=1
+        reload_fw || { warn_msg "Не удалось восстановить работу firewall."; _result=1; }
+        if [ "${TX_NTP_CHANGED:-0}" = 1 ]; then
+            tx_restore_service sysntpd "${TX_NTP_RUNNING:-0}" ||
+                { warn_msg "Не удалось восстановить работу службы времени."; _result=1; }
+        fi
+        if [ "${TX_WATCHDOG_CHANGED:-0}" = 1 ]; then
+            tx_restore_watchdog_state ||
+                { warn_msg "Не удалось восстановить автопроверку DNS."; _result=1; }
+        fi
+        local_dns_query_ok 53 example.com ||
+            { warn_msg "После отката локальный DNS не отвечает через 127.0.0.1:53."; _result=1; }
+    else
+        warn_msg "Файлы восстановлены не полностью. Службы не перезапущены с непроверенной конфигурацией."
+        _result=1
+    fi
+
+    TX_ACTIVE=0
+    if [ "$_result" -ne 0 ]; then
+        log_tx "ROLLBACK" "transaction" "RESTORE" "FAIL" "dir=$TX_DIR"
+        err_msg "Откат не подтверждён. Копия настроек временно сохранена: $TX_DIR"
+        return 1
+    fi
+    log_tx "ROLLBACK" "transaction" "RESTORE" "OK" "dir=$TX_DIR"
+    rm -rf "$TX_DIR" 2>/dev/null || true
+    TX_DIR=""
+    return 0
+}
+
 tx_commit() {
-TX_ACTIVE=0
-printf '%s\n' "$(date +%s)" > "$TX_DIR/COMMITTED" 2>/dev/null
-log_tx "TX" "transaction" "COMMIT" "OK" "dir=$TX_DIR"
-rm -rf "$TX_DIR" 2>/dev/null || true
-TX_DIR=""
+    TX_ACTIVE=0
+    log_tx "TX" "transaction" "COMMIT" "OK" "dir=$TX_DIR"
+    rm -rf "$TX_DIR" 2>/dev/null || true
+    TX_DIR=""
 }
 # ==========================================
 # ==========================================
@@ -5097,6 +5249,7 @@ _apply_settings_impl() {
     DEFER_CONFIG_SAVE=1
     log_tx "PLAN" "all" "APPLY" "START" "version=$VERSION"
     if [ "$CORE_ONLY" != 1 ] && [ "$NTP_IP_FALLBACK" = 1 ]; then
+        TX_NTP_CHANGED=1
         apply_ntp_host_ips || { err_msg "Не удалось подготовить серверы времени."; tx_restore_on_failure; return 1; }
     fi
     validate_selected_slots || { err_msg "Выбранный набор DNS больше не соответствует последней полной проверке."; tx_restore_on_failure; return 1; }
@@ -5171,7 +5324,8 @@ _apply_settings_impl() {
     fi
     if [ "$CORE_ONLY" != 1 ]; then
         WATCHDOG_ENABLED="${WATCHDOG_ENABLED:-0}"
-        apply_progress "Проверяю и применяю фоновую автопроверку DNS (procd)."
+        apply_progress "Проверяю и применяю фоновую автопроверку DNS."
+        TX_WATCHDOG_CHANGED=1
         apply_watchdog || { err_msg "Не удалось настроить фоновую автопроверку DNS."; tx_restore_on_failure; return 1; }
         apply_progress_ok "Фоновая автопроверка DNS обработана."
     fi
@@ -5188,17 +5342,10 @@ _apply_settings_impl() {
     apply_progress_ok "Firewall обновлён."
     apply_progress "Выполняю итоговое обнаружение состояния системы."
     run_discovery
-    apply_progress_ok "Итоговое обнаружение завершено. Начинаю локальную проверку всех выбранных DNS."
-    tx_snapshot_after_apply
-    apply_progress "Проверяю dnsmasq, все локальные DoH-порты, .ru/.su/.рф и дополнительные настройки."
-    if [ "${SKIP_POST_APPLY_VERIFY:-0}" = 1 ]; then
-        apply_progress_ok "Конфигурация применена без проверки доступности выбранных DNS."
-    elif verify_after_apply_with_repair; then
-        apply_progress_ok "Все локальные проверки после применения пройдены."
-    else
-        log_tx "VERIFY" "all" "VERIFY" "FAIL" "dnsmasq=$DNSMASQ_RUN,doh=$DOH_TOTAL"
+    apply_progress_ok "Итоговое обнаружение завершено."
+    if ! verify_requested_apply; then
+        log_tx "VERIFY" "all" "VERIFY" "FAIL" "dnsmasq=$DNSMASQ_RUN,doh=$DOH_TOTAL;manual=${SKIP_POST_APPLY_VERIFY:-0}"
         tx_restore_on_failure
-        err_msg "Конфигурация не прошла локальную проверку после запуска. Изменения этой транзакции откатаны, где это безопасно возможно."
         pause
         return 1
     fi
@@ -5208,10 +5355,8 @@ _apply_settings_impl() {
             tx_restore_on_failure
             return 1
         }
-        if ! refresh_device_dns_runtime; then
-            warn_msg "Основная DNS-схема применена, но привязки отдельных устройств пришлось отключить из-за ошибки применения."
-        fi
         if [ "${WATCHDOG_ENABLED:-0}" = 1 ] || [ "${FORCE_DOH:-0}" = 1 ]; then
+            TX_WATCHDOG_CHANGED=1
             if ! watchdog_service_start_enable; then
                 err_msg "Watchdog не удалось запустить после фиксации конфигурации. Изменения DNS откатываются."
                 tx_restore_on_failure
@@ -5225,6 +5370,9 @@ _apply_settings_impl() {
             return 1
         fi
         tx_commit
+        if ! refresh_device_dns_runtime; then
+            warn_msg "Основная DNS-схема применена, но привязки отдельных устройств пришлось отключить из-за ошибки применения."
+        fi
         # Keep the complete live Apply progress visible while the operation runs.
         # After success, present a clean final screen with only the actual scheme.
         clear_screen
@@ -5235,8 +5383,12 @@ _apply_settings_impl() {
             [ -n "$_v" ] && printf "  ${C_GREEN}✓${C_NC} Слот %s: 127.0.0.1:%s ← %s\n" "$_s" "$_p" "$(dns_name "$_v")"
         done
         [ -n "${SLOT_RU:-}" ] && printf "  ${C_GREEN}✓${C_NC} RU: 127.0.0.1:%s ← %s (.ru/.su/.рф)\n" "$PORT_RU" "$(dns_name "$SLOT_RU")"
-        ok_msg "Готово. Выбранная схема реально развернута и проверена."
-        log_tx "VERIFY" "all" "VERIFY" "OK" "dnsmasq=$DNSMASQ_RUN,doh=$DOH_TOTAL"
+        if [ "${SKIP_POST_APPLY_VERIFY:-0}" = 1 ]; then
+            ok_msg "Готово. Настройки применены, DNS роутера отвечает."
+        else
+            ok_msg "Готово. Выбранная схема развернута и проверена."
+        fi
+        log_tx "VERIFY" "all" "VERIFY" "OK" "dnsmasq=$DNSMASQ_RUN,doh=$DOH_TOTAL;manual=${SKIP_POST_APPLY_VERIFY:-0}"
     pause
 }
 refresh_device_dns_runtime() {
