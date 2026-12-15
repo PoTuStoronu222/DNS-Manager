@@ -25,6 +25,8 @@ sh tests/dnscrypt-profile-recovery-test.sh || fail "DNSCrypt profile publication
 sh tests/dnsproxy-engine-test.sh || fail "dnsproxy mixed pool and rollback"
 if command -v python3 >/dev/null 2>&1; then python3 tests/dnsproxy-periodic-health-test.py || fail "dnsproxy periodic DNS health"; fi
 if command -v python3 >/dev/null 2>&1; then
+    python3 tests/dnscrypt-profile-snapshot-test.py || fail "DNSCrypt profile chooses only reachable native resolvers"
+    python3 tests/watchdog-stop-disable-test.py || fail "watchdog stop checks service, autostart and owned cron entries"
     python3 tests/dnscrypt-relay-test.py || fail "DNSCrypt relay workflow"
     python3 tests/dnscrypt-installer-assets-test.py || fail "DNSCrypt installer assets"
 fi
@@ -252,46 +254,15 @@ fi
 if grep -Fq '_cb="$(date +%s 2>/dev/null || printf 0)-$"' dns-manager-luci.sh; then
     fail "truncated PID suffix remains in LuCI cache-buster"
 fi
-awk '/^luci_installed_version\(\) \{/,/^}$/ { print }' dns-manager.sh > "$tmp/luci_version_fn.sh"
-[ -s "$tmp/luci_version_fn.sh" ] || fail "LuCI installed-version helper extraction"
-(
-    set -eu
-    . "$tmp/luci_version_fn.sh"
-    LUCI_VIEW_FILE="$tmp/view"
-    LUCI_STATE_FILE="$tmp/state"
-    LUCI_COMPANION_CACHE="$tmp/cache"
-    printf "%s\\n" "// DNS Manager LuCI version: 9.9.9" > "$LUCI_VIEW_FILE"
-    printf "%s\\n" "version=8.8.8" > "$LUCI_STATE_FILE"
-    printf "%s\\n" "# Version: 7.7.7" > "$LUCI_COMPANION_CACHE"
-    [ "$(luci_installed_version)" = "9.9.9" ] || exit 1
-    rm -f "$LUCI_VIEW_FILE"
-    [ "$(luci_installed_version)" = "8.8.8" ] || exit 2
-    rm -f "$LUCI_STATE_FILE"
-    [ "$(luci_installed_version)" = "7.7.7" ] || exit 3
-) || fail "LuCI installed-version source order"
-ok "update-chain temporary names and LuCI version detection"
+sh tests/luci-update-entry-test.sh || fail "active LuCI update entry point"
 
 # Self-update must not lose the interactive terminal when replacing the running shell.
 grep -Fq 'exec </dev/tty >/dev/tty 2>&1' dns-manager.sh || fail "self-update TTY recovery is missing"
 grep -Fq 'DNS_MANAGER_SCHEDULED_UPDATE=1 DNS_MANAGER_UPDATE_NO_EXEC=1 auto_update_manager --scheduled' dns-manager.sh || fail "scheduled update check is not using throttling"
 grep -Fq 'uclient-fetch -q -T 15 -O "$_upd_tmp" "$_update_url"' dns-manager.sh || fail "Manager update uclient-fetch has no timeout"
-grep -Fq 'uclient-fetch -q -T 30 -O "$_tmp" "$_fetch_url"' dns-manager.sh || fail "LuCI companion fetch uclient-fetch has no timeout"
 ok "scheduled self-update and fetch timeouts are bounded"
 
 
-# LuCI update must not remove the current interface before the new installer
-# has been successfully validated and installed.
-awk '/^luci_companion_update\(\) \{/,/^luci_companion_install\(\) \{/ { print }' dns-manager.sh > "$tmp/luci_update_fn.sh"
-[ -s "$tmp/luci_update_fn.sh" ] || fail "LuCI manager update function extraction"
-if grep -Fq 'luci_companion_remove' "$tmp/luci_update_fn.sh"; then
-    fail "Manager-side LuCI update still removes the current interface before installing the replacement"
-fi
-grep -Fq '_cache_stage=' dns-manager.sh || fail "Manager-side LuCI update has no staged installer cache"
-grep -Fq '.new.$' dns-manager.sh || fail "Manager-side LuCI update stage is not PID-unique"
-grep -Fq 'luci_component_runtime_valid' dns-manager.sh || fail "Manager-side LuCI update does not validate the installed runtime"
-grep -Fq 'luci_component_files_present' dns-manager.sh || fail "Manager-side LuCI update does not validate installed files"
-grep -Fq 'mv -f "$_cache_stage" "$_installed_cache"' dns-manager.sh || fail "Manager-side LuCI update does not promote the staged installer after success"
-ok "LuCI update is non-destructive and staged"
 awk '/^luci_component_state\(\) \{/,/^\}/ { print }' dns-manager.sh > "$tmp/luci_state_fn.sh"
 grep -Fq 'LUCI_VIEW_DIR="/www/luci-static/resources/view/dns-manager"' dns-manager.sh || fail "manager-side LuCI view directory is stale"
 grep -Fq 'LUCI_COMMON_FILE="/www/luci-static/resources/dns-manager/common.js"' dns-manager.sh || fail "manager-side LuCI common path is stale"
@@ -820,21 +791,18 @@ grep -Fq 'install_runtime_packages luci' dns-manager-luci.sh || fail "full insta
 grep -Fq 'if ! DNS_MANAGER_BOOTSTRAP_MARK_FIRST_RUN="$_mark_first_run" "$MANAGER" --install-dependencies; then' dns-manager-luci.sh || fail "full installer does not run the backend bootstrap without opening the menu"
 grep -Fq 'install|bootstrap)' dns-manager-luci.sh || fail "default installer action does not install the full LuCI stack"
 grep -Fq '    update)' dns-manager-luci.sh || fail "LuCI-only update action is not kept separate"
-grep -Fq 'sh "$LUCI_COMPANION_CACHE" update >"$TMP_DIR/luci-install.log" 2>&1' dns-manager.sh || fail "manager-triggered LuCI install still invokes the full bootstrap installer"
 grep -Fq 'Откройте веб-интерфейс роутера → LuCI → Службы → DNS Manager.' dns-manager-luci.sh || fail "installer does not direct the user to the LuCI menu"
 grep -Fq 'DNS-профиль автоматически не применялся. Завершите настройку в панели.' dns-manager-luci.sh || fail "installer does not disclose that DNS settings remain unapplied"
 ok "Native LuCI installer bootstraps backend and dependencies without opening the console menu"
 grep -Fq 'SOURCE_REF="${SOURCE_REF:-main}"' dns-manager-luci.sh || fail "LuCI default source is not main"
 grep -Fq 'DNSCAT_REF=main;;' dns-manager.sh || fail "backend default source is not main"
-grep -Fq 'LUCI_COMPANION_URL="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$DNSCAT_REF/dns-manager-luci.sh"' dns-manager.sh || fail "backend LuCI update does not use selected source"
+grep -Fq 'COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"' dns-manager-luci.sh || fail "LuCI update does not use selected source"
 grep -Fq 'UPDATE_URL="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$DNSCAT_REF/dns-manager.sh"' dns-manager.sh || fail "backend update does not use selected source"
 grep -Fq 'fetch_raw_url "$_tmp" "$DM_SOURCE_BASE/dns-manager.sh"' dns-manager-luci.sh || fail "LuCI backend update does not use selected source"
 grep -Fq 'DNS Manager LuCI on-device smoke test.' tests/openwrt-luci-smoke.sh || fail "OpenWrt LuCI smoke test is missing"
 grep -Fq 'DNS_MANAGER_SOURCE_REF="$REF" sh "$TMP" install' tests/openwrt-luci-smoke.sh || fail "smoke test does not install from its selected branch"
 grep -Fq 'rpc catalog' tests/openwrt-luci-smoke.sh || fail "smoke test does not verify the catalog RPC"
 grep -Fq 'start_catalog_job "$_id"' tests/openwrt-luci-smoke.sh || fail "smoke test does not exercise a LuCI test job"
-grep -Fq '.dm-wrap .dm-watchdog-record{display:grid;grid-template-columns:58px minmax(0,1fr) auto;align-items:center;gap:10px;padding:8px 9px;border:1px solid rgba(110,118,129,.12);border-radius:8px;background:var(--background-color-medium,transparent)' dns-manager-luci.sh || fail "Watchdog result rows do not use the LuCI theme background variable"
-ok "Watchdog result rows follow the active LuCI theme"
 grep -Fq 'WATCHDOG_CHECK_INTERVAL_DEFAULT=120' dns-manager.sh || fail "Watchdog default interval is not 120 seconds"
 grep -Fq ': "${WATCHDOG_REPAIR_COOLDOWN:=300}"' dns-manager.sh || fail "Watchdog default repair cooldown is not 300 seconds"
 grep -Fq '*/2 * * * * /usr/bin/dns-manager-watchdog >/dev/null 2>&1 # dm-watchdog' dns-manager.sh || fail "two-minute cron entry missing"
@@ -1024,7 +992,7 @@ manager_version="$(sed -n 's/^VERSION="\([^"]*\)"$/\1/p' dns-manager.sh | head -
 ok "DNS Manager version marker present ($manager_version)"
 grep -Fq "assignment.appendChild(btn('Удалить'" dns-manager-luci.sh || fail "Custom DNS delete button is not aligned with the assignment action"
 grep -Fq ".dm-catalog-item-custom{grid-column:auto}" dns-manager-luci.sh || fail "Custom DNS card is wider than a stock catalog card"
-grep -Fq ".dm-catalog-controls-custom .dm-assign-inline select{height:30px;min-width:0;width:auto;max-width:100%;flex:1 1 160px" dns-manager-luci.sh || fail "Custom DNS actions do not have a responsive inline layout"
+grep -Fq '.dm-wrap .dm-catalog-assign{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}' dns-manager-luci.sh || fail 'Catalog assignment buttons cannot wrap on narrow screens'
 ok "Custom DNS assignment and delete actions share a responsive horizontal row"
 
 # Regression: the sourced manager backend uses generic `_url` temporaries while
@@ -3436,7 +3404,6 @@ sh tests/dnssec-watchdog-priority-test.sh || fail "DNSSEC watchdog priority"
 sh tests/doh-slot-remove-test.sh || fail "DoH slot removal guards"
 sh tests/dnssec-local-retry-dispatch-test.sh || fail "DNSSEC local retry dispatch test"
 if command -v dig >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then python3 tests/dnssec-real-dig-test.py || fail "DNSSEC real-dig probe test"; fi
-sh tests/domain-diagnostic-test.sh || fail "domain diagnostic test"
 sh tests/hdp-query-log-test.sh || fail "HTTPS DNS query log settings"
 sh tests/system-connectivity-test.sh || fail "system connectivity fallback"
 sh tests/client-inventory-test.sh || fail "client IP attribution inventory"

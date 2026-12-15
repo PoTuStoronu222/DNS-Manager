@@ -17,9 +17,10 @@ ensure_dependencies() {
 }
 run_discovery() {
     HAS_DIG=no
-    if is_present bind-dig || is_present knot-dig; then HAS_DIG=yes; fi
+    if is_present bind-dig; then HAS_DIG=yes; fi
 }
 mock_install() {
+    printf '%s\n' "$1" >> "$case_dir/attempts"
     case "$1" in
       bind-dig) [ "$mode" != fallback ] || return 1; touch "$case_dir/bind-dig.installed";;
       knot-dig) touch "$case_dir/knot-dig.installed";;
@@ -62,20 +63,26 @@ for PKG_MGR in apk opkg; do
             # An admin subsequently corrected the missing package.
             touch "$case_dir/ca-bundle.installed"
             expected=curl
-        else
+        elif [ "$mode" = bind ]; then
             install_missing_dependencies >/dev/null
-            if [ "$mode" = bind ]; then
-                [ "$(cat "$PACKAGE_OWNERSHIP")" = "$(printf 'existing-history\nbind-dig')" ]
-                touch "$case_dir/knot-dig.installed"
-                expected=bind-dig
-            else
-                [ "$(cat "$PACKAGE_OWNERSHIP")" = "$(printf 'existing-history\nknot-dig')" ]
-                touch "$case_dir/bind-dig.installed"
-                expected=knot-dig
-            fi
+            [ "$(cat "$PACKAGE_OWNERSHIP")" = "$(printf 'existing-history\nbind-dig')" ]
+            touch "$case_dir/knot-dig.installed"
+            expected=bind-dig
+        else
+            # Stock knot-dig supplies kdig, never the required dig binary.
+            touch "$case_dir/knot-dig.installed"
+            if install_missing_dependencies >/dev/null; then echo 'kdig was incorrectly accepted as dig' >&2; exit 1; fi
+            [ "$(cat "$case_dir/attempts")" = bind-dig ]
+            [ "$(cat "$PACKAGE_OWNERSHIP")" = existing-history ]
+            [ "$HAS_DIG" = no ]
+            expected=''
         fi
         package_owner_remove_owned
-        [ "$(cat "$case_dir/removed")" = "$expected" ]
+        if [ -n "$expected" ]; then
+            [ "$(cat "$case_dir/removed")" = "$expected" ]
+        else
+            [ ! -e "$case_dir/removed" ]
+        fi
     done
 done
 printf 'OK: newly installed dependencies alone are recorded on apk and opkg\n'
