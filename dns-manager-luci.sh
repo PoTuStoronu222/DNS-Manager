@@ -11751,13 +11751,16 @@ function dnsproxyHealthControls(root,st,busy){
   var enabled=Number(st.dnsproxy_health_auto)===1;
   function toggleLabel(){return enabled?'Выключить автопроверку':'Включить автопроверку';}
   function release(){var currentBusy=busy||!!state.busy||!!state.jobRunning;action.disabled=currentBusy;toggle.disabled=currentBusy;}
-  var stamp=Number(st.dnsproxy_health_time||0), age=Date.now()/1000-stamp;
-  var code=String(st.dnsproxy_health_result||'');
-  var reason=String(st.dnsproxy_health_reason||'');
   var labels={service:'Процесс или локальный порт недоступен',route:'Роутер не направляет DNS в dnsproxy',proxy:'dnsproxy не ответил по UDP или TCP',router:'DNS роутера не ответил по UDP или TCP'};
-  var info=E('div',{'class':'dm-mini','role':'status','aria-live':'polite'},stamp?(age>600?'Данные устарели. ':code==='ok'?'DNS отвечает по UDP и TCP. ':(labels[reason]||'DNS не прошёл проверку')+'. ')+new Date(stamp*1000).toLocaleTimeString():'DNS ещё не проверен.');
+  var settingError=false;
+  function healthText(){
+    var stamp=Number(st.dnsproxy_health_time||0), age=Date.now()/1000-stamp;
+    var code=String(st.dnsproxy_health_result||''), reason=String(st.dnsproxy_health_reason||'');
+    return stamp?(age>600?'Данные устарели. ':code==='ok'?'DNS отвечает по UDP и TCP. ':(labels[reason]||'DNS не прошёл проверку')+'. ')+new Date(stamp*1000).toLocaleTimeString():'DNS ещё не проверен.';
+  }
+  var info=E('div',{'class':'dm-mini','role':'status','aria-live':'polite'},healthText());
   var action=btn('Проверить DNS сейчас','cbi-button-neutral',function(){
-    action.disabled=true;toggle.disabled=true;
+    action.disabled=true;toggle.disabled=true;settingError=false;
     info.textContent='Проверяю DNS роутера и dnsproxy…';
     callSystemDnsTest().then(function(r){
       if(r&&r.output)info.textContent=r.output;
@@ -11775,7 +11778,8 @@ function dnsproxyHealthControls(root,st,busy){
       enabled=next===1;
       st.dnsproxy_health_auto=next;
       toggle.textContent=toggleLabel();
-    }).catch(function(e){info.textContent=withRpcError('Не удалось изменить автопроверку.',e);}).finally(release);
+      if(settingError){settingError=false;info.textContent=healthText();}
+    }).catch(function(e){settingError=true;info.textContent=withRpcError('Не удалось изменить автопроверку.',e);}).finally(release);
   },{disabled:busy});
   return E('div',{'class':'dm-dnsproxy-health'},[
     E('div',{'class':'dm-mini'},'Проверяет DNS каждые 5 минут, не меняет серверы.'),

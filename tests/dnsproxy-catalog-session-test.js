@@ -128,6 +128,7 @@ async function healthControls(){
     toggle.click();
     request.resolve({ok:true});
     await wait(unlocked);
+    assert.doesNotMatch(info.textContent,/Connection lost/);
     assert.equal(st.dnsproxy_health_auto,0);
     assert.equal(toggle.textContent,'Включить автопроверку');
 
