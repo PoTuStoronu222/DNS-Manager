@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.208
+# Version: 3.30.209
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.208"
+VERSION="3.30.209"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -3560,7 +3560,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.208"
+SELF_VERSION="3.30.209"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -9145,8 +9145,8 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.208
-var dmUiLoadedVersion='3.30.208';
+// DNS Manager LuCI common module version: 3.30.209
+var dmUiLoadedVersion='3.30.209';
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -9839,6 +9839,7 @@ function injectStyle(root){
   '.dm-wrap .dm-slot-domains-heading{font-size:12.5px;font-weight:750}'+
   '.dm-wrap .dm-slot-domains-help{font-size:11.5px;line-height:1.55}'+
   '.dm-wrap .dm-slot-domains-input{padding:9px 10px;line-height:1.5}'+
+  '.dm-dp-route-entry{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:start;gap:8px}.dm-dp-route-entry>.dm-slot-drag{margin-top:3px}.dm-dp-route-slot>summary{display:flex;align-items:center;gap:4px;padding:4px 0}.dm-dp-route-slot>summary:before{flex:none}.dm-dp-route-slot>summary .dm-dnsproxy-slot-row{flex:1;min-width:0;padding:2px 0;border:0}.dm-dp-route-slot .dm-slot-domain-controls{justify-content:flex-start;column-gap:22px}.dm-dp-route-slot .dm-slot-domains-input{max-width:680px}.dm-dp-route-slot .dm-slot-domain-panel{padding-left:0}'+
   '.dm-slot-domain-empty{margin:0}.dm-slot-domain-controls{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:7px 12px}.dm-slot-domain-option{display:inline-flex;align-items:center;gap:7px;font-size:12px;line-height:1.4;min-height:32px}.dm-slot-domain-option input{margin:0;flex:none}.dm-slot-domain-option input:disabled+span{color:var(--dm-status-muted-ink,inherit)}.dm-slot-domain-option input:focus-visible{outline:2px solid var(--dm-ui-focus);outline-offset:3px}'+
   '.dm-wrap .dm-picker-list{gap:8px;padding:2px;border-radius:10px}'+
   '.dm-wrap .dm-picker-item{gap:12px;padding:11px;border:1px solid rgba(110,118,129,.18);border-radius:10px;background:rgba(110,118,129,.025)}'+
@@ -11671,7 +11672,7 @@ function dnsproxyPackageCard(root,st){
       ['Текущий DNS','Движок, профиль и правила останутся прежними. Новый набор нужно будет включить отдельно.']
     ],function(){
       if(state.busy||state.jobRunning)return;
-      state.busy=true;state.engineNoticeType='info';state.engineNotice='Устанавливаю пакеты dnsproxy…';
+      state.busy=true;state.engineNoticeScope='';state.engineNoticeType='info';state.engineNotice='Устанавливаю пакеты dnsproxy…';
       renderDoH(root,window.dmState||st);
       callSwitchEngine('dnsproxy','install','','','','').then(function(r){
         if(!r||!r.ok||r.job!=='engine')throw new Error((r&&r.error)||'Не удалось начать установку.');
@@ -11714,7 +11715,7 @@ function dnsproxyAction(root,st,d){
   var strategy=d.strategy, expected=d.rev;
   confirmAction(active?'Применить набор dnsproxy?':'Перейти на AdGuard dnsproxy?',rows,function(){
     if(state.busy||state.jobRunning)return;
-    state.busy=true;state.engineNoticeType='info';state.engineNotice='Проверяю набор dnsproxy…';
+    state.busy=true;state.engineNoticeScope='';state.engineNoticeType='info';state.engineNotice='Проверяю набор dnsproxy…';
     render(root,window.dmState||st);
     callSwitchEngine('dnsproxy','verify',request,strategy,profile,expected).then(function(r){
       if(!r||!r.ok||r.job!=='engine')throw new Error((r&&r.error)||'Не удалось запустить настройку dnsproxy.');
@@ -11907,7 +11908,7 @@ function dnsproxyEditor(root,st){
     hint,input,
     strategy,
     actions,note,
-    currentRoute()!=='doh'&&state.engineNotice?E('div',{'class':'dm-inline-msg '+(state.engineNoticeType||'info')},state.engineNotice):null
+    currentRoute()!=='doh'&&!(currentRoute()==='slots'&&state.engineNoticeScope==='dp-routes')&&state.engineNotice?E('div',{'class':'dm-inline-msg '+(state.engineNoticeType||'info')},state.engineNotice):null
   ].filter(Boolean));
   return frame;
 }
@@ -13026,17 +13027,40 @@ function dnsproxyRouteRows(st){
   return rows;
 }
 function dnsproxyRoutes(root,st){
+  var routeNotice=state.engineNoticeScope==='dp-routes'&&state.engineNotice;
   var rows=dnsproxyRouteRows(st), busy=!!state.busy||!!state.jobRunning, rev=st.dnsproxy_revision;
   var fingerprint=rows.map(function(r){return [r.slot,+r.general,+r.device,r.domains].join('|');}).join('\n');
   var draft=state.dpRouteDraft;
   if(!draft||draft.revision!==rev||draft.base!==fingerprint)draft=state.dpRouteDraft={revision:rev,base:fingerprint,rows:{}};
-  var fields=[],table=E('div',{'class':'dm-slot-table'}),parts=[E('p',{'class':'dm-mini'},'Правило действует для домена и поддоменов. Для остальных запросов оставьте хотя бы один общий DNS. Привязка устройств запускает отдельный процесс на каждый отмеченный сервер.')];
+  var notice=routeNotice?E('div',{'class':'dm-inline-msg '+state.engineNoticeType,'role':state.engineNoticeType==='error'?'alert':'status'},routeNotice):null;
+  var fields=[],entries={},handles={},viewKey='dns-manager-dp-slot-view-order';
+  var table=E('div',{'class':'dm-slot-table'}),parts=[E('p',{'class':'dm-mini'},'Нажмите на слот, чтобы настроить домены. Перетаскивание меняет только вид списка: номера, привязки и выбор DNS не меняются.'),notice];
+  if(!state.dpSlotViewOrder){
+    var stored;try{if(typeof session!=='undefined')stored=session.getLocalData(viewKey);}catch(e){}
+    state.dpSlotViewOrder=Array.isArray(stored)?stored:[];
+  }
+  var slotIds=rows.map(function(r){return String(r.slot);});
+  var order=state.dpSlotViewOrder.filter(function(id,i,list){return slotIds.indexOf(id)>=0&&list.indexOf(id)===i;});
+  slotIds.forEach(function(id){if(order.indexOf(id)<0)order.push(id);});
+  function displaySlots(){order.forEach(function(id){table.appendChild(entries[id]);});}
+  function move(slot,target,after){
+    if(busy||state.busy||state.jobRunning||state.statusFromCache||slot===target||order.indexOf(slot)<0)return;
+    var next=order.filter(function(id){return id!==slot;}), at=next.indexOf(target);
+    if(at<0)return;
+    next.splice(at+(after?1:0),0,slot);
+    if(next.join(' ')===order.join(' '))return;
+    order=next;state.dpSlotViewOrder=next.slice();
+    try{if(typeof session!=='undefined')session.setLocalData(viewKey,next.slice());}catch(e){}
+    displaySlots();
+    if(handles[slot]&&handles[slot].focus)handles[slot].focus({preventScroll:true});
+  }
   var save=btn('Применить маршруты','cbi-button-action',submit);
   var reset=btn('Маршруты по умолчанию','cbi-button-neutral',function(){
     fields.forEach(function(f){f.general.checked=true;f.device.checked=false;f.domains.value='';f.flags();});
     sync();
   });
   var cancel=btn('Отмена','cbi-button-neutral',function(){
+    if(state.engineNoticeScope==='dp-routes'){state.engineNoticeScope='';state.engineNotice='';if(notice)notice.remove();}
     fields.forEach(function(f){
       var r=rows[f.slot-1];
       f.general.checked=r.general;f.device.checked=r.device;f.domains.value=r.domains.split(' ').join('\n');f.flags();
@@ -13044,8 +13068,9 @@ function dnsproxyRoutes(root,st){
     sync();
   });
   var note=E('p',{'class':'dm-mini','role':'status'});
+  function domainList(value){return value.trim().split(/[\s,]+/).join(' ').toLowerCase();}
   function wire(){return fields.map(function(f){
-    return [f.slot,+f.general.checked,+f.device.checked,f.domains.value.trim().split(/[\s,]+/).join(' ').toLowerCase()].join('|');
+    return [f.slot,+f.general.checked,+f.device.checked,domainList(f.domains.value)].join('|');
   }).join('\n');}
   function sync(){
     var request=wire(),changed=fingerprint!==request,valid=fields.some(function(f){return f.general.checked;});
@@ -13068,7 +13093,7 @@ function dnsproxyRoutes(root,st){
       ['Проверка','При ошибке останутся прежние маршруты.']
     ],function(){
       if(state.busy||state.jobRunning)return;
-      state.busy=true;state.engineNoticeType='info';state.engineNotice='Проверяю маршруты…';
+      state.busy=true;state.engineNoticeScope='dp-routes';state.engineNoticeType='info';state.engineNotice='Проверяю маршруты…';
       renderSlots(root,st);
       callSwitchEngine('dnsproxy','verify',request,st.dnsproxy_mode,'routes',rev).then(function(r){
         if(!r||!r.ok||r.job!=='engine')throw new Error((r&&r.error)||'Не удалось запустить настройку маршрутов.');
@@ -13091,32 +13116,38 @@ function dnsproxyRoutes(root,st){
     var labels=E('span',{'class':'dm-inline'});
     function flags(){
       labels.innerHTML='';
-      if(general.checked)labels.appendChild(badge('dm-ok','Общий DNS'));
-      if(device.checked)labels.appendChild(badge('dm-info','Для устройств'));
-      if(domains.value.trim())labels.appendChild(badge('dm-info','Для доменов'));
-      if(!general.checked&&!device.checked&&!domains.value.trim())labels.appendChild(badge('dm-muted','Не используется'));
+      if(r.general)labels.appendChild(badge('dm-ok','Общий DNS'));
+      if(r.device)labels.appendChild(badge('dm-info','Для устройств'));
+      if(r.domains)labels.appendChild(badge('dm-info','Для доменов'));
+      if(general.checked!==r.general||device.checked!==r.device||domainList(domains.value)!==r.domains)labels.appendChild(badge('dm-warn','Не применено'));
     }
     [domains,general,device].forEach(function(n){n.addEventListener('change',flags);});
     domains.addEventListener('input',flags);flags();
-    table.appendChild(E('div',{'class':'dm-slot-entry'},[
-      E('div',{'class':'dm-slot-row dm-dnsproxy-slot-row'},[
+    var id=String(r.slot);
+    var handle=rows.length>1?E('button',{'type':'button','class':'cbi-button dm-slot-drag','aria-label':'Переместить DNS '+id,
+      'title':'Перетащите или используйте стрелки вверх и вниз','disabled':busy?true:null},'⋮⋮'):null;
+    var details=foldSection('dp-slot-'+r.slot,
+      E('span',{'class':'dm-slot-row dm-dnsproxy-slot-row'},[
         E('span',{'class':'dm-slot-id'},'DNS '+r.slot),
         E('span',{'class':'dm-slot-name'},dnsproxyLabel(r.url)),labels
-      ]),
-      foldSection('dp-slot-'+r.slot,'Домены через DNS '+r.slot,E('div',{'class':'dm-slot-domain-panel'},[
+      ]),E('div',{'class':'dm-slot-domain-panel'},[
         E('div',{'class':'dm-slot-domains-help'},'По одному домену на строку. Правило включает поддомены. Для кириллицы используйте Punycode.'),
         domains,
         E('div',{'class':'dm-slot-domain-controls'},[
           E('label',{'class':'dm-slot-domain-option'},[general,E('span',{},'Использовать для обычных запросов')]),
-          E('label',{'class':'dm-slot-domain-option'},[device,E('span',{},'Доступен для привязки устройств')])
-        ])
-      ]))
-    ]));
+          E('label',{'class':'dm-slot-domain-option'},[device,E('span',{},'Доступен устройствам')])
+        ]),
+        E('p',{'class':'dm-mini'},'Для слота с доступом устройствам запускается отдельный процесс. Назначение делается на вкладке «Устройства».')
+      ]),'dm-dp-route-slot');
+    var entry=E('div',{'class':'dm-slot-entry'+(handle?' dm-dp-route-entry':''),'data-dm-order-slot':id},[handle,details].filter(Boolean));
+    entries[id]=entry;handles[id]=handle;
+    if(handle)attachSlotDrag(handle,entry,id,table,move);
   });
+  displaySlots();
   sync();
   parts.push(fields.length?table:E('p',{'class':'dm-mini'},'Сначала выберите DNS в разделе «Защищённый DNS».'));
   if(fields.length)parts.push(note,E('div',{'class':'dm-actions'},[reset,cancel,save]));
-  return card('DNS по слотам и маршруты доменов',parts);
+  return card('DNS по слотам и маршруты доменов',parts.filter(Boolean));
 }
 function renderSlots(root,st){
   var e=root.querySelector('#dm-slots');if(!e)return;e.innerHTML='';
@@ -15592,6 +15623,7 @@ function engineJobNotice(j,ok){
   var manual=ok&&/^Движок выбран для настройки\./.test(String(j.phase||''));
   state.engineNoticeType=manual?'setup':ok?'ok':'error';
   state.engineNotice=manual?String(j.phase):ok?'':engineFailureMessage(j);
+  if(!ok&&/^Не удалось включить DNS для устройств: недостаточно памяти/.test(state.engineNotice))state.engineNoticeScope='dp-routes';
 }
 function watchEngine(root){
   if(state.engineWatching)return;
@@ -15673,7 +15705,7 @@ function switchEngine(target,root){
   function start(mode){
       if(state.busy||state.jobRunning)return;
       clearEngineUiState();
-      state.busy=true;state.engineNoticeType='info';state.engineNotice='Запускаю настройку DNS-движка…';
+      state.busy=true;state.engineNoticeScope='';state.engineNoticeType='info';state.engineNotice='Запускаю настройку DNS-движка…';
       renderDoH(root,window.dmState||{});
       callSwitchEngine(target,mode,'','','','').then(function(r){
         if(!r||!r.ok||r.job!=='engine')throw new Error((r&&r.error)||'Не удалось запустить переключение.');
@@ -16796,7 +16828,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.208
+// DNS Manager LuCI version: 3.30.209
 return view.extend({
   load: DM.load,
   render: DM.render,

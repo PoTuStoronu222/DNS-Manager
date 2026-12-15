@@ -966,10 +966,10 @@ async function testDnsproxyProfileCards(){
   const st={dnscrypt_engine:'dnsproxy',dnsproxy_revision:'42',dnsproxy_profile:'clean',dnsproxy_mode:'load_balance',dnsproxy_servers:['tls://dns.quad9.net']};
   function el(tag,attrs={},children){
     const classes=new Set((attrs.class||'').split(' '));
-    return {tag,attrs,children:Array.isArray(children)?children.slice():[],textContent:typeof children==='string'?children:'',
+    return {tag,attrs,children:Array.isArray(children)?children.slice():[],parent:null,textContent:typeof children==='string'?children:'',
       value:'',hidden:false,disabled:!!attrs.disabled,style:{removeProperty(){},setProperty(){}},
       classList:{toggle:(key,on)=>on?classes.add(key):classes.delete(key),contains:key=>classes.has(key)},
-      setAttribute(k,v){this.attrs[k]=v;},addEventListener(k,v){const previous=this[k];this[k]=(...args)=>{if(previous)previous(...args);v(...args);};},appendChild(n){this.children.push(n);},
+      remove(){this.removed=true;},setAttribute(k,v){this.attrs[k]=v;},addEventListener(k,v){const previous=this[k];this[k]=(...args)=>{if(previous)previous(...args);v(...args);};},appendChild(n){if(n.parent)n.parent.children=n.parent.children.filter(x=>x!==n);n.parent=this;this.children.push(n);},
       set innerHTML(v){this.children=[];}};
   }
   const ctx={state,E:el,btn:(label,cls,fn,opts)=>Object.assign(el('button',{class:cls,...opts},label),{click:fn}),
@@ -1025,17 +1025,35 @@ async function testDnsproxyProfileCards(){
     throw Error('probe did not unlock the live editor and show its result');
   if(!input.disabled)throw Error('probe repainted using a detached editor');
 
-  ctx.foldSection=(key,caption,contents)=>el('details',{},[contents]);
+  let moveSlot;ctx.attachSlotDrag=(handle,entry,id,table,move)=>{moveSlot=move;};
+  ctx.foldSection=(key,caption,contents)=>el('details',{},[caption,contents]);
   ctx.dnsproxyLabel=addr=>addr;
   vm.runInContext(extract('function dnsproxyRouteRows(st){','function renderSlots(root,st){'),ctx);
   const slotState={dnsproxy_revision:'42',dnsproxy_servers:['tls://dns.quad9.net','https://dns.google/dns-query'],dnsproxy_routes:['1|1|0|applied.example']};
   const tree=ctx.dnsproxyRoutes({},slotState);
+  const device=find(tree,n=>n.tag==='input'&&n.attrs.type==='checkbox'&&!n.checked);
+  device.checked=true;device.change();
+  assert(find(tree,n=>n.textContent==='Не применено'));
+  assert(!find(tree,n=>n.textContent==='Для устройств'));
+  state.engineNoticeScope='dp-routes';state.engineNoticeType='error';state.engineNotice='Не удалось включить DNS для устройств: недостаточно памяти.';
+  const rejected=ctx.dnsproxyRoutes({},slotState);
+  assert.equal(rejected.children[1].attrs.role,'alert');
+  assert(!find(rejected,n=>n.textContent==='Для устройств'));
   const field=find(tree,n=>n.tag==='textarea');
   field.value='sub.domain.example\nother.example';field.input();
   const later=ctx.dnsproxyRoutes({},slotState);
   const laterField=find(later,n=>n.tag==='textarea');
   const save=find(later,n=>n.textContent==='Применить маршруты');
   if(laterField.value!==field.value||save.disabled)throw Error('route draft was lost after rerender');
+  moveSlot('2','1',false);
+  const table=find(later,n=>n.attrs.class==='dm-slot-table');
+  assert.deepEqual(table.children.map(n=>n.attrs['data-dm-order-slot']),['2','1']);
+  assert.equal(find(table.children[1],n=>n.tag==='textarea').value,field.value);
+  let request=null;ctx.confirmAction=(title,summary,run)=>run();ctx.renderSlots=()=>{};
+  ctx.callSwitchEngine=(engine,mode,body)=>{request=body;return Promise.resolve({ok:false,error:'Тестовый отказ'});};
+  save.click();await delay();
+  assert(request.startsWith('1|1|1|sub.domain.example other.example\n2|1|0|'));
+  moveSlot('1','2',false);
   find(later,n=>n.textContent==='Отмена').click();
   if(laterField.value!=='applied.example'||!save.disabled)throw Error('route cancellation did not recover the applied domains');
   laterField.value='temporary.example';laterField.input();
