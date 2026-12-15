@@ -11935,10 +11935,12 @@ function dnsproxyCatalogPaint(root){
     node.textContent=dnsproxyCatalogFeedback(dnsproxyCatalogNodes.get(node));
   });
 }
-function dnsproxyCatalogResort(root){
-  if(!dnsproxyCatalogCurrent(root))return;
+function dnsproxyCatalogProbeFinished(selector){
+  // The pending probe can finish after LuCI has replaced its catalog root.
+  var root=window.dmCurrentRoot;
+  if(!dnsproxyCatalogCurrent(root)||state.catalogLoading)return;
   var raw=state.dpCatalogRaw, sort=state.catalogSort||'default';
-  if(sort!=='default'&&raw&&raw.selector===dnsproxyCatalogSelector()){
+  if(sort!=='default'&&selector===dnsproxyCatalogSelector()&&raw&&raw.selector===selector){
     window.dmCatalog=dnsproxyCatalogSorted(raw,sort,state.offset,state.limit);
     state.offset=window.dmCatalog.offset;
   }
@@ -11956,7 +11958,7 @@ function dnsproxyCatalogStart(root){
   }
   function finish(msg){
     job.current='';job.active=false;job.message=msg;state.dpChecking=false;
-    dnsproxyCatalogResort(root);
+    dnsproxyCatalogProbeFinished(key);
   }
   function stoppedText(){return Date.now()>=job.deadline?'Достигнут предел времени.':'Проверка остановлена.';}
   dnsproxyCatalogCollect(key,cancelled).then(function(data){
@@ -12010,11 +12012,12 @@ function dnsproxyCatalogItem(d,root){
   dnsproxyCatalogNodes.set(feedback,probeAddr);
   var probe=btn('Проверить','cbi-button-neutral',function(){
     if(!probeAddr||state.dpChecking||state.busy||state.jobRunning)return;
+    var selector=dnsproxyCatalogSelector();
     state.dpChecking=true;state.dpCatalogSingle=probeAddr;renderCatalog(root);
     dnsproxyCatalogTimed(callProbeUpstream(probeAddr),25000).then(function(reply){
       dnsproxyCatalogStore(probeAddr,reply);
     },function(){dnsproxyCatalogStore(probeAddr,{error:'Ответ проверки не получен.'});}).finally(function(){
-      state.dpCatalogSingle='';state.dpChecking=false;dnsproxyCatalogResort(root);
+      state.dpCatalogSingle='';state.dpChecking=false;dnsproxyCatalogProbeFinished(selector);
     });
   },{disabled:!!(state.busy||state.jobRunning||state.dpChecking)||!probeAddr});
   return E('div',{'class':'dm-card dm-catalog-item'},[

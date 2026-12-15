@@ -211,8 +211,85 @@ async function catalogRouteKeepsSessionSort(){
   assert.deepEqual(calls.at(-1),{key:'grouped:sort-up:doh:country-de:clean',offset:0,limit:8});
 }
 
+async function catalogProbeRepaintFollowsRoute(){
+  function extract(first,last){
+    const from=source.indexOf(first),to=source.indexOf(last,from);
+    assert(from>=0&&to>from,first);
+    return source.slice(from,to);
+  }
+  const route=extract('function routeStatusCall(){','function ensureStatusPromise(')+
+    extract('function catalogSelectorFor(','function catalogSortControl(')+
+    extract('function loadCatalog(root,focusSelector){','function showLog(root,fromAuto){')+
+    extract('function applyStatusToCurrentRoot(st,route){','function refresh(root,keepPosition){');
+  const item=extract('function dnsproxyCatalogItem','function advancedUpstreamPanel(');
+  const old=Object.assign({},root),fresh=Object.assign({},root),other=Object.assign({},root);
+  for(const probe of ['batch','single'])for(const landing of ['catalog','different-filter','doh']){
+    let page='catalog', release;
+    const draws=[], checked=[], st={ok:true,dnscrypt_engine:'dnsproxy'};
+    const window={dmCurrentRoot:old,dmState:st};
+    const state={category:'clean',catalogCountry:'de',catalogProtocol:'doh',catalogSort:probe==='batch'?'up':'ping',
+      offset:0,limit:8,pageNotice:{}};
+    const ctx=vm.createContext({
+      state,window,setTimeout,clearTimeout,rootAlive:node=>node===window.dmCurrentRoot,currentRoute:()=>page,
+      callDohStatus:async()=>st,callPageMeta:async()=>({ok:true,catalog_engine:'dnsproxy'}),
+      callCatalog:async(key,offset)=>{assert.equal(key,selector);return {ok:true,offset,total:2,server_total:2,version:'v9',servers:[a,b]};},
+      callProbeUpstream:addr=>{checked.push(addr);return new Promise(resolve=>{release=resolve;});},
+      render:draw,renderCatalog:draw,
+      dnsproxyDraft:()=>({raw:''}),dnsproxyLines:()=>[],catalogDisplayName:d=>d.id,catName:()=>'',dnsproxyLabel:addr=>addr,
+      isUserDnsRecord:()=>false,withRpcError:(prefix,err)=>prefix+' '+err.message,
+      E:(tag,attrs,children)=>({tag,attrs,children}),btn:(label,style,fn,attrs)=>({label,style,fn,attrs})
+    });
+    function draw(node){
+      const data=window.dmCatalog||{servers:[],server_total:0};
+      draws.push({node,ids:normalized(data.servers.map(row=>row.id)),
+        control:ctx.dnsproxyCatalogControls(node,data).children[0].label,
+        locked:!!state.dpChecking,feedback:ctx.dnsproxyCatalogFeedback(a.url)});
+    }
+    vm.runInContext(helpers+item+route,ctx);
+    if(probe==='single')ctx.dnsproxyCatalogStore(b.url,{ok:true,latency_ms:44});
+    await ctx.loadCatalog(old);
+    if(probe==='batch')ctx.dnsproxyCatalogControls(old,window.dmCatalog).children[0].fn();
+    else ctx.dnsproxyCatalogItem(a,old).children[4].children[0].fn();
+    await wait(()=>release);
+    page='doh';window.dmCurrentRoot=other;
+    // LuCI soft navigation is allowed while a diagnostic probe is in flight.
+    await ctx.routeStatusCall(page);
+    let unchanged;
+    if(landing!=='doh'){
+      page='catalog';window.dmCurrentRoot=fresh;
+      ctx.applyStatusToCurrentRoot(await ctx.routeStatusCall(page),page);
+      if(landing==='different-filter'){
+        state.catalogCountry='fr';state.offset=8;
+        unchanged={servers:[d],total:9,server_total:9,offset:8};
+        window.dmCatalog=unchanged;
+        draw(fresh);
+      }
+    }
+    const before=draws.length;
+    release({ok:true,latency_ms:22});
+    await wait(()=>!state.dpChecking);
+    assert.deepEqual(checked,[a.url],probe+': no additional checks after leaving the original route');
+    assert.match(ctx.dnsproxyCatalogFeedback(a.url),/22 мс/,probe+': completed probe is retained for the session');
+    if(landing==='doh')assert.equal(draws.length,before,probe+': do not draw the catalog on another route');
+    else{
+      assert.equal(draws.length,before+1,probe+': probe completion repaints the new catalog root');
+      assert.equal(draws.at(-1).node,fresh,probe+': no detached catalog repaint');
+      assert.equal(draws.at(-1).control,'Проверить DNS по фильтрам');
+      assert.equal(draws.at(-1).locked,false);
+      if(landing==='different-filter'){
+        assert.equal(window.dmCatalog,unchanged,probe+': preserve another filter’s current data');
+        assert.equal(state.offset,8,probe+': preserve another filter’s page');
+      }else{
+        assert.deepEqual(draws.at(-1).ids,probe==='batch'?['a']:['a','b']);
+        assert.match(draws.at(-1).feedback,/22 мс/);
+      }
+    }
+  }
+}
+
 async function main(){
   await catalogRouteKeepsSessionSort();
+  await catalogProbeRepaintFollowsRoute();
   let f=fixture(twoPages,addr=>{
     if(addr===b.url)return {ok:false,error:'Нет рабочего DNS-ответа от этого сервера.'};
     if(addr===d.url)return {ok:false,error:'Адрес не распознан.'};
