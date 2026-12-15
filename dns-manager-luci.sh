@@ -5860,7 +5860,6 @@ status_json() {
     _mv="$(manager_version 2>/dev/null || true)"
     # Do not use load_config() defaults here. An untouched OpenWrt router must
     # remain "not selected", not appear as the Manager's default bypass profile.
-    _profile_cfg="$(cfg_get DNS_PROFILE)"
     _mode_cfg="$(cfg_get DNS_SELECTION_MODE)"
     _selection_category_cfg="$(cfg_get DNS_SELECTION_CATEGORY)"
     _profile=none

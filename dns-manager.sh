@@ -46,10 +46,8 @@ WATCHDOG_GUARD_INTERVAL=3600
 DNSMASQ_CACHE_SIZE=4096
 WATCHDOG_SERVICE_PATH="/etc/init.d/dns-watchdog"
 WATCHDOG_SERVICE_MARKER="# DNS_MANAGER_WATCHDOG_SERVICE=2"
-WATCHDOG_SERVICE_VERSION_MARKER="# DNS_MANAGER_WATCHDOG_SERVICE_VERSION=3.11.10"
 WATCHDOG_LEGACY_DAEMON_PATH="/usr/bin/dns-watchdog-daemon.sh"
 WATCHDOG_LEGACY_DAEMON_MARKER="# DNS_MANAGER_WATCHDOG_DAEMON=1"
-WATCHDOG_LEGACY_RUNTIME_DIR="/var/run/dns-watchdog"
 WATCHDOG_LAST_RESTART_TS=0
 AUTO_UPDATE_LAST_CHECK_FILE="$STATE_DIR/auto-update-last-check"
 AUTO_UPDATE_CHECK_MAX_AGE=43200
@@ -277,7 +275,6 @@ TX_DIR="$STATE_DIR/tx-$TX_ID"
 TX_ACTIVE=0
 DEFER_CONFIG_SAVE=0
 TX_RESERVED_PORTS=""
-TX_PRE_SLOTS=""
 CORE_ONLY=0
 CRON_TMP_FILE=""
 UPDATE_TMP_FILE=""
@@ -373,15 +370,11 @@ C_GREEN='\033[1;32m'
 C_RED='\033[1;31m'
 C_CYAN='\033[1;36m'
 C_YELLOW='\033[1;33m'
-C_MAGENTA='\033[1;35m'
-C_BLUE='\033[0;34m'
 C_NC='\033[0m'
 C_BOLD='\033[1m'
 C_WHITE='\033[1;37m'
 C_PINK='\033[1;35m'
-C_DGRAY='\033[1;37m'
 C_TITLE='\033[0;34m'
-C_SECTION='\033[1;33m'
 # ==========================================
 # ==========================================
 UPDATE_URL="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$DNSCAT_REF/dns-manager.sh"
@@ -637,9 +630,6 @@ preflight_readonly() {
     [ -f /etc/openwrt_release ] || { err_msg "Это не OpenWrt."; exit 1; }
     command -v timeout >/dev/null 2>&1 && HAVE_TIMEOUT=yes || HAVE_TIMEOUT=no
     SYS_OWRT="$(sed -n "s/^DISTRIB_RELEASE='\([^']*\)'.*/\1/p" /etc/openwrt_release | head -n1)"
-    SYS_REV="$(sed -n "s/^DISTRIB_REVISION='\([^']*\)'.*/\1/p" /etc/openwrt_release | head -n1)"
-    SYS_TARGET="$(sed -n "s/^DISTRIB_TARGET='\([^']*\)'.*/\1/p" /etc/openwrt_release | head -n1)"
-    SYS_ARCH="$(sed -n "s/^DISTRIB_ARCH='\([^']*\)'.*/\1/p" /etc/openwrt_release | head -n1)"
 
     # OpenWrt 24.10 and older use opkg; 25.12+ uses apk. Prefer the
     # release-native manager when a custom image contains both tools.
@@ -4987,7 +4977,6 @@ adaptive_hybrid_prepare() {
             warn_msg "Проверенного регионального DNS нет. RU-маршрут оставлен без нового назначения."
         fi
     fi
-    _ru_skip="${SLOT_RU:-}"
 
     PORT_1="$HYBRID_PORT_1"; PORT_2="$HYBRID_PORT_2"; PORT_3="$HYBRID_PORT_3"
     PORT_4="$HYBRID_PORT_4"; PORT_5="$HYBRID_PORT_5"; PORT_6="$HYBRID_PORT_6"
@@ -5037,7 +5026,6 @@ _apply_settings_impl() {
     BOOTSTRAP_DNS="${BOOTSTRAP_DNS_SELECTED:-$BOOTSTRAP_DNS_ALL}"
     BALANCER_ENABLED=1
     HYBRID_SELECTION_READY=0
-    HYBRID_PREFLIGHT_WAS_RUNNING=0
     if [ "$DNS_PROFILE" = hybrid ] && [ "${HYBRID_STAGE_SKIP:-0}" != 1 ]; then
         adaptive_hybrid_prepare || return 1
         reset_hybrid_runtime_ports || {
@@ -6050,7 +6038,6 @@ else
     awk -F'|' -v c="$_cat" 'BEGIN{OFS="|"} NF>=5 && $2==c && $5=="OK" {if($4 !~ /^[0-9]+$/)$4=2147483647;print}' "$TEST_RESULTS" 2>/dev/null | awk -F'|' '{printf "%010.0f|%s\n", $4, $0}' | LC_ALL=C sort | cut -d'|' -f2- > "$_src"
 fi
 [ -s "$_src" ] || {
-    _cat_ok_count="$(awk -F'|' -v c="$_cat" 'NF>=5 && $2==c && $5=="OK" {n++} END{print n+0}' "$TEST_RESULTS" 2>/dev/null)"
     if [ "$_cat" = bypass ]; then
         warn_msg "В категории «Обход геоблока» не найдено подходящих проверенных DNS. Настройки не изменены."
     else
@@ -9234,7 +9221,6 @@ __watchdog-loop|__watchdog-once)
         ubus call service set '{"name":"dns-manager-watchdog-migrate","instances":{"main":{"command":["/bin/sh","/usr/bin/dns-manager","__watchdog-migrate"]}}}' >/dev/null 2>&1 || exit 1
         exit 0
     fi
-    WATCHDOG_SINGLE_CYCLE=1
     # BusyBox ash accepts single-digit file descriptors. Keep the lock until
     # this process exits, including while it is waiting or checking DNS.
     command -v flock >/dev/null 2>&1 || { err_msg "Для DNS Watchdog требуется flock."; exit 1; }
