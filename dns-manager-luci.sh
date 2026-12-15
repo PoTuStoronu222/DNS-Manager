@@ -1,6 +1,6 @@
 #!/bin/sh
 # DNS Manager LuCI companion and full installer
-# Version: 3.30.206
+# Version: 3.30.207
 # install bootstraps the backend, required packages and native LuCI UI.
 # update refreshes only the LuCI companion for the in-panel updater.
 # It does not install ttyd and does not open another HTTP port.
@@ -31,7 +31,7 @@ CONFIG_FILE="/etc/dns-manager/config/manager.conf"
 STATE_FILE="/etc/dns-manager/config/luci-state.conf"
 # Legacy update compatibility: admin/services/dns_manager
 VERSION_FILE="$BACKUP_DIR/version"
-VERSION="3.30.206"
+VERSION="3.30.207"
 ASSET_VERSION="v$(printf '%s' "$VERSION" | tr '.' '_')"
 
 say() { printf '%s\n' "$*"; }
@@ -3560,7 +3560,7 @@ DM_SOURCE_BASE="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$_d
 COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"
 VERSION_FILE="/etc/dns-manager-luci/version"
 VIEW_FILE="$VIEW_DIR/dashboard.js"
-SELF_VERSION="3.30.206"
+SELF_VERSION="3.30.207"
 
 umask 077
 if [ "${1:-}" != "call" ] || [ "${2:-}" != "runtime" ]; then
@@ -9145,8 +9145,8 @@ EOF_RPC_WRAPPER
 'require ui';
 'require session';
 
-// DNS Manager LuCI common module version: 3.30.206
-var dmUiLoadedVersion='3.30.206';
+// DNS Manager LuCI common module version: 3.30.207
+var dmUiLoadedVersion='3.30.207';
 function dmRpc(o){
   var fn=rpc.declare(o);
   return function(){
@@ -9832,7 +9832,7 @@ function injectStyle(root){
   '.dm-wrap .dm-doh-name{font-size:12.5px;line-height:1.4}'+
   '.dm-wrap .dm-doh-actions .cbi-button{min-height:28px;border-radius:7px}'+
   '.dm-wrap .dm-slot-order-controls{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;margin:6px 0 10px}.dm-wrap .dm-slot-order-controls p,.dm-wrap .dm-slot-order-controls .dm-actions{margin:0}.dm-wrap .dm-slot-id{display:inline-flex;align-items:center;gap:4px}.dm-wrap .dm-slot-drag{display:inline-grid;place-items:center;min-width:28px;min-height:32px;margin:0;padding:0 4px;line-height:1;letter-spacing:-.12em;touch-action:none;user-select:none;cursor:grab}.dm-wrap .dm-slot-movable{position:relative;cursor:grab}.dm-wrap .dm-slot-movable .dm-slot-row{touch-action:none}.dm-wrap .dm-slot-movable summary{cursor:pointer}.dm-wrap .dm-slot-movable textarea{cursor:text}.dm-wrap .dm-slot-grabbed{translate:0 var(--dm-slot-dy,0px);z-index:5;pointer-events:none;user-select:none;transition:none!important;border-color:var(--dm-ui-focus,var(--dm-catalog-accent));box-shadow:0 12px 28px #0005}.dm-wrap .dm-slot-grabbed *{pointer-events:none}.dm-wrap .dm-slot-table:has(.dm-slot-grabbed){cursor:grabbing;user-select:none}.dm-wrap .dm-slot-drop-before{box-shadow:0 -3px 0 var(--dm-ui-focus,var(--dm-catalog-accent))}.dm-wrap .dm-slot-drop-after{box-shadow:0 3px 0 var(--dm-ui-focus,var(--dm-catalog-accent))}@media(pointer:coarse){.dm-wrap .dm-slot-drag{min-height:40px}}'+
-  '.dm-wrap .dm-slot-row{grid-template-columns:42px minmax(0,1fr) max-content max-content max-content;gap:10px}'+
+  '.dm-wrap .dm-slot-row{grid-template-columns:42px minmax(0,1fr) max-content max-content max-content;gap:10px}.dm-wrap .dm-slot-row.dm-dnsproxy-slot-row{grid-template-columns:max-content minmax(0,1fr) auto}.dm-dnsproxy-slot-row .dm-slot-name{overflow-wrap:anywhere}.dm-dnsproxy-slot-row .dm-inline{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px}@media(max-width:680px){.dm-wrap .dm-slot-row.dm-dnsproxy-slot-row{grid-template-columns:max-content minmax(0,1fr)}.dm-dnsproxy-slot-row .dm-inline{grid-column:1/-1;justify-content:flex-start}}'+
   '.dm-wrap .dm-slot-table>.dm-slot-entry:not(.dm-device-dns-entry){margin:8px 0 0;padding:12px;border:1px solid rgba(110,118,129,.18);border-radius:10px;background:rgba(110,118,129,.025)}'+
   '.dm-wrap .dm-slot-entry:not(.dm-device-dns-entry) .dm-slot-row{padding:3px 0;border:0}'+
   '.dm-wrap .dm-slot-entry:not(.dm-device-dns-entry) .dm-slot-domain-panel{padding:10px 0 0;margin-top:5px;border-top:1px solid rgba(110,118,129,.14)}'+
@@ -11726,45 +11726,68 @@ function dnsproxyAction(root,st,d){
   },active?'Применить':'Переключить');
 }
 function dnsproxyHealthControls(root,st,busy){
-  var enabled=Number(st.dnsproxy_health_auto)===1;
-  function toggleLabel(){return enabled?'Выключить автопроверку':'Включить автопроверку';}
-  function release(){var currentBusy=busy||!!state.busy||!!state.jobRunning;action.disabled=currentBusy;toggle.disabled=currentBusy;}
+  var ui=state.dpHealthUi||(state.dpHealthUi={pending:false,text:'',kind:''});
   var labels={service:'Процесс или локальный порт недоступен',route:'Роутер не направляет DNS в dnsproxy',proxy:'dnsproxy не ответил по UDP или TCP',router:'DNS роутера не ответил по UDP или TCP'};
-  var settingError=false;
   function healthText(){
     var stamp=Number(st.dnsproxy_health_time||0), age=Date.now()/1000-stamp;
     var code=String(st.dnsproxy_health_result||''), reason=String(st.dnsproxy_health_reason||'');
     return stamp?(age>600?'Данные устарели. ':code==='ok'?'DNS отвечает по UDP и TCP. ':(labels[reason]||'DNS не прошёл проверку')+'. ')+new Date(stamp*1000).toLocaleTimeString():'DNS ещё не проверен.';
   }
-  var info=E('div',{'class':'dm-mini','role':'status','aria-live':'polite'},healthText());
+  var info=E('div',{'class':'dm-mini','role':'status','aria-live':'polite'});
+  function locked(){return busy||!!state.busy||!!state.jobRunning||!!state.statusFromCache||ui.pending;}
+  function paint(fields){
+    if(fields)Object.assign(st,fields);
+    action.disabled=toggle.disabled=locked();
+    toggle.textContent=Number(st.dnsproxy_health_auto)===1?'Выключить автопроверку':'Включить автопроверку';
+    info.textContent=ui.text||healthText();
+  }
+  function publish(fields){
+    paint(fields);
+    if(typeof window==='undefined')return;
+    if(fields&&window.dmState&&window.dmState.dnscrypt_engine==='dnsproxy')Object.assign(window.dmState,fields);
+    var live=window.dmCurrentRoot;
+    if(live&&live!==root&&rootAlive(live)&&live.__dmDpHealthPaint)live.__dmDpHealthPaint(fields);
+  }
   var action=btn('Проверить DNS сейчас','cbi-button-neutral',function(){
-    action.disabled=true;toggle.disabled=true;settingError=false;
-    info.textContent='Проверяю DNS роутера и dnsproxy…';
+    if(locked())return;
+    ui.pending=true;ui.kind='manual';ui.text='Проверяю DNS роутера и dnsproxy…';publish();
     callSystemDnsTest().then(function(r){
-      if(r&&r.output)info.textContent=r.output;
-      if(r&&r.dnsproxy_health_time) {
-        st.dnsproxy_health_time=r.dnsproxy_health_time;
-        st.dnsproxy_health_result=r.dnsproxy_health_result;
-        st.dnsproxy_health_reason=r.dnsproxy_health_reason;
-      }
-    }).catch(function(e){info.textContent=withRpcError('Не удалось проверить DNS.',e);}).finally(release);
+      ui.text=r&&r.output||'';
+      if(r&&r.dnsproxy_health_time)publish({
+        dnsproxy_health_time:r.dnsproxy_health_time,dnsproxy_health_result:r.dnsproxy_health_result,dnsproxy_health_reason:r.dnsproxy_health_reason
+      });
+    }).catch(function(e){ui.text=withRpcError('Не удалось проверить DNS.',e);}).finally(function(){ui.pending=false;publish();});
   },{disabled:busy});
-  var toggle=btn(toggleLabel(),'cbi-button-neutral',function(){
-    var next=enabled?0:1;action.disabled=true;toggle.disabled=true;
+  var toggle=btn('','cbi-button-neutral',function(){
+    if(locked())return;
+    var next=Number(st.dnsproxy_health_auto)===1?0:1;
+    ui.pending=true;publish();
     callSetting('dnsproxy_health',next).then(function(r){
       if(!r||!r.ok)throw new Error(r&&r.error||'Настройка не сохранена.');
-      enabled=next===1;
-      st.dnsproxy_health_auto=next;
-      toggle.textContent=toggleLabel();
-      if(settingError){settingError=false;info.textContent=healthText();}
-    }).catch(function(e){settingError=true;info.textContent=withRpcError('Не удалось изменить автопроверку.',e);}).finally(release);
+      if(ui.kind==='setting'){ui.kind='';ui.text='';}
+      publish({dnsproxy_health_auto:next});
+    }).catch(function(e){ui.kind='setting';ui.text=withRpcError('Не удалось изменить автопроверку.',e);}).finally(function(){ui.pending=false;publish();});
   },{disabled:busy});
+  root.__dmDpHealthPaint=paint;
+  paint();
   return E('div',{'class':'dm-dnsproxy-health'},[
-    E('div',{'class':'dm-mini'},'Проверяет DNS каждые 5 минут, не меняет серверы.'),
+    E('div',{'class':'dm-mini'},'Автопроверка, если включена, выполняется каждые 5 минут и не меняет серверы.'),
     info,E('div',{'class':'dm-actions'},[action,toggle])
   ]);
 }
+var dnsproxyEditors=new WeakMap();
 function dnsproxyEditor(root,st){
+  var frame;
+  function refreshLiveEditor(){
+    syncEditor();
+    if(typeof window==='undefined')return;
+    var current=window.dmCurrentRoot, paint=current&&dnsproxyEditors.get(current);
+    if(paint&&paint!==syncEditor&&rootAlive(current))paint();
+    if(currentRoute()==='catalog'&&rootAlive(current)&&dnsproxyCatalogActive()&&!state.catalogLoading){
+      // A set probe holds the catalog lock too. Repaint only this route, not slots with unsaved edits.
+      renderCatalog(current);
+    }
+  }
   var d=dnsproxyDraft(st),active=st.dnscrypt_engine==='dnsproxy',busy=!!state.busy||!!state.jobRunning;
   var input=E('textarea',{'class':'dm-input','style':'width:100%;max-width:100%;min-height:6em;resize:vertical;box-sizing:border-box','rows':4,'maxlength':4000,'spellcheck':'false','autocomplete':'off','aria-label':'Серверы dnsproxy','placeholder':'tls://dns.quad9.net\nquic://unfiltered.adguard-dns.com'});
   input.value=d.raw;input.disabled=busy;
@@ -11773,14 +11796,14 @@ function dnsproxyEditor(root,st){
   function choose(id,button){
     if(busy||state.busy||state.jobRunning||state.dpChecking)return;
     d.profile=d.profile===id&&active?d.oldProfile:id;
-    note.textContent='';note.className='';paintProfiles();sync();
+    d.probeFeedback=null;paintProfiles();sync();
     if(button&&button!==custom&&typeof document!=='undefined'){
       var next=profiles.querySelector('[data-dm-profile-id="'+id+'"]');
       if(next&&next.focus)next.focus({preventScroll:true});
     }
   }
   function paintProfiles(){
-    var locked=busy||!!state.dpChecking;
+    var locked=busy||!!state.busy||!!state.jobRunning||!!state.statusFromCache||!!state.dpChecking;
     profiles.innerHTML='';
     profileTiles(profiles,active?d.oldProfile:'',d.profile,locked,null,choose);
     custom.disabled=locked;
@@ -11788,8 +11811,19 @@ function dnsproxyEditor(root,st){
     custom.classList.toggle('dm-policy-draft',d.profile==='custom'&&(!active||d.oldProfile!=='custom'));
     custom.setAttribute('aria-pressed',d.profile==='custom'?'true':'false');
   }
-  var mode=E('select',{'class':'dm-input','aria-label':'Режим dnsproxy'},[E('option',{'value':'load_balance'},'Балансировка'),E('option',{'value':'parallel'},'Параллельно')]);
-  mode.value=d.strategy;mode.disabled=busy;
+  var modes=[['load_balance','Балансировка','Распределяет запросы между доступными серверами.'],['parallel','Параллельно','Отправляет запрос всем серверам и использует первый ответ.']];
+  var strategyNote=E('div',{'class':'dm-mini dm-strategy-description','role':'status'});
+  var modeButtons=modes.map(function(m){
+    return btn(m[1],'cbi-button',function(){
+      if(busy||state.busy||state.jobRunning||state.dpChecking)return;
+      d.strategy=m[0];sync();
+    });
+  });
+  var strategy=E('div',{'class':'dm-hint dm-strategy-options'},[
+    E('div',{'class':'dm-setting-title'},'Как выбирать DNS-сервер'),
+    E('div',{'class':'dm-seg','role':'group','aria-label':'Режим dnsproxy'},modeButtons),
+    strategyNote
+  ]);
   var hint=E('p',{'class':'dm-mini'}),note=E('div',{'role':'status','aria-live':'polite'});
   var apply=btn('', 'cbi-button-action',function(){
     if(!apply.disabled&&!state.dpChecking)dnsproxyAction(root,st,d);
@@ -11797,23 +11831,31 @@ function dnsproxyEditor(root,st){
   var reset=btn('Отмена','cbi-button-neutral',function(){
     if(reset.disabled)return;
     d.profile=d.oldProfile;d.raw=d.base;d.strategy=d.oldStrategy;
-    input.value=d.raw;mode.value=d.strategy;note.textContent='';note.className='';
+    input.value=d.raw;d.probeFeedback=null;
     paintProfiles();sync();
   });
   var pending=E('span',{'class':'dm-mini dm-policy-pending','role':'status'});
   var check=btn('Проверить набор','cbi-button-neutral',function(){
     if(state.dpChecking||busy)return;
     var list=dnsproxyLines(d), done=0, results=[];
-    state.dpChecking=true;input.disabled=true;mode.disabled=true;paintProfiles();sync();
+    d.probeFeedback={running:true,text:'Проверяю набор…',kind:'info'};
+    state.dpChecking=true;syncEditor();
     function finish(){
-      state.dpChecking=false;input.disabled=busy;mode.disabled=busy;paintProfiles();sync();
-      note.className='dm-inline-msg '+(results.some(function(v){return v.ok;})?'info':'error');
-      note.textContent=results.map(function(v,i){return (i+1)+': '+(v.ok?v.latency_ms+' мс':v.error||'нет ответа');}).join(' · ');
+      d.probeFeedback={running:false,
+        kind:results.some(function(v){return v.ok;})?'info':'error',
+        text:results.map(function(v,i){return (i+1)+': '+(v.ok?v.latency_ms+' мс':v.error||'нет ответа');}).join(' · ')};
+      state.dpChecking=false;refreshLiveEditor();
     }
     function next(){
-      if(done===list.length||!note.isConnected){finish();return;}
-      note.textContent='Проверяю сервер '+(done+1)+' из '+list.length+'…';
-      callProbeUpstream(list[done++]).then(function(r){results.push(r||{});},function(){results.push({error:'ошибка проверки'});}).then(next);
+      if(done===list.length){finish();return;}
+      d.probeFeedback.text='Проверяю сервер '+(done+1)+' из '+list.length+'…';
+      var paint=typeof window!=='undefined'&&window.dmCurrentRoot&&dnsproxyEditors.get(window.dmCurrentRoot);
+      if(paint)paint(false);else syncEditor(false);
+      dnsproxyCatalogTimed(callProbeUpstream(list[done++]),25000).then(function(r){
+        results.push(r||{});next();
+      },function(){
+        results.push({error:'Ответ проверки не получен.'});finish();
+      });
     }
     next();
   });
@@ -11829,20 +11871,31 @@ function dnsproxyEditor(root,st){
     show(input,manual);show(check,manual);
     hint.textContent=manual?(list.length>6?'В наборе может быть не больше шести серверов.':'По одному адресу в строке, до шести. IP с портом, udp://, tcp://, tls://, quic://, https://, h3:// или sdns://. Без схемы используется UDP.'):'В набор войдут только ответившие DoH этого профиля, от 1 до 6. Проверка может занять до двух минут.';
     if(!manual&&active&&d.profile===d.oldProfile)hint.textContent='В текущем наборе: '+d.base.split('\n').map(dnsproxyLabel).join(', ')+'.'+(d.base.indexOf('\n')<0?' Резервного сервера нет.':'');
-    var unchanged=active&&d.profile===d.oldProfile&&(!manual||d.base===list.join('\n'))&&d.strategy===d.oldStrategy;
-    var changed=d.profile!==d.oldProfile||d.strategy!==d.oldStrategy||d.raw!==d.base;
+    var changed=d.profile!==d.oldProfile||d.strategy!==d.oldStrategy||(manual&&d.raw!==d.base&&d.base!==list.join('\n'));
+    var unchanged=active&&!changed;
     show(actions,manual||!unchanged||changed);
     show(apply,!unchanged);show(reset,changed);show(pending,changed);
     pending.textContent=d.profile!==d.oldProfile?'Новый профиль ещё не применён.':'Настройки dnsproxy ещё не применены.';
     apply.textContent=!active?'Включить dnsproxy':manual?'Применить набор':d.profile===d.oldProfile?'Применить настройки':'Применить профиль';
-    reset.disabled=busy||!!state.dpChecking;
-    apply.disabled=unchanged||busy||invalid||!!state.dpChecking;
-    check.disabled=!manual||busy||invalid||!!state.dpChecking;
+    var locked=busy||!!state.busy||!!state.jobRunning||!!state.dpChecking||!!state.statusFromCache;
+    input.disabled=locked;reset.disabled=locked;
+    apply.disabled=unchanged||invalid||locked;
+    check.disabled=!manual||invalid||locked;
+    modeButtons.forEach(function(button,i){
+      var chosen=modes[i][0]===d.strategy;
+      button.classList.toggle('active',chosen);
+      button.setAttribute('aria-pressed',chosen?'true':'false');
+      button.disabled=locked||chosen;
+      if(chosen)strategyNote.textContent=modes[i][2]+(d.profile!=='custom'&&d.strategy!==d.oldStrategy?' При применении профиля набор серверов проверяется заново.':'');
+    });
+    var feedback=d.probeFeedback;
+    note.textContent=feedback?feedback.text:'';
+    note.className=feedback?'dm-inline-msg '+feedback.kind:'';
   }
-  input.addEventListener('input',function(){d.raw=input.value;note.textContent='';note.className='';sync();});
-  mode.addEventListener('change',function(){d.strategy=mode.value;sync();});
-  paintProfiles();sync();
-  return card('AdGuard dnsproxy',[
+  function syncEditor(repaint){if(frame&&frame.isConnected===false)return;if(repaint!==false)paintProfiles();sync();}
+  input.addEventListener('input',function(){d.raw=input.value;d.probeFeedback=null;sync();});
+  syncEditor();dnsproxyEditors.set(root,syncEditor);
+  frame=card('AdGuard dnsproxy',[
     active?row('Процесс',badge(Number(st.dnsproxy_running)===1?'dm-ok':'dm-bad',Number(st.dnsproxy_running)===1?'запущен':'остановлен')):null,
     active?dnsproxyHealthControls(root,st,busy):null,
     E('strong',{'class':'dm-profile-group-title'},'Профили DNS'),
@@ -11852,10 +11905,11 @@ function dnsproxyEditor(root,st){
       E('strong',{},'Свой набор DNS'),E('p',{'class':'dm-mini'},'Используйте собственные адреса и протоколы.')
     ]),custom]),
     hint,input,
-    E('label',{'class':'dm-profile-lead'},[E('span',{},'Режим dnsproxy'),mode]),
+    strategy,
     actions,note,
     currentRoute()!=='doh'&&state.engineNotice?E('div',{'class':'dm-inline-msg '+(state.engineNoticeType||'info')},state.engineNotice):null
   ].filter(Boolean));
+  return frame;
 }
 // dnsproxy measurements are scoped to this page session, never to legacy results.
 var dnsproxyCatalogBound=512, dnsproxyCatalogBudgetMs=20*60*1000, dnsproxyCatalogNodes=new WeakMap();
@@ -11977,6 +12031,8 @@ function dnsproxyCatalogPaint(root){
 function dnsproxyCatalogProbeFinished(selector){
   // The pending probe can finish after LuCI has replaced its catalog root.
   var root=window.dmCurrentRoot;
+  var paint=root&&typeof dnsproxyEditors!=='undefined'&&dnsproxyEditors.get(root);
+  if(paint&&rootAlive(root))paint();
   if(!dnsproxyCatalogCurrent(root)||state.catalogLoading)return;
   var raw=state.dpCatalogRaw, sort=state.catalogSort||'default';
   if(sort!=='default'&&selector===dnsproxyCatalogSelector()&&raw&&raw.selector===selector){
@@ -12064,7 +12120,8 @@ function dnsproxyCatalogItem(d,root){
     E('div',{'class':'dm-catalog-address'},dnsproxyLabel(addr)+(publicPath||'')),feedback,
     E('div',{'class':'dm-catalog-controls'},[probe,btn(chosen?'Убрать из набора':'Добавить в набор','cbi-button-neutral'+(chosen?' active':''),function(){
       if(chosen)list.splice(index,1);else list.push(addr);
-      draft.raw=list.join('\n');draft.profile='custom';renderCatalog(root);
+      draft.raw=list.join('\n');draft.profile='custom';draft.probeFeedback=null;
+      state.openSections=state.openSections||{};state.openSections['dp-editor-catalog']=true;renderCatalog(root);
     },{disabled:!!(state.busy||state.jobRunning||state.dpChecking)||!addr||(!chosen&&list.length>=6)})])
   ]);
 }
@@ -12970,10 +13027,20 @@ function dnsproxyRouteRows(st){
 }
 function dnsproxyRoutes(root,st){
   var rows=dnsproxyRouteRows(st), busy=!!state.busy||!!state.jobRunning, rev=st.dnsproxy_revision;
-  var fields=[],parts=[E('p',{'class':'dm-mini'},'Правило действует для домена и поддоменов. Для остальных запросов оставьте хотя бы один общий DNS. Привязка устройств запускает отдельный процесс на каждый отмеченный сервер.')];
+  var fingerprint=rows.map(function(r){return [r.slot,+r.general,+r.device,r.domains].join('|');}).join('\n');
+  var draft=state.dpRouteDraft;
+  if(!draft||draft.revision!==rev||draft.base!==fingerprint)draft=state.dpRouteDraft={revision:rev,base:fingerprint,rows:{}};
+  var fields=[],table=E('div',{'class':'dm-slot-table'}),parts=[E('p',{'class':'dm-mini'},'Правило действует для домена и поддоменов. Для остальных запросов оставьте хотя бы один общий DNS. Привязка устройств запускает отдельный процесс на каждый отмеченный сервер.')];
   var save=btn('Применить маршруты','cbi-button-action',submit);
-  var reset=btn('Сбросить маршруты','cbi-button-neutral',function(){
-    fields.forEach(function(f){f.general.checked=true;f.device.checked=false;f.domains.value='';});
+  var reset=btn('Маршруты по умолчанию','cbi-button-neutral',function(){
+    fields.forEach(function(f){f.general.checked=true;f.device.checked=false;f.domains.value='';f.flags();});
+    sync();
+  });
+  var cancel=btn('Отмена','cbi-button-neutral',function(){
+    fields.forEach(function(f){
+      var r=rows[f.slot-1];
+      f.general.checked=r.general;f.device.checked=r.device;f.domains.value=r.domains.split(' ').join('\n');f.flags();
+    });
     sync();
   });
   var note=E('p',{'class':'dm-mini','role':'status'});
@@ -12981,12 +13048,15 @@ function dnsproxyRoutes(root,st){
     return [f.slot,+f.general.checked,+f.device.checked,f.domains.value.trim().split(/[\s,]+/).join(' ').toLowerCase()].join('|');
   }).join('\n');}
   function sync(){
-    var changed=base!==wire(),valid=fields.some(function(f){return f.general.checked;});
+    var request=wire(),changed=fingerprint!==request,valid=fields.some(function(f){return f.general.checked;});
+    fields.forEach(function(f){draft.rows[f.slot]={general:f.general.checked,device:f.device.checked,raw:f.domains.value};});
     var unused=fields.some(function(f){return !f.general.checked&&!f.device.checked&&!f.domains.value.trim();});
-    var tooLong=wire().length>4000;
-    note.textContent=!valid?'Нужен общий DNS.':unused?'Для отдельного DNS укажите домены или включите привязку устройств.':tooLong?'Список слишком длинный.':'';
+    var tooLong=request.length>4000;
+    note.textContent=!valid?'Нужен общий DNS.':unused?'Для отдельного DNS укажите домены или включите привязку устройств.':tooLong?'Список слишком длинный.':changed?'Изменения маршрутов ещё не применены.':'';
     save.disabled=busy||!changed||!valid||unused||tooLong;
     if(changed)save.style.removeProperty('display');else save.style.setProperty('display','none','important');
+    cancel.disabled=busy||!changed;cancel.hidden=!changed;
+    if(changed)cancel.style.removeProperty('display');else cancel.style.setProperty('display','none','important');
     reset.disabled=busy||!fields.some(function(f){return !f.general.checked||f.device.checked||f.domains.value.trim();});
   }
   function submit(){
@@ -12995,7 +13065,7 @@ function dnsproxyRoutes(root,st){
     confirmAction('Применить маршруты dnsproxy?',[
       ['Общий DNS',fields.filter(function(f){return f.general.checked;}).map(function(f){return 'DNS '+f.slot;}).join(', ')],
       ['Слоты для устройств',count?String(count)+' · назначьте устройства на вкладке «Устройства».':'Нет'],
-      ['Проверка','Если проверка не пройдёт, сохранится прежний набор. Правила межсетевого экрана здесь не меняются.']
+      ['Проверка','При ошибке останутся прежние маршруты.']
     ],function(){
       if(state.busy||state.jobRunning)return;
       state.busy=true;state.engineNoticeType='info';state.engineNotice='Проверяю маршруты…';
@@ -13011,24 +13081,46 @@ function dnsproxyRoutes(root,st){
   }
   rows.forEach(function(r){
     var domains=E('textarea',{'class':'dm-slot-domains-input','rows':2,'maxlength':768,'aria-label':'Домены DNS '+r.slot,'placeholder':'example.org','spellcheck':'false'});
-    domains.value=r.domains.split(' ').join('\n');
+    var saved=draft.rows[r.slot];
+    domains.value=saved?saved.raw:r.domains.split(' ').join('\n');
     var general=E('input',{'type':'checkbox'}),device=E('input',{'type':'checkbox'});
-    general.checked=r.general;device.checked=r.device;
+    general.checked=saved?saved.general:r.general;device.checked=saved?saved.device:r.device;
     [domains,general,device].forEach(function(n){n.disabled=busy;n.addEventListener('change',sync);});
     domains.addEventListener('input',sync);
-    fields.push({slot:r.slot,general:general,device:device,domains:domains});
-    parts.push(foldSection('dp-slot-'+r.slot,'DNS '+r.slot+' · '+dnsproxyLabel(r.url),E('div',{'class':'dm-slot-domain-panel'},[
-      domains,E('label',{'class':'dm-slot-domain-option'},[general,E('span',{},'Использовать для обычных запросов')]),
-      E('label',{'class':'dm-slot-domain-option'},[device,E('span',{},'Доступен для привязки устройств')])
-    ]),'dm-slot-fold'));
+    fields.push({slot:r.slot,general:general,device:device,domains:domains,flags:flags});
+    var labels=E('span',{'class':'dm-inline'});
+    function flags(){
+      labels.innerHTML='';
+      if(general.checked)labels.appendChild(badge('dm-ok','Общий DNS'));
+      if(device.checked)labels.appendChild(badge('dm-info','Для устройств'));
+      if(domains.value.trim())labels.appendChild(badge('dm-info','Для доменов'));
+      if(!general.checked&&!device.checked&&!domains.value.trim())labels.appendChild(badge('dm-muted','Не используется'));
+    }
+    [domains,general,device].forEach(function(n){n.addEventListener('change',flags);});
+    domains.addEventListener('input',flags);flags();
+    table.appendChild(E('div',{'class':'dm-slot-entry'},[
+      E('div',{'class':'dm-slot-row dm-dnsproxy-slot-row'},[
+        E('span',{'class':'dm-slot-id'},'DNS '+r.slot),
+        E('span',{'class':'dm-slot-name'},dnsproxyLabel(r.url)),labels
+      ]),
+      foldSection('dp-slot-'+r.slot,'Домены через DNS '+r.slot,E('div',{'class':'dm-slot-domain-panel'},[
+        E('div',{'class':'dm-slot-domains-help'},'По одному домену на строку. Правило включает поддомены. Для кириллицы используйте Punycode.'),
+        domains,
+        E('div',{'class':'dm-slot-domain-controls'},[
+          E('label',{'class':'dm-slot-domain-option'},[general,E('span',{},'Использовать для обычных запросов')]),
+          E('label',{'class':'dm-slot-domain-option'},[device,E('span',{},'Доступен для привязки устройств')])
+        ])
+      ]))
+    ]));
   });
-  var base=wire();sync();
-  parts.push(note,E('div',{'class':'dm-actions'},[reset,save]));
-  return card('Маршруты по слотам',parts);
+  sync();
+  parts.push(fields.length?table:E('p',{'class':'dm-mini'},'Сначала выберите DNS в разделе «Защищённый DNS».'));
+  if(fields.length)parts.push(note,E('div',{'class':'dm-actions'},[reset,cancel,save]));
+  return card('DNS по слотам и маршруты доменов',parts);
 }
 function renderSlots(root,st){
   var e=root.querySelector('#dm-slots');if(!e)return;e.innerHTML='';
-  if(st.dnscrypt_engine==='dnsproxy'){e.appendChild(dnsproxyEditor(root,st));e.appendChild(dnsproxyRoutes(root,st));resumeEngine(root);return;}
+  if(st.dnscrypt_engine==='dnsproxy'){e.appendChild(dnsproxyRoutes(root,st));e.appendChild(foldSection('dp-editor-slots','Профили и настройки AdGuard dnsproxy',dnsproxyEditor(root,st)));resumeEngine(root);return;}
   if(st.dnscrypt_engine!=='dnscrypt-proxy2'&&Number(st.engine_installed)===0){
     e.appendChild(card('DNS-серверы',[E('p',{'class':'dm-hint'},'Сначала установите и выберите DNS-движок на вкладке «Защищённый DNS».')]));
     return;
@@ -14269,7 +14361,7 @@ function renderCatalog(root,arrival){
   var pool=draft?E('div',{'class':'dm-hint dm-catalog-pool'},[E('div',{},[E('strong',{},'Общий набор DNSCrypt'),E('div',{'class':'dm-mini'},'Выбрано серверов: '+draft.items.length+' из 6')]),E('a',{'class':'cbi-button cbi-button-neutral','href':L.url('admin/services/dns-manager/slots')},'Открыть набор')]):null;
   var body=E('div',{'id':'dm-cat-body'});
   if(dp){
-    e.appendChild(dnsproxyEditor(root,st));resumeEngine(root);
+    e.appendChild(foldSection('dp-editor-catalog','Набор и настройки AdGuard dnsproxy',dnsproxyEditor(root,st)));resumeEngine(root);
     e.appendChild(card('Каталог DNS',[protocols,controls,
       E('div',{'class':'dm-catalog-filters'},[catalogCountryControls(root,data),catalogSortControl(root),dnsproxyCatalogControls(root,data)]),
       E('p',{'class':'dm-mini dm-catalog-help'},'Проверка идёт последовательно по протоколу, категории и стране, включая другие страницы. Результаты и сортировка сохраняются только до перезагрузки страницы.'),
@@ -16699,7 +16791,7 @@ EOF_COMMON
 'use strict';
 'require view';
 'require dns-manager.common as DM';
-// DNS Manager LuCI version: 3.30.206
+// DNS Manager LuCI version: 3.30.207
 return view.extend({
   load: DM.load,
   render: DM.render,

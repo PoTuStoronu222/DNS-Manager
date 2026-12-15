@@ -949,26 +949,30 @@ async function testProfileClickBothEngines(){
 }
 async function testDnsproxyProfileCards(){
   const state={}, sent=[];
+  const initialRoot={}, browser={dmCurrentRoot:initialRoot};
+  let release, route='doh';
   const st={dnscrypt_engine:'dnsproxy',dnsproxy_revision:'42',dnsproxy_profile:'clean',dnsproxy_mode:'load_balance',dnsproxy_servers:['tls://dns.quad9.net']};
   function el(tag,attrs={},children){
     const classes=new Set((attrs.class||'').split(' '));
     return {tag,attrs,children:Array.isArray(children)?children.slice():[],textContent:typeof children==='string'?children:'',
       value:'',hidden:false,disabled:!!attrs.disabled,style:{removeProperty(){},setProperty(){}},
       classList:{toggle:(key,on)=>on?classes.add(key):classes.delete(key),contains:key=>classes.has(key)},
-      setAttribute(k,v){this.attrs[k]=v;},addEventListener(k,v){this[k]=v;},appendChild(n){this.children.push(n);},
+      setAttribute(k,v){this.attrs[k]=v;},addEventListener(k,v){const previous=this[k];this[k]=(...args)=>{if(previous)previous(...args);v(...args);};},appendChild(n){this.children.push(n);},
       set innerHTML(v){this.children=[];}};
   }
   const ctx={state,E:el,btn:(label,cls,fn,opts)=>Object.assign(el('button',{class:cls,...opts},label),{click:fn}),
-    currentRoute:()=> 'doh',card:(name,items)=>el('section',{},items),badge:(kind,label)=>el('span',{class:kind},label),
+    window:browser,rootAlive:node=>!!node,dnsproxyCatalogActive:()=>true,renderCatalog:()=>{},
+    dnsproxyCatalogTimed:p=>p,callProbeUpstream:()=>new Promise(resolve=>{release=resolve;}),
+    currentRoute:()=>route,card:(name,items)=>el('section',{},items),badge:(kind,label)=>el('span',{class:kind},label),
     row:()=>null,dnsproxyHealthControls:()=>null};
   vm.createContext(ctx);
   vm.runInContext(extract('var PROFILE = [','var CATEGORY = [')+
     extract('function profileName(p){','function isProfileId(p){')+
     extract('function dnsproxyDraft(st){','function dnsproxyAction(root,st,d){')+
-    extract('function dnsproxyEditor(root,st){','// dnsproxy measurements')+
+    extract('var dnsproxyEditors=new WeakMap();','// dnsproxy measurements')+
     extract('function profileTiles(','function renderProfiles(root,st){'),ctx);
   ctx.dnsproxyAction=(root,st,d)=>sent.push(d.profile);
-  const root=ctx.dnsproxyEditor({},st);
+  const root=ctx.dnsproxyEditor(initialRoot,st);
   const all=()=>{const out=[];function visit(n){if(n){out.push(n);(n.children||[]).forEach(visit);}}visit(root);return out;};
   const item=id=>all().find(n=>n.attrs['data-dm-profile-id']===id);
   const action=name=>all().find(n=>n.tag==='button'&&n.textContent===name);
@@ -990,10 +994,41 @@ async function testDnsproxyProfileCards(){
   if(!action('Применить набор').disabled)throw Error('empty custom collection can be applied');
   action('Отмена').click();
   if(input.value!==st.dnsproxy_servers[0]||!input.hidden)throw Error('cancel lost the saved custom address');
-  const mode=all().find(n=>n.tag==='select');
-  mode.value='parallel';mode.change();
+  action('Параллельно').click();
   if(action('Применить настройки').disabled)throw Error('mode-only edit missing its action');
   if(item('clean').attrs['aria-pressed']!=='true')throw Error('strategy updated selected profile');
+
+  action('Отмена').click();
+  item('custom').click();
+  action('Проверить набор').click();
+  if(!state.dpChecking||!input.disabled)throw Error('manual probe did not lock controls');
+  root.isConnected=false;
+  route='slots';browser.dmCurrentRoot={};
+  const live=ctx.dnsproxyEditor(browser.dmCurrentRoot,st);
+  const find=(tree,match)=>match(tree)?tree:(tree.children||[]).map(n=>find(n,match)).find(Boolean);
+  const current=find(live,n=>n.tag==='textarea');
+  if(!current.disabled)throw Error('editor opened during probe was not locked');
+  release({ok:true,latency_ms:25});await delay();
+  if(state.dpChecking||current.disabled||!find(live,n=>n.textContent==='1: 25 мс'))
+    throw Error('probe did not unlock the live editor and show its result');
+  if(!input.disabled)throw Error('probe repainted using a detached editor');
+
+  ctx.foldSection=(key,caption,contents)=>el('details',{},[contents]);
+  ctx.dnsproxyLabel=addr=>addr;
+  vm.runInContext(extract('function dnsproxyRouteRows(st){','function renderSlots(root,st){'),ctx);
+  const slotState={dnsproxy_revision:'42',dnsproxy_servers:['tls://dns.quad9.net','https://dns.google/dns-query'],dnsproxy_routes:['1|1|0|applied.example']};
+  const tree=ctx.dnsproxyRoutes({},slotState);
+  const field=find(tree,n=>n.tag==='textarea');
+  field.value='sub.domain.example\nother.example';field.input();
+  const later=ctx.dnsproxyRoutes({},slotState);
+  const laterField=find(later,n=>n.tag==='textarea');
+  const save=find(later,n=>n.textContent==='Применить маршруты');
+  if(laterField.value!==field.value||save.disabled)throw Error('route draft was lost after rerender');
+  find(later,n=>n.textContent==='Отмена').click();
+  if(laterField.value!=='applied.example'||!save.disabled)throw Error('route cancellation did not recover the applied domains');
+  laterField.value='temporary.example';laterField.input();
+  const newRevision=ctx.dnsproxyRoutes({},Object.assign({},slotState,{dnsproxy_revision:'43'}));
+  if(find(newRevision,n=>n.tag==='textarea').value!=='applied.example')throw Error('old route draft leaked across upstream revisions');
 }
 async function testTimePresetWhitespace(){
   const ctx={};vm.createContext(ctx);vm.runInContext(extract('function ntpPresetName(p){','function renderTime(root,st){'),ctx);
