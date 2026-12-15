@@ -10,8 +10,11 @@ awk '/^write_catalogs\(\) \{/,/^}/' dns-manager.sh > "$tmp/update.sh"
 . "$tmp/update.sh"
 DNSCAT_VERSION=$(sed -n "s/^# DNSCATVER=//p" catalogs/dns-8.8-FULL-CONFIG-CLEAN.conf)
 DNSCAT_REVISION=$(sed -n "s/^# DNSCATREV=//p" catalogs/dns-8.8-FULL-CONFIG-CLEAN.conf)
-CFG_DIR="$tmp/config"; DNS_CATALOG="$CFG_DIR/catalog"; CONFIG_FILE="$CFG_DIR/manager.conf"; TEST_RESULTS="$tmp/results"
-PERSIST_STATE_DIR="$tmp/persist"; DNS_CHECK_STAMP_DIR="$tmp/checks"; mkdir -p "$CFG_DIR" "$PERSIST_STATE_DIR" "$DNS_CHECK_STAMP_DIR"
+# Exercise the CLI layout without LuCI-only PERSIST_STATE_DIR.
+BASE_DIR="$tmp/dns-manager"; CFG_DIR="$BASE_DIR/config"
+DNS_CATALOG="$CFG_DIR/catalog"; CONFIG_FILE="$CFG_DIR/manager.conf"
+TEST_RESULTS="$tmp/results"; DNS_CHECK_STAMP_DIR="$tmp/checks"
+mkdir -p "$CFG_DIR" "$BASE_DIR/state" "$DNS_CHECK_STAMP_DIR"
 catalog_download() { cp catalogs/dns-8.8-FULL-CONFIG-CLEAN.conf "$1"; }
 log_msg() { :; }; err_msg() { :; }
 cp catalogs/dns-8.7-RU-NOSOCIAL.conf "$DNS_CATALOG"
@@ -28,7 +31,7 @@ retired="quic_best mafioznik mafioznik_xyz magicdns oszx meatdns mullvad_family 
 for id in $retired; do
     printf "%s|clean|doh|Old DNS|https://%s.example/dns-query|any|old\n" "$id" "$id" >> "$DNS_CATALOG"
 done
-for f in "$TEST_RESULTS" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
+for f in "$TEST_RESULTS" "$BASE_DIR/state/dns-test-results.conf"; do
     printf '%s\n' 'bebas_unfiltered|stale' 'libredns_ads|stale' 'opendns_standard|stale' 'opendns_family|stale' 'dns_pub|stale' 'cloudflare_clean|keep' > "$f"
     for id in $retired; do printf "%s|stale\n" "$id" >> "$f"; done
 done
@@ -58,7 +61,7 @@ awk -F'|' '
 cmp "$CONFIG_FILE" "$tmp/before"
 grep -q '^bebas_unfiltered|clean|[^|]*|[^|]*|https://unfiltered.dns.bebasid.com/dns-query|' "$DNS_CATALOG"
 grep -q '^libredns_ads|adblock|[^|]*|[^|]*|https://doh.libredns.gr/noads|' "$DNS_CATALOG"
-for f in "$TEST_RESULTS" "$PERSIST_STATE_DIR/dns-test-results.conf"; do
+for f in "$TEST_RESULTS" "$BASE_DIR/state/dns-test-results.conf"; do
     [ "$(cat "$f")" = 'cloudflare_clean|keep' ]
 done
 [ ! -e "$DNS_CHECK_STAMP_DIR/bebas_unfiltered" ]
