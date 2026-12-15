@@ -1,6 +1,6 @@
 #!/bin/sh
-# No network, root, UCI, or real init services. Simulate failures after the
-# pool has changed and exercise the real DHCP helper and metadata publisher.
+# No network, root, or real init services. UCI is mocked by default.
+# Exercise the real DHCP helper and metadata publisher after changing the pool.
 set -eu
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 lab=$(mktemp -d)
@@ -11,6 +11,7 @@ export DNS_MANAGER_DNSCRYPT_CONFIG="$lab/toml" DNS_MANAGER_DNSCRYPT_INIT="$lab/i
 export DNS_MANAGER_DNSCRYPT_DNSMASQ_APPLY="$root/libexec/dns-manager-dnscrypt-dnsmasq.sh"
 export DNS_MANAGER_DNSCRYPT_POOL_APPLY="$lab/pool"
 export DNS_MANAGER_PROTOCOL=mixed DNS_MANAGER_LB_STRATEGY=wp2 DNS_MANAGER_AUTO_CATALOG=0
+native_uci=$(command -v uci || :)
 PATH="$lab:$PATH"; export PATH
 cat > "$lab/uci" <<'UCI'
 #!/bin/sh
@@ -25,24 +26,51 @@ if [ "$1" != -c ]; then
     exit 0
 fi
 f="$2/dmdhcp"
-[ "$3" = -P ] && [ "$4" = "$2/delta" ] || exit 1
+[ "$3" = -t ] || { echo "$*" >>"$lab/unexpected"; exit 1; }
+saved="$4/dmdhcp"
+case "$4" in
+    "$2/delta") mode=stage ;;
+    "$2/readback") mode=readback ;;
+    *) echo "$*" >>"$lab/unexpected"; exit 1 ;;
+esac
+[ -d "$4" ] || exit 1
 shift 4
 if [ "$1" = -q ]; then shift; fi
+if [ "$mode" = readback ]; then
+    # In a fresh UCI context, only the persisted config is visible.
+    [ "$1" = get ] && [ ! -e "$saved" ] || exit 1
+    visible=$f
+else
+    [ -f "$saved" ] || cp "$f" "$saved"
+    visible=$saved
+fi
 case "$1" in
     get)
         case "$2" in
             'dmdhcp.@dnsmasq[0]') echo dnsmasq ;;
-            *) key=${2##*.}; grep "^$key=" "$f" | cut -d= -f2- ;;
+            *) key=${2##*.}; grep "^$key=" "$visible" >/dev/null || exit 1
+               sed -n "s/^$key=//p" "$visible" | paste -sd ' ' - ;;
         esac;;
     delete)
         key=${2##*.}
-        sed "/^$key=/d" "$f" > "$f.tmp"; mv "$f.tmp" "$f";;
-    set|add_list) printf '%s\n' "${2#*].}" >> "$f";;
+        sed "/^$key=/d" "$visible" > "$visible.tmp"; mv "$visible.tmp" "$visible";;
+    set|add_list) printf '%s\n' "${2#*].}" >> "$visible";;
     commit)
         [ "$2" = dmdhcp ] || exit 1
         if [ -e "$lab/edit" ]; then echo 'external' >> "$lab/dhcp"; fi
         if [ -e "$lab/late" ]; then echo 'pending' > "$lab/delta"; fi
-        [ ! -e "$lab/no-space" ];;
+        [ ! -e "$lab/no-space" ] || exit 1
+        # Simulate a UCI success status despite absent/incomplete disk writes.
+        if [ -e "$lab/not-written" ]; then exit 0; fi
+        for key in server noresolv localuse cachesize; do
+            if [ -e "$lab/bad-$key" ]; then
+                sed "/^$key=/d" "$visible" > "$f"
+                grep "^$key=" "$lab/baseline" >> "$f"
+                exit 0
+            fi
+        done
+        cp "$visible" "$f"
+        rm "$saved";;
     *) exit 1;;
 esac
 UCI
@@ -83,10 +111,10 @@ local_dns_query_ok() {
 }
 STATE_FILE="$lab/profile"
 state_tmp="$lab/state.tmp"
-printf '%s\n' 'noresolv=1' 'server=127.0.0.1#5454' 'server=/example.org/192.0.2.1' 'cachesize=1200' 'other=preserved' > "$lab/baseline"
+printf '%s\n' 'noresolv=0' 'localuse=0' 'server=127.0.0.1#5454' 'server=/example.org/192.0.2.1' 'cachesize=1200' 'other=preserved' > "$lab/baseline"
 touch "$lab/running" "$lab/enabled"
 apply_profile() { dnscrypt_apply_profile_pool clean 5053 1.1.1.1 publish; }
-for fail in pending late edit no-space restart-fail dns-fail enable-fail state-fail; do
+for fail in pending late edit no-space not-written bad-server bad-noresolv bad-localuse bad-cachesize restart-fail dns-fail enable-fail state-fail; do
     cp "$lab/baseline" "$lab/dhcp"
     echo previous > "$lab/toml"; echo original > "$STATE_FILE"; : > "$lab/delta"; : > "$lab/messages"
     touch "$lab/$fail"
@@ -104,6 +132,7 @@ for fail in pending late edit no-space restart-fail dns-fail enable-fail state-f
     fi
     case "$fail" in
         pending|late) [ "$(cat "$lab/delta")" = pending ] || exit 1;;
+        not-written|bad-*) ! grep -q '^restart$' "$lab/messages" || exit 1;;
         restart-fail) [ "$(grep -c '^restart$' "$lab/messages")" -eq 2 ] || exit 1;;
         state-fail) [ ! -e "$lab/enabled" ] || exit 1;;
     esac
@@ -120,3 +149,47 @@ grep -Fxq 'profile=clean' "$STATE_FILE"
 grep -Fxq 'server=one|https://one.example/dns-query' "$STATE_FILE"
 [ -z "$(find "$lab" -name 'dnscrypt-route.*' -o -name '.dnscrypt-previous.*')" ] || exit 1
 echo 'PASS: DNSCrypt publishes only the confirmed profile'
+
+# Opt-in smoke test for real libuci (e.g. on OpenWrt). All paths are private
+# and "service" above is fake, so this never changes the running DHCP/DNS.
+if [ "${DNS_MANAGER_TEST_REAL_UCI:-0}" = 1 ]; then
+    [ -n "$native_uci" ] || { echo 'DNS_MANAGER_TEST_REAL_UCI=1 requires uci' >&2; exit 1; }
+    mv "$lab/uci" "$lab/fake-uci"
+    mkdir "$lab/native" "$lab/native-tx" "$lab/native-clean-tx" "$lab/native-reader" "$lab/native-reader-delta"
+    DNS_MANAGER_DHCP_FILE="$lab/native/dhcp"
+    DNS_MANAGER_DHCP_DELTA="$lab/native-delta"
+    export DNS_MANAGER_DNSCRYPT_DHCP_TX="$lab/native-tx" DNS_MANAGER_IGNORE_REGIONAL=1
+    cat > "$DNS_MANAGER_DHCP_FILE" <<'CONFIG'
+config dnsmasq
+    option noresolv '0'
+    option localuse '0'
+    option cachesize '1200'
+    list server '127.0.0.1#5454'
+    list server '/example.org/192.0.2.1'
+config dhcp 'lan'
+    option interface 'lan'
+CONFIG
+    cp "$DNS_MANAGER_DHCP_FILE" "$lab/native-before"
+    native_get() { "$native_uci" -c "$lab/native-reader" -t "$lab/native-reader-delta" -q get "dmdhcp.$1"; }
+    before_service=$(grep -c '^restart$' "$lab/messages")
+    sh "$DNS_MANAGER_DNSCRYPT_DNSMASQ_APPLY" 5053
+    cp "$DNS_MANAGER_DHCP_FILE" "$lab/native-reader/dmdhcp"
+    [ "$(native_get '@dnsmasq[0].server')" = '127.0.0.1#5053' ]
+    [ "$(native_get '@dnsmasq[0].noresolv')" = 1 ]
+    [ "$(native_get '@dnsmasq[0].localuse')" = 1 ]
+    [ "$(native_get '@dnsmasq[0].cachesize')" = 0 ]
+    [ "$(native_get 'lan.interface')" = lan ]
+    sh "$DNS_MANAGER_DNSCRYPT_DNSMASQ_APPLY" rollback 5053
+    cmp "$DNS_MANAGER_DHCP_FILE" "$lab/native-before"
+    DNS_MANAGER_DNSCRYPT_DHCP_TX="$lab/native-clean-tx"
+    sh "$DNS_MANAGER_DNSCRYPT_DNSMASQ_APPLY" clean 5053
+    cp "$DNS_MANAGER_DHCP_FILE" "$lab/native-reader/dmdhcp"
+    for key in server noresolv localuse cachesize; do
+        if native_get "@dnsmasq[0].$key" >/dev/null; then exit 1; fi
+    done
+    [ "$(native_get 'lan.interface')" = lan ]
+    sh "$DNS_MANAGER_DNSCRYPT_DNSMASQ_APPLY" rollback 5053
+    cmp "$DNS_MANAGER_DHCP_FILE" "$lab/native-before"
+    [ "$(grep -c '^restart$' "$lab/messages")" -eq "$((before_service+4))" ]
+    echo 'PASS: native UCI committed isolated apply/clean and restored exact input bytes'
+fi
