@@ -24,6 +24,7 @@ changed=0
 success=0
 install_error=''
 snapshot=''
+switch_manager_tmp=''
 switch_new_init=''
 switch_reason='Не удалось завершить настройку DNS-движка.'
 switch_outcome=''
@@ -120,8 +121,8 @@ switch_restore_previous() {
 }
 cleanup() {
     trap - EXIT HUP INT TERM
-    if [ "$target" = dnsproxy ]; then
-        if command -v dp_clean >/dev/null; then dp_clean; else rm -f "$job_dir/dnsproxy.request"; fi
+    if [ "$target" = dnsproxy ] && [ "$locked" = 1 ]; then
+        if command -v dp_clean >/dev/null; then dp_clean || :; else rm -f "$job_dir/dnsproxy.request" || :; fi
     fi
     if [ "$success" != 1 ]; then
         [ -z "$install_error" ] || switch_reason="$install_error"
@@ -142,6 +143,10 @@ cleanup() {
     fi
     printf 'finished=%s\n' "$(date +%s)" >> "$job_dir/state"
     [ -z "$snapshot" ] || rm -rf "$snapshot"
+    case "$switch_manager_tmp" in
+        "/tmp/dnsmgr.$$"|"/tmp/dnsmgr.$$-"*)
+            rm -rf "$switch_manager_tmp" 2>/dev/null || : ;;
+    esac
     [ "$locked" != 1 ] || release_mutation_lock
     if [ "$success" = 1 ]; then printf '__DONE__ 0\n'; else printf '__DONE__ 1\n'; fi
 }
@@ -190,16 +195,19 @@ trap 'exit 1' HUP INT TERM
 src=$(mktemp "$runtime/engine-manager.XXXXXX") || exit 1
 if ! sed '/^case "${1:-}" in$/,$d' "$manager" > "$src"; then rm -f "$src"; exit 1; fi
 source_rc=0
+TMP_DIR=
 . "$src" || source_rc=$?
+switch_manager_tmp=${TMP_DIR:-}
 # The manager installs its own traps when sourced; keep the switch cleanup.
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 rm -f "$src"
 [ "$source_rc" -eq 0 ] || exit 1
-preflight_readonly >/dev/null 2>&1 && init_dirs >/dev/null 2>&1 && load_config >/dev/null 2>&1 || exit 1
+preflight_readonly >/dev/null 2>&1 && init_dirs >/dev/null 2>&1 || exit 1
 command -v local_dns_query_ok >/dev/null 2>&1 || { echo 'DNS Manager не может проверить ответ локального DNS.'; exit 1; }
 acquire_mutation_lock || { switch_reason='Другая операция DNS Manager уже выполняется.'; exit 1; }
 locked=1
+load_config >/dev/null 2>&1 || { switch_reason='Не удалось прочитать текущие настройки DNS Manager.'; exit 1; }
 if [ "$target" = dnsproxy ]; then
     package=dnsproxy; executable=/usr/bin/dnsproxy
     . "$helpers/dns-manager-dnsproxy.sh" || exit 1

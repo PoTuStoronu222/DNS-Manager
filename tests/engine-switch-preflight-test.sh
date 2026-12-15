@@ -4,11 +4,19 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin" "$tmp/helpers"
 cat > "$tmp/manager" <<'MOCK_MANAGER'
+TMP_DIR="$(mktemp -d "/tmp/dnsmgr.$$-XXXXXX")" || return 1
+printf '%s\n' "$TMP_DIR" > "$AUDIT_CASE/manager-scratch"
 preflight_readonly() { return 0; }
 init_dirs() { return 0; }
-load_config() { return 0; }
+load_config() {
+    [ "$(cat "$AUDIT_CASE/live-config")" = newest ] || return 1
+    touch "$AUDIT_CASE/manager-loaded"
+}
 local_dns_query_ok() { return 1; }
-acquire_mutation_lock() { return 0; }
+acquire_mutation_lock() {
+    [ "${BLOCK_LOCK:-0}" = 0 ] || return 1
+    printf '%s\n' newest > "$AUDIT_CASE/live-config"
+}
 release_mutation_lock() { return 0; }
 MOCK_MANAGER
 cat > "$tmp/bin/uci" <<'MOCK_UCI'
@@ -57,6 +65,7 @@ for engine in https-dns-proxy dnscrypt-proxy2; do
         if sh "$tmp/switch" "$engine"; then
             echo "unexpected successful engine switch" >&2; exit 1
         fi
+        [ -f "$AUDIT_CASE/manager-loaded" ] && [ ! -e "$(cat "$AUDIT_CASE/manager-scratch")" ]
         output="$DNS_MANAGER_DNSCRYPT_RUNTIME_DIR/jobs/engine/output"
         if [ "$package" = none ]; then
             [ -e "$AUDIT_CASE/reached-watchdog" ] && [ -e "$AUDIT_CASE/snapshot" ] &&
@@ -87,7 +96,14 @@ AUDIT_CASE="$tmp/setup-offline"; DNS_MANAGER_DNSCRYPT_RUNTIME_DIR="$AUDIT_CASE/r
 export AUDIT_CASE DNS_MANAGER_DNSCRYPT_RUNTIME_DIR DNS_MANAGER_DNSCRYPT_CONFIG_DIR
 if BLOCK_PROBE=1 sh "$tmp/switch" https-dns-proxy setup; then exit 1; fi
 [ ! -e "$AUDIT_CASE/probed" ] && [ -e "$AUDIT_CASE/snapshot" ] && [ -e "$AUDIT_CASE/reached-watchdog" ]
-printf 'OK: engine switches reject staged changes before resetting DNS\n'
+AUDIT_CASE="$tmp/busy-lock"; DNS_MANAGER_DNSCRYPT_RUNTIME_DIR="$AUDIT_CASE/run"; DNS_MANAGER_DNSCRYPT_CONFIG_DIR="$AUDIT_CASE/config"
+export AUDIT_CASE DNS_MANAGER_DNSCRYPT_RUNTIME_DIR DNS_MANAGER_DNSCRYPT_CONFIG_DIR
+mkdir -p "$DNS_MANAGER_DNSCRYPT_RUNTIME_DIR/jobs/engine"
+printf '%s\n' owned-by-active-job > "$DNS_MANAGER_DNSCRYPT_RUNTIME_DIR/jobs/engine/dnsproxy.request"
+if BLOCK_LOCK=1 sh "$tmp/switch" dnsproxy verify; then exit 1; fi
+[ ! -e "$AUDIT_CASE/manager-loaded" ] && [ ! -e "$(cat "$AUDIT_CASE/manager-scratch")" ]
+[ "$(cat "$DNS_MANAGER_DNSCRYPT_RUNTIME_DIR/jobs/engine/dnsproxy.request")" = owned-by-active-job ]
+printf 'OK: engine switch locks before reading and cleans only its own scratch state\n'
 
 # Read-only probe on the exact script: no routers or services involved.
 body="$tmp/verify.sh"
