@@ -1135,6 +1135,8 @@ chmod 0755 "$STEER_INIT"
 cat > "$tmp/bin/nft" <<'EOF_NFT'
 #!/bin/sh
 case "$*" in
+    '-t --version') exit 0 ;;
+    '-a list ruleset') exit 1 ;;
     *"list chain inet steer prerouting_dns"*) grep -q 'table inet steer' "$NFT_FIXTURE" || exit 1 ;;
 esac
 cat "$NFT_FIXTURE"
@@ -1148,6 +1150,7 @@ EOF_PGREP
 chmod 0755 "$tmp/bin/pgrep"
 
 awk '
+    /^nft_list_metadata\(\) \{/,/^}/ { print }
     /^detect_steer_dns_path\(\) \{/ { capture=1 }
     capture { print }
     capture && /^}$/ { exit }
@@ -1204,6 +1207,7 @@ detect_steer_dns_path || fail "fw3 Steer detector returned error"
 ok "Steer runtime/dns-path detection"
 
 awk '
+    /^nft_list_metadata\(\) \{/,/^}/ { print }
     /^detect_steer_dns_runtime\(\) \{/ { capture=1 }
     capture { print }
     capture && /^}$/ { exit }

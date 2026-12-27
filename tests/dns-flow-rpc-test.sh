@@ -280,7 +280,7 @@ echo 'Stock dnsmasq eviction counter: OK'
 
 # Network's explicit path check reports actual sockets and active redirect rules,
 # never attributing a random rule to a package based on process names.
-awk '/^dns_port_path_json\(\) \{/,/^}/' dns-manager-luci.sh > "$tmp/port53"
+awk '/^nft_list_metadata\(\) \{/,/^}/; /^dns_port_path_json\(\) \{/,/^}/' dns-manager-luci.sh > "$tmp/port53"
 . "$tmp/port53"
 netstat(){
     cat <<'SOCKETS'
@@ -290,6 +290,11 @@ udp 0 0 0.0.0.0:5354 0.0.0.0:* 1000/other
 SOCKETS
 }
 nft(){
+    case "$*" in
+        '-t --version') return 0 ;;
+        '-t list ruleset') ;;
+        *) return 1 ;;
+    esac
     cat <<'RULES'
 table inet steer {
     chain prerouting_dns {

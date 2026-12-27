@@ -1526,6 +1526,11 @@ firewall_ref_matches_zone() {
     _ename="$(firewall_zone_name "$_expected" 2>/dev/null)"
     [ -n "$_aname" ] && [ -n "$_ename" ] && [ "$_aname" = "$_ename" ]
 }
+# Only for checks that need rules and handles, never named set/map elements.
+nft_list_metadata() {
+    if nft -t --version >/dev/null 2>&1; then set -- -t "$@"; fi
+    nft "$@"
+}
 detect_firewall_backend() {
     SYS_FW="unknown"
     FIREWALL_BACKEND="unknown"
@@ -1541,7 +1546,7 @@ detect_firewall_backend() {
     # Detect the backend that is actually loaded before falling back to which
     # binary is installed. This avoids preferring fw4 merely because a helper
     # binary happens to exist on a customized image.
-    if [ "$_has_fw4" = 1 ] && command -v nft >/dev/null 2>&1 && nft list table inet fw4 >/dev/null 2>&1; then
+    if [ "$_has_fw4" = 1 ] && command -v nft >/dev/null 2>&1 && nft_list_metadata list table inet fw4 >/dev/null 2>&1; then
         SYS_FW="fw4"
         FIREWALL_BACKEND="fw4"
         FIREWALL_DETECT_SOURCE="runtime"
@@ -1743,7 +1748,7 @@ dns_path_conflict_nft() {
     : > "$_out" || return 1
     _lan_dev="$(uci -q get network.lan.device 2>/dev/null)"
     _lan_if="$(uci -q get network.lan.ifname 2>/dev/null)"
-    nft -a list ruleset 2>/dev/null | awk -v ld="$_lan_dev" -v li="$_lan_if" '
+    nft_list_metadata -a list ruleset 2>/dev/null | awk -v ld="$_lan_dev" -v li="$_lan_if" '
         function lan_iif(line) {
             if (line ~ /iifname[[:space:]]+"br-lan"/) return 1
             if (ld != "" && index(line,"iifname \"" ld "\"")>0) return 1
@@ -1907,7 +1912,7 @@ detect_steer_dns_path() {
             # Only accept an actual LAN ingress rule. A random WAN/other-zone
             # 53 -> 5300 redirect must never make DNS Manager treat Steer as
             # the active DNS owner.
-            nft -a list ruleset 2>/dev/null | awk -v ld="$_lan_dev" -v li="$_lan_if" '
+            nft_list_metadata -a list ruleset 2>/dev/null | awk -v ld="$_lan_dev" -v li="$_lan_if" '
                 /dport[[:space:]]+53/ && /5300/ && /(redirect[[:space:]]+to|dnat[[:space:]]+to)/ {
                     ok=0
                     if ($0 ~ /iifname[[:space:]]+"br-lan"/) ok=1
@@ -2273,7 +2278,7 @@ disc_firewall() {
     [ "$(uci -q get firewall.@defaults[0].flow_offloading 2>/dev/null)" = 1 ] && FLOW_OFFLOAD="yes" || FLOW_OFFLOAD="no"
     NFT_ACTIVE="no"
     IPTABLES_ACTIVE="no"
-    if [ "$SYS_FW" = fw4 ] && command -v nft >/dev/null 2>&1 && nft list ruleset >/dev/null 2>&1; then
+    if [ "$SYS_FW" = fw4 ] && command -v nft >/dev/null 2>&1 && nft_list_metadata list ruleset >/dev/null 2>&1; then
         NFT_ACTIVE="yes"
     elif [ "$SYS_FW" = fw3 ]; then
         IPTABLES_ACTIVE="yes"
