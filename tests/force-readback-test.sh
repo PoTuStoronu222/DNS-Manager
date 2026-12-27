@@ -2,6 +2,31 @@
 set -eu
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
+# The CLI and generated RPC backend run independently. Check both implementations.
+for script in dns-manager.sh dns-manager-luci.sh; do (
+    sed -n '/^nft_list_metadata() {/,/^}/p' "$script" > "$tmp/list.sh"
+    . "$tmp/list.sh"
+    nft() {
+        echo "$*" >> "$tmp/calls"
+        case "$*" in
+            '-t --version') [ "$mode" != legacy ] ;;
+            '-t -a list ruleset')
+                case "$mode" in legacy) return 1 ;; error) return 42 ;; esac
+                echo rules ;;
+            '-a list ruleset') echo rules ;;
+            *) return 1 ;;
+        esac
+    }
+    for mode in modern legacy error; do
+        : > "$tmp/calls"
+        rc=0
+        nft_list_metadata -a list ruleset > "$tmp/out" || rc=$?
+        case "$mode:$rc:$(wc -l < "$tmp/calls" | tr -d ' '):$(cat "$tmp/out")" in
+            modern:0:1:rules|legacy:0:3:rules|error:42:2:) ;;
+            *) echo "FAIL: $script nft $mode (rc=$rc)" >&2; cat "$tmp/calls" >&2; exit 1 ;;
+        esac
+    done
+); done
 sed -n '/^force_readback_json() {/,/^}/p' dns-manager-luci.sh > "$tmp/readback.sh"
 cat > "$tmp/run.sh" <<'EOF'
 #!/bin/sh
@@ -50,6 +75,7 @@ nft() {
             if [ "$scenario" != steer ]; then
                 printf '%s\n' 'table inet custom {' ' chain dns {' '  iifname "br-lan" udp dport 53 redirect to :5353' ' }' '}'
             fi ;;
+        *) return 1 ;;
     esac
 }
 STEER_DNS_ACTIVE=1

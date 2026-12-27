@@ -1136,8 +1136,9 @@ cat > "$tmp/bin/nft" <<'EOF_NFT'
 #!/bin/sh
 case "$*" in
     '-t --version') exit 0 ;;
-    '-a list ruleset') exit 1 ;;
-    *"list chain inet steer prerouting_dns"*) grep -q 'table inet steer' "$NFT_FIXTURE" || exit 1 ;;
+    '-t -a list ruleset') ;;
+    '-a list chain inet steer prerouting_dns') grep -q 'table inet steer' "$NFT_FIXTURE" || exit 1 ;;
+    *) exit 1 ;;
 esac
 cat "$NFT_FIXTURE"
 EOF_NFT
@@ -1454,7 +1455,7 @@ ok "forced-DNS is observed without recovery; watchdog uses one cron pass"
     set -eu
     FORCE_FN="$tmp/forced_dns_runtime_fn.sh"
     : > "$FORCE_FN"
-    for _fn in dns_path_conflict_nft dns_path_conflict_iptables detect_steer_dns_path dns_manager_force_port detect_forced_dns_path; do
+    for _fn in nft_list_metadata dns_path_conflict_nft dns_path_conflict_iptables detect_steer_dns_path dns_manager_force_port detect_forced_dns_path; do
         awk -v f="$_fn" '$0 ~ ("^" f "\\(\\) \\{") { capture=1 } capture { print } capture && /^}$/ { exit }' dns-manager.sh >> "$FORCE_FN"
     done
     sed 's#/etc/init.d/steer#"$STEER_INIT"#g' "$FORCE_FN" > "$tmp/forced_dns_runtime_source.sh"

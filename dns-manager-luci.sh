@@ -3881,7 +3881,11 @@ runtime_zapret_running() {
 }
 # Only for checks that need rules and handles, never named set/map elements.
 nft_list_metadata() {
-    if nft -t --version >/dev/null 2>&1; then set -- -t "$@"; fi
+    local rc
+    nft -t "$@" 2>/dev/null && return 0
+    rc=$?
+    # Probe only on failure. Never retry a failed read on a terse-capable build.
+    if [ "$rc" -ge 126 ] || nft -t --version >/dev/null 2>&1; then return "$rc"; fi
     nft "$@"
 }
 detect_runtime_force_state() {
