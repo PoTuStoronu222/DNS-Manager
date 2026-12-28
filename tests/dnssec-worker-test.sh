@@ -3,6 +3,8 @@ set -eu
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 awk '/^test_one_dns\(\) \{/,/^test_dns_catalog\(\) \(/' dns-manager.sh | sed '$d' > "$tmp/worker"
+awk '/^doh_host_is_literal\(\) \{/,/^}/; /^doh_curl_for_ip\(\) \{/,/^}/' dns-manager.sh > "$tmp/helpers"
+. "$tmp/helpers"
 . "$tmp/worker"
 TMP_DIR="$tmp"; DNSSEC_SCREEN_DIR="$tmp/screen"; mkdir "$DNSSEC_SCREEN_DIR"; HAS_DIG=no; BOOTSTRAP_DNS=1.1.1.1
 normalize_url() { printf '%s' "$1"; }

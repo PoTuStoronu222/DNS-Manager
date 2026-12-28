@@ -2,3 +2,4 @@
 *.js text eol=lf
 *.py text eol=lf
 *.conf text eol=lf
+*.init text eol=lf

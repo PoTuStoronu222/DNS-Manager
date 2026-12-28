@@ -4,11 +4,20 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin" "$tmp/helpers"
 cat > "$tmp/manager" <<'MOCK_MANAGER'
+TMP_DIR="$(mktemp -d "/tmp/dnsmgr.$$-XXXXXX")" || return 1
+printf '%s\n' "$TMP_DIR" > "$AUDIT_CASE/manager-scratch"
 preflight_readonly() { return 0; }
 init_dirs() { return 0; }
-load_config() { return 0; }
+load_config() {
+    [ "$(cat "$AUDIT_CASE/live-config")" = newest ] || return 1
+    touch "$AUDIT_CASE/manager-loaded"
+}
 local_dns_query_ok() { return 1; }
-acquire_mutation_lock() { return 0; }
+local_dns_pair_ok() { return 1; }
+acquire_mutation_lock() {
+    [ "${BLOCK_LOCK:-0}" = 0 ] || return 1
+    printf '%s\n' newest > "$AUDIT_CASE/live-config"
+}
 release_mutation_lock() { return 0; }
 MOCK_MANAGER
 cat > "$tmp/bin/uci" <<'MOCK_UCI'
@@ -57,6 +66,7 @@ for engine in https-dns-proxy dnscrypt-proxy2; do
         if sh "$tmp/switch" "$engine"; then
             echo "unexpected successful engine switch" >&2; exit 1
         fi
+        [ -f "$AUDIT_CASE/manager-loaded" ] && [ ! -e "$(cat "$AUDIT_CASE/manager-scratch")" ]
         output="$DNS_MANAGER_DNSCRYPT_RUNTIME_DIR/jobs/engine/output"
         if [ "$package" = none ]; then
             [ -e "$AUDIT_CASE/reached-watchdog" ] && [ -e "$AUDIT_CASE/snapshot" ] &&
@@ -87,7 +97,14 @@ AUDIT_CASE="$tmp/setup-offline"; DNS_MANAGER_DNSCRYPT_RUNTIME_DIR="$AUDIT_CASE/r
 export AUDIT_CASE DNS_MANAGER_DNSCRYPT_RUNTIME_DIR DNS_MANAGER_DNSCRYPT_CONFIG_DIR
 if BLOCK_PROBE=1 sh "$tmp/switch" https-dns-proxy setup; then exit 1; fi
 [ ! -e "$AUDIT_CASE/probed" ] && [ -e "$AUDIT_CASE/snapshot" ] && [ -e "$AUDIT_CASE/reached-watchdog" ]
-printf 'OK: engine switches reject staged changes before resetting DNS\n'
+AUDIT_CASE="$tmp/busy-lock"; DNS_MANAGER_DNSCRYPT_RUNTIME_DIR="$AUDIT_CASE/run"; DNS_MANAGER_DNSCRYPT_CONFIG_DIR="$AUDIT_CASE/config"
+export AUDIT_CASE DNS_MANAGER_DNSCRYPT_RUNTIME_DIR DNS_MANAGER_DNSCRYPT_CONFIG_DIR
+mkdir -p "$DNS_MANAGER_DNSCRYPT_RUNTIME_DIR/jobs/engine"
+printf '%s\n' owned-by-active-job > "$DNS_MANAGER_DNSCRYPT_RUNTIME_DIR/jobs/engine/dnsproxy.request"
+if BLOCK_LOCK=1 sh "$tmp/switch" dnsproxy verify; then exit 1; fi
+[ ! -e "$AUDIT_CASE/manager-loaded" ] && [ ! -e "$(cat "$AUDIT_CASE/manager-scratch")" ]
+[ "$(cat "$DNS_MANAGER_DNSCRYPT_RUNTIME_DIR/jobs/engine/dnsproxy.request")" = owned-by-active-job ]
+printf 'OK: engine switch locks before reading and cleans only its own scratch state\n'
 
 # Read-only probe on the exact script: no routers or services involved.
 body="$tmp/verify.sh"
@@ -99,6 +116,7 @@ local_dns_query_ok() {
     printf '%s\n' "$1" >> "$tmp/queries"
     case " $answers " in *" $1 "*) return 0;; *) return 1;; esac
 }
+local_dns_pair_ok() { local_dns_query_ok "$@"; }
 check_probes() {
     expect=$1; answers=$2; sequence=$3; shift 3
     : > "$tmp/queries"
@@ -157,3 +175,27 @@ runtime="$tmp"
     if DNS_HEADER='18 52 1 128 0 1 0 1 0 0 0 0' switch_probe_upstreams; then exit 1; fi
 )
 echo 'OK: BusyBox hexdump validates positive DNS answers without od'
+
+# Verify real transport selection and reject misleading answers without WAN.
+(
+    awk '/^local_dns_pair_ok\(\) \{/ {p=1} p{print} p&&/^}$/ {exit}' dns-manager.sh > "$tmp/pair"
+    . "$tmp/pair"
+    sleep(){ :; }
+    dig(){
+        case " $* " in
+            *" +notcp +ignore "*) echo udp >> "$tmp/probes";;
+            *" +tcp +ignore "*) echo tcp >> "$tmp/probes"; [ "$fault" != tcp ] || return 1;;
+            *) return 1;;
+        esac
+        [ "$fault" != tc ] || echo ';; flags: qr tc rd; QUERY: 1'
+        echo ';; status: NOERROR,'
+        echo 'example.com. 42 IN A 192.0.2.7'
+    }
+    fault=none
+    local_dns_pair_ok 53 example.com
+    [ "$(paste -sd' ' "$tmp/probes")" = 'udp tcp' ]
+    for fault in tcp tc; do
+        if local_dns_pair_ok 53 example.com; then exit 1; fi
+    done
+)
+echo 'OK: explicit router UDP/TCP, no fallback on truncated replies'
