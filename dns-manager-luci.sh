@@ -3879,6 +3879,15 @@ runtime_lan_input_match() {
 runtime_zapret_running() {
     ps w 2>/dev/null | grep -Eq '[z]ms([[:space:]]|/)|[z]apret([[:space:]]|/)|[z]apret2([[:space:]]|/)|[z]aproxy2([[:space:]]|/)'
 }
+# Only for checks that need rules and handles, never named set/map elements.
+nft_list_metadata() {
+    local rc
+    nft -t "$@" 2>/dev/null && return 0
+    rc=$?
+    # Probe only on failure. Never retry a failed read on a terse-capable build.
+    if [ "$rc" -ge 126 ] || nft -t --version >/dev/null 2>&1; then return "$rc"; fi
+    nft "$@"
+}
 detect_runtime_force_state() {
     FORCE_RUNTIME_ACTIVE=0
     FORCE_RUNTIME_EXTERNAL=0
@@ -3905,8 +3914,8 @@ detect_runtime_force_state() {
         FORCE_RUNTIME_TARGETS="$FORCE_RUNTIME_TARGETS $_dp"
         [ "$_manager_force" = 1 ] || _external=1
     done
-    if command -v nft >/dev/null 2>&1 && nft list table inet fw4 >/dev/null 2>&1; then
-        _rt="$(nft -a list ruleset 2>/dev/null || true)"
+    if command -v nft >/dev/null 2>&1 && nft_list_metadata list table inet fw4 >/dev/null 2>&1; then
+        _rt="$(nft_list_metadata -a list ruleset 2>/dev/null || true)"
         _nft_ports="$(printf '%s\n' "$_rt" | awk -v ld="$_lan_dev" -v li="$_lan_if" -v steer="${STEER_DNS_ACTIVE:-0}" -v manager="$_manager_force" '
             /^table / { steer_table=($2=="inet" && $3=="steer"); manager_table=($2=="inet" && $3=="fw4") }
             (steer==1 && steer_table) || (manager==1 && manager_table) { next }
@@ -4199,7 +4208,7 @@ detect_steer_dns_runtime() {
         STEER_DNS_SOURCE="Steer"
         return 0
     fi
-    if command -v nft >/dev/null 2>&1 && nft -a list ruleset 2>/dev/null | awk -v ld="$_lan_dev" -v li="$_lan_if" '
+    if command -v nft >/dev/null 2>&1 && nft_list_metadata -a list ruleset 2>/dev/null | awk -v ld="$_lan_dev" -v li="$_lan_if" '
         /dport[[:space:]]+53/ && /5300/ && /(redirect[[:space:]]+to|dnat[[:space:]]+to)/ {
             ok=0
             if ($0 ~ /iifname[[:space:]]+"br-lan"/) ok=1
@@ -4513,7 +4522,7 @@ $listeners
 EOF_PORT53_LISTEN
         printf ']'
     fi
-    if rules="$(nft list ruleset 2>/dev/null)"; then
+    if rules="$(nft_list_metadata list ruleset 2>/dev/null)"; then
         printf ',"dns53_redirects":['
         # Identify a service only when the active table/chain or a Manager-owned
         # rule label establishes it. A running process is not proof of ownership.
