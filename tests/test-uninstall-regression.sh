@@ -31,6 +31,9 @@ ok "Uninstall restores owned DNS state before removing Manager files"
 
 # Exercise retry behavior with temporary paths; no router paths are touched.
 . "$WORK/uninstall.sh"
+extract_function native_catalog_quiesce "$WORK/catalog-quiesce.sh" || fail "cannot extract catalogue quiesce"
+. "$WORK/catalog-quiesce.sh"
+export DNS_MANAGER_DNSCRYPT_INSTALL_DIR="$WORK/no-production-assets" DNS_MANAGER_DNSCRYPT_CONFIG_DIR="$WORK/no-production-config"
 C_YELLOW= C_NC= C_GREEN= C_BOLD=
 clear_screen() { :; }
 menu_header() { :; }
@@ -571,7 +574,7 @@ ok "unused proxy package installed by Manager is removed"
 
 # If the cached companion installer is missing, uninstall the known LuCI
 # namespace from its installed marker and fixed paths. Repeating removal is safe.
-for _fn in luci_companion_remove_fallback luci_companion_remove; do
+for _fn in native_catalog_quiesce luci_companion_remove_fallback luci_companion_remove; do
     awk -v fn="$_fn" '$0 == fn "() {" {capture=1} capture {print} capture && /^}$/ {exit}' "$ROOT/dns-manager.sh" >> "$WORK/luci-remove-functions.sh"
 done
 [ -s "$WORK/luci-remove-functions.sh" ] || fail "cannot extract LuCI removal helpers"

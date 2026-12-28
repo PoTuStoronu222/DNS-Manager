@@ -136,7 +136,7 @@ dnscrypt_shared_query_log() {
 
 dnscrypt_setting_valid() {
     case "$1:$2" in
-        watchdog:0|watchdog:1|force:0|force:1|browser_dns:0|browser_dns:1|hdp_query_log:0|hdp_query_log:1|dc_journal:0|dc_journal:1|dc_cache:0|dc_cache:1|dc_force_tcp:0|dc_force_tcp:1|dc_block_ipv6:0|dc_block_ipv6:1|dc_block_unqualified:0|dc_block_unqualified:1|dc_block_undelegated:0|dc_block_undelegated:1|dc_query_log:0|dc_query_log:1|dc_log_upgrade:1|dc_cache_size:1000|dc_cache_size:4096|dc_cache_size:10000|dc_cache_ttl:0|dc_cache_ttl:300|dc_cache_ttl:900|dc_cache_ttl:1800) return 0;;
+        dc_catalog_daily:0|dc_catalog_daily:1|watchdog:0|watchdog:1|force:0|force:1|browser_dns:0|browser_dns:1|hdp_query_log:0|hdp_query_log:1|dc_journal:0|dc_journal:1|dc_cache:0|dc_cache:1|dc_force_tcp:0|dc_force_tcp:1|dc_block_ipv6:0|dc_block_ipv6:1|dc_block_unqualified:0|dc_block_unqualified:1|dc_block_undelegated:0|dc_block_undelegated:1|dc_query_log:0|dc_query_log:1|dc_log_upgrade:1|dc_cache_size:1000|dc_cache_size:4096|dc_cache_size:10000|dc_cache_ttl:0|dc_cache_ttl:300|dc_cache_ttl:900|dc_cache_ttl:1800) return 0;;
         *) return 1;;
     esac
 }
@@ -153,7 +153,9 @@ dnscrypt_set_setting() {
     fi
     load_manager_functions && load_config && acquire_mutation_lock || { error 'Не удалось применить настройку DNS'; return; }
     rc=0
-    if [ "$name" = dc_journal ]; then
+    if [ "$name" = dc_catalog_daily ]; then
+        sh "$HELPERS/dns-manager-dnscrypt-catalog-update.sh" --set-daily "$enabled" >/dev/null 2>&1 || rc=$?
+    elif [ "$name" = dc_journal ]; then
         dnscrypt_shared_query_log "$enabled" || rc=$?
     elif [ "$name" = dc_log_upgrade ]; then
         if ! engine_selected || [ "$(uci -q get dns-manager.global.dc_query_log 2>/dev/null || :)" != 1 ] ||
@@ -1022,6 +1024,28 @@ status_extra() {
     running=0
     "$DNSCRYPT_INIT" running >/dev/null 2>&1 && running=1
     json_add_int dnscrypt_running "$running"
+    daily=0; scheduler=0
+    sh "$HELPERS/dns-manager-dnscrypt-catalog-update.sh" --enabled 2>/dev/null && daily=1
+    [ "$daily" != 1 ] || { sh "$HELPERS/dns-manager-dnscrypt-catalog-update.sh" --scheduler-running 2>/dev/null && scheduler=1; }
+    json_add_int dc_catalog_daily "$daily"
+    json_add_int dc_catalog_scheduler "$scheduler"
+    value=$(cat "$CONFIG_DIR/native-catalog-quiesced" 2>/dev/null || :)
+    case "$value" in --pause|--quiesce|--removed) json_add_string dc_catalog_daily_gate "${value#--}";; *) json_add_string dc_catalog_daily_gate "";; esac
+    uncertain=0; pending_seen=0
+    if [ -e "$CONFIG_DIR/native-catalog-transaction.pending" ]; then
+        pending_seen=1
+        if ! sh "$HELPERS/dns-manager-dnscrypt-catalog-update.sh" --export-active >/dev/null 2>&1; then uncertain=1; fi
+    fi
+    value=$(cat "$CONFIG_DIR/native-catalog-daily.success" 2>/dev/null || :)
+    case "$value" in ''|*[!0-9]*) ;; *) [ "$pending_seen" = 1 ] || json_add_string dc_catalog_daily_success "$value";; esac
+    value=$(cat "$CONFIG_DIR/native-catalog-daily.attempt" 2>/dev/null || :)
+    case "$value" in ''|*[!0-9]*) ;; *) json_add_string dc_catalog_daily_attempt "$value";; esac
+    value=$(cat "$CONFIG_DIR/native-catalog-daily.status" 2>/dev/null || :)
+    if [ "$value" = running ] && ! sh "$HELPERS/dns-manager-dnscrypt-catalog-update.sh" --daily-active >/dev/null 2>&1; then
+        value=interrupted
+    fi
+    [ "$uncertain" != 1 ] || value=degraded
+    case "$value" in ok|fail|running|interrupted|degraded) json_add_string dc_catalog_daily_result "$value";; esac
     for setting in cache force_tcp block_ipv6 block_unqualified block_undelegated query_log; do
         value=$(uci -q get "dns-manager.global.dc_$setting" 2>/dev/null || :)
         case "$value" in 0|1) ;; *) case "$setting" in cache|block_unqualified|block_undelegated) value=1;; *) value=0;; esac;; esac
@@ -1143,6 +1167,21 @@ EOF_POOL
             case "$id" in server=*) id=${id#server=};; *) continue;; esac
             case "$id" in ''|*[!A-Za-z0-9_-]*) continue;; esac
             json_add_string '' "$id"
+        done < "$STATE_FILE"
+    fi
+    json_close_array
+    json_add_array dnscrypt_missing_catalog_servers
+    if [ -r "$STATE_FILE" ]; then
+        while IFS='|' read -r id url; do
+            case "$id" in server=*) id=${id#server=};; *) continue;; esac
+            case "$id" in ''|*[!A-Za-z0-9_-]*) continue;; esac
+            canonical=$(dnscrypt_catalog_canonical_id "$id")
+            found=0
+            for catalog in "$CONFIG_DIR/dns-catalog.conf" "$CONFIG_DIR/dns-custom-catalog.conf" "$NATIVE_CATALOG"; do
+                [ -r "$catalog" ] || continue
+                if awk -F'|' -v id="$id" -v canonical="$canonical" '$1==id || $1==canonical {found=1; exit} END{exit !found}' "$catalog"; then found=1; break; fi
+            done
+            [ "$found" = 1 ] || json_add_string '' "$id"
         done < "$STATE_FILE"
     fi
     json_close_array
