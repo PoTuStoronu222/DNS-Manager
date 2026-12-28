@@ -117,13 +117,16 @@ case "${1:-}" in
         lock_wait 9 || exit 1
         [ "$2" != 1 ] || [ ! -e "$gate" ] || exit 1
         owner="$config/native-catalog-cron-created"
+        clear_daily_running() {
+            if [ "$(cat "$config/native-catalog-daily.status" 2>/dev/null || :)" = running ]; then
+                rm -f "$config/native-catalog-daily.status"
+            fi
+        }
         if [ "$2" = 0 ] && [ ! -e "$cron" ]; then
             # The owned table was removed outside Manager. Forget ownership
             # so a later administrator-created empty table stays theirs.
             [ ! -f "$owner" ] || rm -f "$owner"
-            if [ "$(cat "$config/native-catalog-daily.status" 2>/dev/null || :)" = running ]; then
-                rm -f "$config/native-catalog-daily.status"
-            fi
+            clear_daily_running || exit 1
             exit 0
         fi
         cron_dir=$(dirname "$cron")
@@ -171,8 +174,17 @@ case "${1:-}" in
         fi
         [ "$2" != 1 ] || printf '%s\n' "$line" >> "$stage"
         chmod 600 "$stage"
-        if [ -f "$cron" ] && cmp -s "$stage" "$cron"; then exit 0; fi
         if [ -f "$cron" ] && ! cmp -s "$backup" "$cron"; then exit 1; fi
+        # The administrator may have removed our job but retained/recreated
+        # the root table. Ownership expires with our actual row; do not
+        # later delete that administrator's empty table on OFF.
+        if [ "$existed" = 1 ] && [ -f "$owner" ] && ! enabled; then
+            rm -f "$owner" || exit 1
+        fi
+        if [ -f "$cron" ] && cmp -s "$stage" "$cron"; then
+            [ "$2" != 0 ] || clear_daily_running || exit 1
+            exit 0
+        fi
         if [ "$2" = 1 ] && [ "$existed" = 0 ]; then
             # Reserve ownership before exposing a new crontab to cron.
             [ ! -e "$owner" ] || [ -f "$owner" ] || exit 1
@@ -203,9 +215,7 @@ case "${1:-}" in
         fi
         if [ "$2" = 0 ]; then
             rm -f "$owner"
-            if [ "$(cat "$config/native-catalog-daily.status" 2>/dev/null || :)" = running ]; then
-                rm -f "$config/native-catalog-daily.status"
-            fi
+            clear_daily_running || exit 1
         fi
         exit 0;;
     --daily) [ ! -e "$gate" ] && enabled || exit 0

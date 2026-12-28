@@ -116,6 +116,45 @@ esac
  run('--set-daily','1'); test('administratively disabled cron not started',(d/'stopped').exists())
  run('--set-daily','0'); test('disabled cron table cleaned',not cron.exists())
 
+
+ # Administrator edits/removes the Manager job out of band while the
+ # root spool file remains. Stale ownership must not delete their table.
+ owner=config/'native-catalog-cron-created'
+ run('--set-daily','1'); assert owner.is_file()
+ foreign=b'# administrator table\n5 1 * * * /another-job\n'
+ cron.write_bytes(foreign); status.write_text('running\n')
+ run('--set-daily','0')
+ test('no-op OFF preserves foreign table bytes',cron.read_bytes()==foreign)
+ test('no-op OFF clears stale cron ownership',not owner.exists())
+ test('no-op OFF clears stale running status',not status.exists())
+ saved_success=success.read_bytes()
+ for outcome in ('ok','fail','interrupted','degraded'):
+  status.write_text(outcome+'\n')
+  run('--set-daily','0')
+  test('no-op OFF retains '+outcome+' and last success',status.read_text()==outcome+'\n' and success.read_bytes()==saved_success)
+ cron.write_bytes(b'')
+ run('--set-daily','1'); run('--set-daily','0')
+ test('later ON/OFF preserves administrator empty table',cron.is_file() and cron.read_bytes()==b'')
+ cron.unlink()
+ run('--set-daily','1'); assert owner.is_file()
+ cron.write_bytes(b'')
+ run('--set-daily','1')
+ test('ON recognizes externally replaced empty table',not owner.exists())
+ run('--set-daily','0')
+ test('direct ON/OFF leaves administrator empty table intact',cron.is_file() and cron.read_bytes()==b'')
+ cron.unlink()
+ run('--set-daily','1'); run('--set-daily','0')
+ test('truly owned table still cleaned',not cron.exists() and not owner.exists())
+ # When the table still contains our owned job, a failed remove
+ # must not forget its ownership or any metadata.
+ run('--set-daily','1'); assert owner.is_file()
+ owned_bytes=cron.read_bytes(); owner_bytes=owner.read_bytes()
+ status.write_text('running\n')
+ (d/'reload-fail').touch(); run('--set-daily','0',code=1)
+ test('failed removal retains own row, owner and last metadata',cron.read_bytes()==owned_bytes and owner.read_bytes()==owner_bytes and status.read_text()=='running\n' and success.read_bytes()==saved_success)
+ (d/'reload-fail').unlink(); run('--set-daily','0')
+ test('successful retry clears only own table/owner/running',not cron.exists() and not owner.exists() and not status.exists() and success.read_bytes()==saved_success)
+
  # Test the real DNSCrypt setting worker, with only manager/dependency interfaces
  # mocked. The exact scheduler helper from the source tree is still executed.
  shutil.copy(script,helpers)
