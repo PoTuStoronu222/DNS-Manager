@@ -29,7 +29,7 @@ CUSTOM_DNS_CATALOG="$CFG_DIR/dns-custom-catalog.conf"
 NTP_CATALOG="$CFG_DIR/ntp-catalog.conf"
 BOOTSTRAP_DNS_ALL="77.88.8.8,77.88.8.1,94.150.14.15,1.1.1.1,1.0.0.1,8.8.8.8,8.8.4.4,9.9.9.9,149.112.112.112,208.67.222.222,208.67.220.220,149.112.121.10,149.112.122.10,76.76.2.0,76.76.10.0,2606:4700:4700::1111,2606:4700:4700::1001,2001:4860:4860::8888,2001:4860:4860::8844,2620:fe::fe,2620:fe::9"
 DNSCAT_VERSION="8.8-FULL-CONFIG-CLEAN"
-DNSCAT_REVISION="9"
+DNSCAT_REVISION="10"
 DNSCAT_REF="${DNS_MANAGER_SOURCE_REF:-}"
 if [ -z "$DNSCAT_REF" ]; then
     _source_url="$(sed -n 's/^source=//p' /etc/dns-manager-luci/version 2>/dev/null | head -n1)"
@@ -5774,6 +5774,11 @@ uninstall_manager_impl() {
         return 1
     fi
 
+    if ! native_catalog_quiesce; then
+        release_mutation_lock
+        err_msg "Не удалось дождаться завершения обновления каталога DNSCrypt. Удаление остановлено."
+        return 1
+    fi
     watchdog_service_stop_disable >/dev/null 2>&1 || {
         release_mutation_lock
         err_msg "Не удалось остановить DNS Watchdog. Менеджер сохранён для повторной попытки."
@@ -6507,7 +6512,17 @@ luci_companion_install() {
     return 2
 }
 
+native_catalog_quiesce() {
+    _catalog_helper="${DNS_MANAGER_DNSCRYPT_INSTALL_DIR:-/usr/lib/dns-manager-luci/dnscrypt}/dns-manager-dnscrypt-catalog-update.sh"
+    if [ -r "$_catalog_helper" ] && grep -Fq -- '--quiesce)' "$_catalog_helper"; then
+        sh "$_catalog_helper" --quiesce || return 1
+    elif [ -r "$_catalog_helper" ] && grep -Fq "# dm-native-catalog-daily" "$_catalog_helper"; then
+        sh "$_catalog_helper" --set-daily 0 || return 1
+    fi
+}
+
 luci_companion_remove_fallback() {
+    native_catalog_quiesce || return 1
     # Validate ownership before changing either the firewall include or its file.
     if uci -q get firewall.dns_manager_device_dns >/dev/null 2>&1; then
         if [ "$(uci -q get firewall.dns_manager_device_dns 2>/dev/null || true)" != include ] ||
@@ -6554,6 +6569,10 @@ luci_companion_remove_fallback() {
     done
     if [ -x /etc/init.d/rpcd ]; then
         /etc/init.d/rpcd reload >/dev/null 2>&1 || /etc/init.d/rpcd restart >/dev/null 2>&1 || return 1
+    fi
+    _catalog_gate="${DNS_MANAGER_DNSCRYPT_CONFIG_DIR:-/etc/dns-manager/config}/native-catalog-quiesced"
+    if [ "$(cat "$_catalog_gate" 2>/dev/null || :)" = --quiesce ]; then
+        printf '%s\n' --removed > "$_catalog_gate" || return 1
     fi
     return 0
 }

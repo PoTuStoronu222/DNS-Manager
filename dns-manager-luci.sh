@@ -1104,7 +1104,7 @@ printf 'Service did not become ready: %s\n' "$target" >&2
 exit 1
 EOF_DNSCRYPT_ASSET_8
     fetch_installer_source "$_dc_stage/backend-dnscrypt.sh" "$SOURCE_BASE/libexec/backend-dnscrypt.sh" || { err "Не удалось скачать backend DNSCrypt из выбранного источника."; return 1; }
-    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "30ec59a89bc17dc629764e92992b3ce8a0e4fb1b1eb1a1c8ad49b2f22f22ec85" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
+    [ "$(sha256sum "$_dc_stage/backend-dnscrypt.sh" | cut -d' ' -f1)" = "2bce4c229a83edfb69baee200c32dca78b46236a220d9d236d55021b6340a610" ] || { err "Файл backend DNSCrypt не прошёл проверку."; return 1; }
     cat > "$_dc_stage/dns-manager-device-detach.sh" <<'EOF_DNSCRYPT_ASSET_10'
 #!/bin/sh
 # Detach the Manager-owned per-device redirect before stopping its listeners.
@@ -1563,16 +1563,7 @@ if [ -f /etc/dnsmasq.d/91-dns-manager-browser.conf ] && [ "$(sed -n '1p' /etc/dn
     set_browser_dns_hint 1 || echo 'Не удалось восстановить подсказку браузерам; проверьте её в LuCI.'
 fi
 if [ "$target" = dnscrypt-proxy2 ]; then
-    rm -f "$runtime/native-catalog-update.pid"
-    printf 'running\n' > "$runtime/native-catalog-update.status"
-    (
-        if sh "$helpers/dns-manager-dnscrypt-catalog-update.sh" > /tmp/dns-manager-native-catalog.log 2>&1 < /dev/null; then
-            printf 'ok\n' > "$runtime/native-catalog-update.status"
-        else
-            printf 'fail\n' > "$runtime/native-catalog-update.status"
-        fi
-    ) &
-    printf '%s\n' "$!" > "$runtime/native-catalog-update.pid"
+    (sh "$helpers/dns-manager-dnscrypt-catalog-update.sh" --tracked > /tmp/dns-manager-native-catalog.log 2>&1 < /dev/null) &
 fi
 if [ "$mode" = setup ]; then
     printf 'phase=Движок выбран для настройки. Пока работает обычный DNS без шифрования.\n' >> "$job_dir/state"
@@ -1697,10 +1688,316 @@ set -eu
 umask 077
 helpers=${DNS_MANAGER_DNSCRYPT_HELPERS:-/usr/lib/dns-manager-luci/dnscrypt}
 config=${DNS_MANAGER_DNSCRYPT_CONFIG_DIR:-/etc/dns-manager/config}
-mkdir -p "$config"
-tmp=$(mktemp -d "$config/.native-catalog.XXXXXX")
+# Optional UI-catalogue refresh. Never changes DNS services.
+cron=${DNS_MANAGER_CATALOG_CRON_FILE:-/etc/crontabs/root}
+cron_init=${DNS_MANAGER_CATALOG_CRON_INIT:-/etc/init.d/cron}
+cron_table=${DNS_MANAGER_CATALOG_CRONTAB:-crontab}
+runtime=${DNS_MANAGER_CATALOG_RUNTIME:-/var/run/dns-manager-luci}
+line='17 3 * * * /bin/sh /usr/lib/dns-manager-luci/dnscrypt/dns-manager-dnscrypt-catalog-update.sh --daily >/dev/null 2>&1 # dm-native-catalog-daily'
+enabled() { grep -Fqx "$line" "$cron" 2>/dev/null; }
+gate="$config/native-catalog-quiesced"
+wait_seconds=${DNS_MANAGER_CATALOG_WAIT_SECONDS:-15}
+case "$wait_seconds" in 1|2|3|4|5|6|7|8|9|1[0-9]|2[0-9]|30) ;; *) exit 1;; esac
+# BusyBox flock on OpenWrt supports -n/-u but not util-linux -w.
+# The caller opens the descriptor and keeps its open file description.
+# One initial attempt plus at most wait_seconds one-second retries.
+lock_wait() {
+    local _lock_fd="$1" _lock_left="$wait_seconds"
+    while ! flock -n "$_lock_fd"; do
+        [ "$_lock_left" -gt 0 ] || return 1
+        sleep 1 || return 1
+        _lock_left=$((_lock_left - 1))
+    done
+    return 0
+}
+
+pending="$config/native-catalog-transaction.pending"
+recovery_ref="$config/native-catalog-recovery.pending"
+# The first pending transaction owns its immutable original backup. A
+# subsequent recovery uses a single explicitly labelled scratch location.
+recovery_commit="$config/.native-catalog-recovery-stage"
+recovery_tmp="$runtime/.native-catalog-recovery-tmp"
+verify_backup() (
+    dir=$1
+    [ -d "$dir" ] && [ ! -L "$dir" ] && [ -f "$dir/changed.keys" ] && [ ! -L "$dir/changed.keys" ] || exit 1
+    count=0
+    while IFS= read -r key; do
+        case "$key" in dnscrypt-native-catalog.conf|native-catalog-verified.fingerprint|native-catalog-daily.success|native-catalog-daily.status) ;; *) exit 1;; esac
+        count=$((count+1))
+        if [ -f "$dir/absent.$key" ] && [ ! -L "$dir/absent.$key" ]; then
+            [ ! -e "$dir/old.$key" ] && [ ! -e "$dir/hash.$key" ] || exit 1
+        else
+            [ -f "$dir/old.$key" ] && [ ! -L "$dir/old.$key" ] &&
+            [ -f "$dir/hash.$key" ] && [ ! -L "$dir/hash.$key" ] || exit 1
+            actual=$(sha256sum "$dir/old.$key") || exit 1
+            expected=$(cat "$dir/hash.$key") || exit 1
+            [ "${actual%% *}" = "$expected" ] || exit 1
+        fi
+    done < "$dir/changed.keys"
+    [ "$count" -gt 0 ] && [ "$count" -le 4 ]
+)
+case "${1:-}" in
+    --pause|--quiesce)
+        mkdir -p "$config" "$runtime"
+        exec 9>"$runtime/native-catalog-schedule.lock"
+        lock_wait 9 || exit 1
+        # Quiesce supersedes a paused install; a later resume must not
+        # reopen the exporter while an uninstall is draining it.
+        if [ "$1" = --pause ] && [ "$(cat "$gate" 2>/dev/null || :)" = --quiesce ]; then exit 1; fi
+        gate_stage=$(mktemp "$config/.native-catalog-gate.XXXXXX")
+        if ! printf '%s\n' "$1" > "$gate_stage" || ! mv -f "$gate_stage" "$gate"; then
+            rm -f "$gate_stage"
+            exit 1
+        fi
+        flock -u 9
+        if [ "$1" = --quiesce ]; then
+            sh "$0" --set-daily 0 || exit 1
+        fi
+        exec 8>"$runtime/native-catalog-export.lock"
+        lock_wait 8 || exit 1
+        exit 0;;
+    --resume)
+        [ -e "$gate" ] || exit 0
+        mkdir -p "$runtime"
+        exec 8>"$runtime/native-catalog-export.lock"
+        lock_wait 8 || exit 1
+        exec 9>"$runtime/native-catalog-schedule.lock"
+        lock_wait 9 || exit 1
+        # Never resume a removal that has not finished.
+        case "$(cat "$gate")" in --pause|--removed) ;; *) exit 1;; esac
+        if [ "$(cat "$runtime/native-catalog-update.status" 2>/dev/null || :)" = running ]; then
+            printf 'fail\n' > "$runtime/native-catalog-update.status"
+            rm -f "$runtime/native-catalog-update.pid"
+        fi
+        rm -f "$gate"
+        exit 0;;
+
+    --enabled) enabled; exit $?;;
+    --backup-verified)
+        [ -f "$pending" ] && [ ! -L "$pending" ] || exit 1
+        read -r backup_name ignored < "$pending" || exit 1
+        case "$backup_name" in
+          .native-catalog-commit.[A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9])
+            verify_backup "$config/$backup_name"; exit $?;;
+          *) exit 1;;
+        esac;;
+    --export-active)
+        [ -f "$runtime/native-catalog-export.lock" ] || exit 1
+        exec 8<"$runtime/native-catalog-export.lock"
+        if flock -n 8; then exit 1; else exit 0; fi;;
+    --scheduler-running) "$cron_init" running >/dev/null 2>&1; exit $?;;
+    --daily-active)
+        pid=$(cat "$runtime/native-catalog-daily.pid" 2>/dev/null || :)
+        case "$pid" in ''|*[!0-9]*) exit 1;; esac
+        [ "$pid" -gt 1 ] && kill -0 "$pid" 2>/dev/null || exit 1
+        [ -f "$runtime/native-catalog-export.lock" ] || exit 1
+        exec 8<"$runtime/native-catalog-export.lock"
+        if flock -n 8; then exit 1; else exit 0; fi;;
+    --set-daily)
+        case "${2:-}" in 0|1) ;; *) exit 1;; esac
+        [ "$2" != 1 ] || command -v dnscrypt-proxy >/dev/null || exit 1
+        [ ! -L "$cron" ] || exit 1
+        mkdir -p "$config" "$runtime"
+        exec 9>"$runtime/native-catalog-schedule.lock"
+        lock_wait 9 || exit 1
+        [ "$2" != 1 ] || [ ! -e "$gate" ] || exit 1
+        owner="$config/native-catalog-cron-created"
+        clear_daily_running() {
+            if [ "$(cat "$config/native-catalog-daily.status" 2>/dev/null || :)" = running ]; then
+                rm -f "$config/native-catalog-daily.status"
+            fi
+        }
+        if [ "$2" = 0 ] && [ ! -e "$cron" ]; then
+            # The owned table was removed outside Manager. Forget ownership
+            # so a later administrator-created empty table stays theirs.
+            [ ! -f "$owner" ] || rm -f "$owner"
+            clear_daily_running || exit 1
+            exit 0
+        fi
+        cron_dir=$(dirname "$cron")
+        [ "$(basename "$cron")" = root ] || exit 1
+        table_apply() {
+            if [ "$1" = remove ]; then
+                [ ! -e "$cron" ] || "$cron_table" -c "$cron_dir" -u root -r || return 1
+                [ ! -e "$cron" ]
+            else
+                "$cron_table" -c "$cron_dir" -u root "$1" || return 1
+                # Some BusyBox file/notify failures return success. Check both
+                # the actual table bytes and the applet's readback.
+                cmp -s "$1" "$cron" || return 1
+                "$cron_table" -c "$cron_dir" -u root -l > "$readback" || return 1
+                cmp -s "$1" "$readback"
+            fi
+        }
+        no_tables=1
+        for table in "$cron_dir"/*; do
+            [ -e "$table" ] || continue
+            [ "$(basename "$table")" = cron.update ] || no_tables=0
+        done
+        # A boot-enabled cron with no tables is normally idle on OpenWrt.
+        # Only explicit ON may start that service; never enable a disabled cron.
+        idle_start=0
+        if [ "$2" = 1 ] && ! "$cron_init" running >/dev/null 2>&1 &&
+           "$cron_init" enabled >/dev/null 2>&1 &&
+           [ "$no_tables" = 1 ]; then idle_start=1; fi
+        if [ -f "$cron" ] &&
+           awk -v line="$line" 'index($0,"# dm-native-catalog-daily") && $0!=line {found=1} END{exit !found}' "$cron"; then
+            # A different job using this marker is not ours to replace.
+            exit 1
+        fi
+        stage=$(mktemp "$cron_dir/.dm-native.XXXXXX")
+        backup=$(mktemp "$cron_dir/.dm-native.XXXXXX")
+        readback=$(mktemp "$cron_dir/.dm-native.XXXXXX")
+        created_owner=0
+        trap 'rc=$?; rm -f "$stage" "$backup" "$readback"; if [ "$rc" -ne 0 ] && [ "$created_owner" = 1 ] && ! enabled; then rm -f "$owner"; fi; exit "$rc"' EXIT
+        trap 'exit 1' HUP INT TERM
+        existed=0
+        if [ -f "$cron" ]; then
+            existed=1
+            cp -p "$cron" "$backup"
+            awk -v line="$line" '$0 != line' "$cron" > "$stage"
+        fi
+        [ "$2" != 1 ] || printf '%s\n' "$line" >> "$stage"
+        chmod 600 "$stage"
+        if [ -f "$cron" ] && ! cmp -s "$backup" "$cron"; then exit 1; fi
+        # The administrator may have removed our job but retained/recreated
+        # the root table. Ownership expires with our actual row; do not
+        # later delete that administrator's empty table on OFF.
+        if [ "$existed" = 1 ] && [ -f "$owner" ] && ! enabled; then
+            rm -f "$owner" || exit 1
+        fi
+        if [ -f "$cron" ] && cmp -s "$stage" "$cron"; then
+            [ "$2" != 0 ] || clear_daily_running || exit 1
+            exit 0
+        fi
+        if [ "$2" = 1 ] && [ "$existed" = 0 ]; then
+            # Reserve ownership before exposing a new crontab to cron.
+            [ ! -e "$owner" ] || [ -f "$owner" ] || exit 1
+            owner_stage=$(mktemp "$config/.native-catalog-owner.XXXXXX")
+            if ! printf '%s\n' created > "$owner_stage" || ! mv -f "$owner_stage" "$owner"; then
+                rm -f "$owner_stage"
+                exit 1
+            fi
+            created_owner=1
+        fi
+        rollback_schedule() {
+            if [ "$existed" = 1 ]; then table_apply "$backup"; else table_apply remove; fi
+            rc=$?
+            [ "$rc" = 0 ] || return 1
+            [ "$created_owner" != 1 ] || rm -f "$owner"
+        }
+        apply_target="$stage"
+        if [ "$2" = 0 ] && [ -f "$owner" ] && [ ! -s "$stage" ]; then apply_target=remove; fi
+        if ! table_apply "$apply_target"; then
+            rollback_schedule || :
+            exit 1
+        fi
+        if [ "$idle_start" = 1 ]; then
+            if ! "$cron_init" start >/dev/null 2>&1 || ! "$cron_init" running >/dev/null 2>&1; then
+                rollback_schedule || :
+                exit 1
+            fi
+        fi
+        if [ "$2" = 0 ]; then
+            rm -f "$owner"
+            clear_daily_running || exit 1
+        fi
+        exit 0;;
+    --daily) [ ! -e "$gate" ] && enabled || exit 0
+        [ "$(cat "$config/dnscrypt-engine" 2>/dev/null || :)" = dnscrypt-proxy2 ] || exit 0
+        daily=1; tracked=0;;
+    --tracked) daily=0; tracked=1;;
+    '') daily=0; tracked=0;;
+    *) exit 1;;
+esac
+[ ! -e "$gate" ] || exit 0
+mkdir -p "$config" "$runtime"
+exec 8>"$runtime/native-catalog-export.lock"
+if [ "$daily" = 1 ]; then flock -n 8 || exit 0; else flock -n 8 || exit 1; fi
+[ ! -e "$gate" ] || exit 0
+recovery_mode=0
+# Exclusive export lock is already held. Only paths recorded by our exact
+# recovery marker are removed, never wildcard scans of unrelated files.
+if [ -e "$recovery_ref" ]; then
+    [ -f "$recovery_ref" ] && [ ! -L "$recovery_ref" ] &&
+    [ "$(cat "$recovery_ref")" = v1 ] || exit 1
+    for owned in "$recovery_commit" "$recovery_tmp"; do
+        [ ! -L "$owned" ] || exit 1
+        [ ! -e "$owned" ] || { [ -d "$owned" ] && rm -rf "$owned"; } || exit 1
+    done
+    rm -f "$recovery_ref" || exit 1
+fi
+if [ -e "$pending" ]; then
+    [ ! -e "$recovery_commit" ] && [ ! -L "$recovery_commit" ] &&
+    [ ! -e "$recovery_tmp" ] && [ ! -L "$recovery_tmp" ] || exit 1
+    printf 'v1\n' > "$recovery_ref" || exit 1
+    recovery_mode=1
+    tmp="$recovery_tmp"
+    mkdir -m 700 "$tmp" || exit 1
+else
+    tmp=$(mktemp -d "$runtime/.native-catalog.XXXXXX")
+fi
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
+# Only final changed output and small state markers reach persistent storage.
+atomic_meta() {
+    meta_stage=$(mktemp "$config/.native-catalog-meta.XXXXXX") || return 1
+    printf '%s\n' "$2" > "$meta_stage" || { rm -f "$meta_stage"; return 1; }
+    if cmp -s "$meta_stage" "$config/$1"; then rm -f "$meta_stage"; else
+        mv -f "$meta_stage" "$config/$1" || { rm -f "$meta_stage"; return 1; }
+    fi
+}
+daily_status() { atomic_meta native-catalog-daily.status "$1"; }
+finish() {
+    rc=${1:-$?}
+    if [ "$tracked" = 1 ] && [ ! -e "$gate" ]; then
+        if [ "$rc" = 0 ]; then printf 'ok\n' > "$runtime/native-catalog-update.status"
+        else printf 'fail\n' > "$runtime/native-catalog-update.status"; fi
+    fi
+    if [ "$daily" = 1 ] && [ "$rc" -ne 0 ]; then
+        status_locked=1
+        if [ "${publish_locked:-0}" != 1 ]; then
+            exec 9>"$runtime/native-catalog-schedule.lock"
+            lock_wait 9 || status_locked=0
+        fi
+        # A timed-out failure status is read back as interrupted. Never
+        # write it without owning the schedule lock.
+        if [ "$status_locked" = 1 ] && [ ! -e "$gate" ] && enabled; then
+            if [ -e "$config/native-catalog-transaction.pending" ]; then daily_status degraded || :; else daily_status fail || :; fi
+        fi
+    fi
+    if [ "$daily" = 1 ] && [ "$(cat "$runtime/native-catalog-daily.pid" 2>/dev/null || :)" = "$$" ]; then
+        rm -f "$runtime/native-catalog-daily.pid"
+    fi
+    rm -rf "$tmp"
+    if [ "$recovery_mode" = 1 ]; then
+        [ ! -e "$recovery_commit" ] || rm -rf "$recovery_commit"
+        [ -e "$recovery_commit" ] || [ -e "$recovery_tmp" ] || rm -f "$recovery_ref"
+    fi
+    [ -z "${publish_stage:-}" ] || rm -f "$publish_stage"
+    exit "$rc"
+}
+trap finish EXIT
+if [ "$tracked" = 1 ]; then
+    printf '%s\n' "$$" > "$runtime/native-catalog-update.pid"
+    printf 'running\n' > "$runtime/native-catalog-update.status"
+fi
+if [ "$daily" = 1 ]; then
+    # Fresh isolated cache: successful -list-all cannot silently reuse the
+    # previous source. The upstream proxy verifies its signature.
+    exec 9>"$runtime/native-catalog-schedule.lock"
+    lock_wait 9 || exit 1
+    [ ! -e "$gate" ] && enabled || exit 0
+    atomic_meta native-catalog-daily.attempt "$(date +%s)"
+    printf "%s\n" "$$" > "$runtime/native-catalog-daily.pid"
+    daily_status running
+    flock -u 9
+    DNS_MANAGER_SOURCE_CACHE="$tmp/source-cache"
+    export DNS_MANAGER_SOURCE_CACHE
+fi
+source_cache=${DNS_MANAGER_SOURCE_CACHE:-$config/dnscrypt-sources}
+fresh_source=0
+[ -e "$source_cache/public-resolvers.md" ] || [ -e "$source_cache/public-resolvers.md.minisig" ] || fresh_source=1
 sh "$helpers/dns-manager-dnscrypt-source.sh" > "$tmp/source.json"
 ucode -e '''import { stdin } from "fs";
 let servers = json(stdin.read("all"));
@@ -1897,13 +2194,172 @@ done < "$tmp/records" >> "$tmp/catalog"
 awk -F'|' '/^#/ {print; next} !seen[$5]++ && !ids[$1]++ {print}' "$tmp/catalog" > "$tmp/final"
 [ -s "$tmp/final" ] || exit 1
 chmod 600 "$tmp/final"
-mv -f "$tmp/final" "$config/dnscrypt-native-catalog.conf"
+exec 9>"$runtime/native-catalog-schedule.lock"
+lock_wait 9 || exit 1
+publish_locked=1
+[ ! -e "$gate" ] || exit 0
+if [ "$daily" = 1 ]; then
+    enabled || exit 0
+    [ "$(cat "$config/dnscrypt-engine" 2>/dev/null || :)" = dnscrypt-proxy2 ] || exit 0
+fi
+# DNSCrypt can randomly choose alternative stamps while exporting the
+# exact same signed source. Preserve existing catalogue IDs only when the
+# previously verified raw source, local inputs and actual catalogue match.
+digest() {
+    hash=$(sha256sum "$1") || return 1
+    hash=${hash%% *}
+    case "$hash" in *[!0-9a-f]*|'') return 1;; esac
+    [ "${#hash}" = 64 ] || return 1
+    printf '%s' "$hash"
+}
+fingerprint=''
+if [ -s "$source_cache/public-resolvers.md" ] && [ -s "$source_cache/public-resolvers.md.minisig" ]; then
+    raw_hash=$(digest "$source_cache/public-resolvers.md") || exit 1
+    bundled_hash=$(digest "$helpers/dns-manager-dnscrypt-catalog.conf") || exit 1
+    source_hash=$(digest "$helpers/dns-manager-dnscrypt-source.sh") || exit 1
+    exporter_hash=$(digest "$0") || exit 1
+    fingerprint="v1 $raw_hash $bundled_hash $source_hash $exporter_hash"
+fi
+catalog_file="$config/dnscrypt-native-catalog.conf"
+if [ "$daily" = 1 ]; then [ "$fresh_source" = 1 ] && [ -n "$fingerprint" ] || exit 1; fi
+same_verified=0
+if [ -n "$fingerprint" ] && [ -f "$catalog_file" ]; then
+    previous_hash=$(digest "$catalog_file") || exit 1
+    if [ "$(cat "$config/native-catalog-verified.fingerprint" 2>/dev/null || :)" = "$fingerprint $previous_hash" ]; then
+        same_verified=1
+    fi
+fi
+# Catalogue, fingerprint and success state form a recoverable transaction.
+# These files are not jointly atomic; the durable pending marker prevents
+# claiming a verified state after abrupt termination or failed rollback.
+pending="$config/native-catalog-transaction.pending"
+prior_pending=0
+prior_commit=''
+prior_tmp=''
+if [ -e "$pending" ]; then
+    prior_pending=1
+    read -r prior_commit prior_tmp < "$pending" || :
+fi
+if [ "$recovery_mode" = 1 ]; then
+    commit_dir="$recovery_commit"
+    mkdir -m 700 "$commit_dir" || exit 1
+else
+    commit_dir=$(mktemp -d "$config/.native-catalog-commit.XXXXXX")
+fi
+commit_list=''
+attempted=''
+prepare_file() {
+    key=$1 source=$2
+    if [ -f "$config/$key" ] && cmp -s "$source" "$config/$key"; then return 0; fi
+    if [ -e "$config/$key" ]; then
+        [ -f "$config/$key" ] && [ ! -L "$config/$key" ] || return 1
+        cp -p "$config/$key" "$commit_dir/old.$key" || return 1
+    else
+        : > "$commit_dir/absent.$key" || return 1
+    fi
+    cp "$source" "$commit_dir/new.$key" || return 1
+    chmod 600 "$commit_dir/new.$key" || return 1
+    commit_list="$commit_list $key"
+}
+rollback_commit() {
+    failed=0
+    for key in $attempted; do
+        if [ -f "$commit_dir/old.$key" ]; then
+            if ! cmp -s "$commit_dir/old.$key" "$config/$key"; then
+                # Preserve the original immutable backup; restore from a
+                # same-filesystem staging copy instead of consuming it.
+                if ! cp -p "$commit_dir/old.$key" "$commit_dir/restore.$key" ||
+                   ! mv -f "$commit_dir/restore.$key" "$config/$key"; then failed=1; fi
+            fi
+            restored=$(digest "$config/$key" 2>/dev/null || :)
+            [ "$restored" = "$(cat "$commit_dir/hash.$key")" ] || failed=1
+        else
+            rm -f "$config/$key" || failed=1
+            [ ! -e "$config/$key" ] || failed=1
+        fi
+    done
+    if [ "$failed" = 0 ] && [ "$prior_pending" = 0 ]; then rm -f "$pending" || failed=1; fi
+    [ "$failed" = 0 ]
+}
+finish_commit() {
+    rc=$1
+    retain=0
+    if [ "$rc" -ne 0 ] && [ -n "$attempted" ] && ! rollback_commit; then
+        # The first failed restoration must retain the original backup
+        # linked by pending. Later failures discard only recovery scratch.
+        if [ "$prior_pending" = 0 ] && [ -e "$pending" ]; then
+            retain=1
+            verify_backup "$commit_dir" || :
+        fi
+    fi
+    [ "$retain" = 1 ] || rm -rf "$commit_dir"
+    finish "$rc"
+}
+trap 'finish_commit $?' EXIT
+if [ "$same_verified" != 1 ] && ! cmp -s "$tmp/final" "$catalog_file"; then
+    prepare_file dnscrypt-native-catalog.conf "$tmp/final" || exit 1
+    final_hash=$(digest "$tmp/final") || exit 1
+else
+    final_hash=$(digest "$catalog_file") || exit 1
+fi
+if [ "$fresh_source" = 1 ] && [ -n "$fingerprint" ]; then
+    printf '%s\n' "$fingerprint $final_hash" > "$tmp/fingerprint"
+    prepare_file native-catalog-verified.fingerprint "$tmp/fingerprint" || exit 1
+fi
+if [ "$daily" = 1 ]; then
+    date +%s > "$tmp/success"
+    printf 'ok\n' > "$tmp/status"
+    prepare_file native-catalog-daily.success "$tmp/success" || exit 1
+    prepare_file native-catalog-daily.status "$tmp/status" || exit 1
+fi
+# All backups and contents must exist before recording the pending transaction.
+: > "$commit_dir/changed.keys" || exit 1
+for key in $commit_list; do
+    printf '%s\n' "$key" >> "$commit_dir/changed.keys" || exit 1
+    if [ -f "$commit_dir/old.$key" ]; then digest "$commit_dir/old.$key" > "$commit_dir/hash.$key" || exit 1; fi
+done
+if [ -n "$commit_list" ]; then verify_backup "$commit_dir" || exit 1; fi
+if [ -n "$commit_list" ]; then
+    if [ "$prior_pending" = 0 ]; then
+        atomic_meta native-catalog-transaction.pending "${commit_dir##*/} ${tmp##*/}" || exit 1
+    fi
+    for key in $commit_list; do
+        attempted="$key $attempted"
+        mv -f "$commit_dir/new.$key" "$config/$key" || exit 1
+    done
+fi
+# A fresh signed list is necessary to clear an earlier uncertain transaction.
+if [ "$fresh_source" = 1 ] && [ -n "$fingerprint" ]; then
+    rm -f "$pending" || exit 1
+    # Clean only our prior interrupted transaction's known private paths.
+    case "$prior_commit" in
+      .native-catalog-commit.[A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9])
+        [ ! -d "$config/$prior_commit" ] || [ -L "$config/$prior_commit" ] || rm -rf "$config/$prior_commit" || :;;
+    esac
+    case "$prior_tmp" in
+      .native-catalog.[A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9])
+        [ ! -d "$runtime/$prior_tmp" ] || [ -L "$runtime/$prior_tmp" ] || rm -rf "$runtime/$prior_tmp" || :;;
+    esac
+elif [ "$prior_pending" = 0 ]; then
+    rm -f "$pending" || exit 1
+fi
+attempted=''
+rm -rf "$commit_dir"
+trap finish EXIT
 EOF_DNSCRYPT_UPDATE
     sh -n "$_dc_stage/backend-dnscrypt.sh"
     _dc_names="dns-manager-dnscrypt-source.sh dns-manager-dnscrypt-catalog-update.sh dns-manager-watchdog-common.sh dns-manager-doh-stamp.sh dns-manager-dnscrypt-config.sh dns-manager-dnscrypt-pool.sh dns-manager-dnscrypt-pool-apply.sh dns-manager-dnscrypt-profile.sh dns-manager-dnscrypt-profile-apply.sh dns-manager-dnscrypt-dnsmasq.sh dns-manager-engine-services.sh dns-manager-device-detach.sh dns-manager-engine-switch.sh dns-manager-dnscrypt.init"
     for _dc_name in $_dc_names; do
         sh -n "$_dc_stage/$_dc_name"
     done
+    _dc_lifecycle=0
+    if [ "$_dc_dest" = /usr/lib/dns-manager-luci/dnscrypt ] || { [ -n "${DNS_MANAGER_DNSCRYPT_CONFIG_DIR:-}" ] && [ -n "${DNS_MANAGER_CATALOG_RUNTIME:-}" ]; }; then
+        _dc_lifecycle=1
+        if [ -r "$_dc_dest/dns-manager-dnscrypt-catalog-update.sh" ] &&
+           grep -Fq -- '--quiesce)' "$_dc_dest/dns-manager-dnscrypt-catalog-update.sh"; then
+            sh "$_dc_dest/dns-manager-dnscrypt-catalog-update.sh" --pause || return 1
+        fi
+    fi
     for _dc_name in $_dc_names; do
         chmod 0755 "$_dc_stage/$_dc_name"
         mv -f "$_dc_stage/$_dc_name" "$_dc_dest/$_dc_name"
@@ -1935,6 +2391,9 @@ EOF_DNSCRYPT_UPDATE
                 else if ($4 == "Ksol.io Ns2 Dnscrypt [HU]") $4="KSOL DNS [HU]"
             } {print}' "$_dc_dest/dns-manager-dnscrypt-catalog.conf" "$_dc_catalog" > "$_dc_catalog_tmp" &&
         mv -f "$_dc_catalog_tmp" "$_dc_catalog" || { rm -f "$_dc_catalog_tmp"; return 1; }
+    fi
+    if [ "$_dc_lifecycle" = 1 ]; then
+        sh "$_dc_dest/dns-manager-dnscrypt-catalog-update.sh" --resume reinstall || return 1
     fi
     # Existing DNSCrypt installations receive the same boot guard on update.
     if [ "$(uci -q get dns-manager.global.active_engine 2>/dev/null)" = dnscrypt-proxy2 ] && [ -x /etc/init.d/dnscrypt-proxy ]; then
@@ -5900,10 +6359,8 @@ mutation_worker() {
             if command -v dnscrypt-proxy >/dev/null 2>&1 && [ -r /usr/lib/dns-manager-luci/dnscrypt/dns-manager-dnscrypt-catalog-update.sh ]; then
                 version_check_phase native
                 _source_cache="$(mktemp -d "$TMP_ROOT/catalog-source.XXXXXX")"
-                if [ -n "$_source_cache" ] && DNS_MANAGER_SOURCE_CACHE="$_source_cache" sh /usr/lib/dns-manager-luci/dnscrypt/dns-manager-dnscrypt-catalog-update.sh > "$RUNTIME_DIR/native-catalog-update.log" 2>&1; then
-                    printf 'ok\n' > "$RUNTIME_DIR/native-catalog-update.status"
-                else
-                    printf 'fail\n' > "$RUNTIME_DIR/native-catalog-update.status"
+                if [ -n "$_source_cache" ]; then
+                    DNS_MANAGER_SOURCE_CACHE="$_source_cache" sh /usr/lib/dns-manager-luci/dnscrypt/dns-manager-dnscrypt-catalog-update.sh --tracked > "$RUNTIME_DIR/native-catalog-update.log" 2>&1 || :
                 fi
                 [ -z "$_source_cache" ] || rm -rf "$_source_cache"
             fi
@@ -8024,7 +8481,7 @@ function stateBadge(status,pingValue){
   }
   return badge('dm-bad','недоступен');
 }
-function settingName(n){ var m={watchdog:'Проверка DNS',watchdog_autoreplace:'Автозамена DNS',force:'Принудительный DNS',browser_dns:'Подсказка браузерам',encrypted_dns:'Блокировка внешнего DNS на 853',dnsmasq_perf:'Увеличенный кэш DNS',hdp_query_log:'Журнал запросов',dc_cache:'Кэш DNSCrypt',dc_cache_size:'Размер кэша DNSCrypt',dc_cache_ttl:'Время хранения DNSCrypt',dc_force_tcp:'Только TCP',dc_block_ipv6:'Не возвращать IPv6-адреса (AAAA)',dc_block_unqualified:'Блокировать короткие имена',dc_block_undelegated:'Блокировать локальные домены',dc_query_log:'Журнал запросов',dc_journal:'Журнал DNS',dc_log_upgrade:'Формат журнала DNSCrypt'}; return m[n]||n; }
+function settingName(n){ var m={watchdog:'Проверка DNS',watchdog_autoreplace:'Автозамена DNS',force:'Принудительный DNS',browser_dns:'Подсказка браузерам',encrypted_dns:'Блокировка внешнего DNS на 853',dnsmasq_perf:'Увеличенный кэш DNS',hdp_query_log:'Журнал запросов',dc_catalog_daily:'Автообновление каталога DNSCrypt',dc_cache:'Кэш DNSCrypt',dc_cache_size:'Размер кэша DNSCrypt',dc_cache_ttl:'Время хранения DNSCrypt',dc_force_tcp:'Только TCP',dc_block_ipv6:'Не возвращать IPv6-адреса (AAAA)',dc_block_unqualified:'Блокировать короткие имена',dc_block_undelegated:'Блокировать локальные домены',dc_query_log:'Журнал запросов',dc_journal:'Журнал DNS',dc_log_upgrade:'Формат журнала DNSCrypt'}; return m[n]||n; }
 function versionState(v,available,latest,checked,okWord,pending,error,errorLabel){
   if(pending)return badge('dm-warn',(v?shortVal(v)+' · ':'')+'проверяется…',true);
   if(error)return E('span',{'class':'dm-version-error'},[badge(errorLabel?'dm-warn':'dm-bad',errorLabel||'ошибка'),E('span',{'class':'dm-version-error-text'},String(error).slice(0,180))]);
@@ -8353,6 +8810,7 @@ function injectStyle(root){
   '.dm-wrap .dm-custom-dns-form>.cbi-button{justify-self:start}'+
   '.dm-wrap .dm-test-age-row{min-height:40px;border-bottom:1px solid rgba(110,118,129,.1)}'+
   '.dm-wrap .dm-watchdog-row{min-height:42px;padding:6px 0;border-bottom:1px solid rgba(110,118,129,.1)}'+
+   '.dm-wrap #dm-network .dm-toggle-card{height:auto;min-height:44px;min-width:0}'+
    '.dm-wrap .dm-toggle-card{width:100%;display:flex;align-items:center;justify-content:space-between;gap:16px;text-align:left;color:inherit;font:inherit;padding:14px 16px;border:1px solid rgba(110,118,129,.25);border-radius:11px;background:rgba(110,118,129,.035);cursor:pointer;transition:border-color 1.16s,background 1.16s,box-shadow 1.16s}.dm-wrap .dm-toggle-card:hover:not(:disabled){background:rgba(110,118,129,.08);border-color:rgba(110,118,129,.5)}.dm-wrap .dm-toggle-card:focus-visible{outline:2px solid var(--primary-color,#0969da);outline-offset:2px}.dm-wrap .dm-toggle-card.is-on{border-color:rgba(35,134,54,.55);background:rgba(35,134,54,.07)}.dm-wrap .dm-toggle-card:disabled{cursor:not-allowed;opacity:.65}.dm-wrap .dm-toggle-main{min-width:0;flex:1}.dm-wrap .dm-toggle-main .dm-setting-title,.dm-wrap .dm-toggle-main .dm-setting-desc{display:block}.dm-wrap .dm-toggle-side{display:flex;align-items:flex-end;flex-direction:column;gap:5px;flex-shrink:0}.dm-wrap .dm-toggle-action{font-size:11px;opacity:.67}.dm-wrap .dm-toggle-feedback{margin:5px 2px 0}@media(max-width:480px){.dm-wrap .dm-toggle-card{gap:8px;padding:12px}.dm-wrap .dm-toggle-side{align-items:flex-end}}'+
    '.dm-wrap .dm-watchdog-card{display:flex;flex-direction:column;gap:14px;padding:2px 0 15px;border-bottom:1px solid rgba(110,118,129,.18)}'+
    '.dm-wrap .dm-watchdog-status{gap:10px}'+
@@ -8408,6 +8866,7 @@ function injectStyle(root){
   '.dm-dashboard section .dm-toggle-card{background:transparent;border-color:var(--design-line);border-radius:10px}.dm-dashboard section .dm-toggle-card.is-on{background:rgba(35,134,54,.07);border-color:rgba(35,134,54,.55)}.dm-dashboard section .dm-toggle-card:hover:not(:disabled){border-color:rgba(110,118,129,.55)}.dm-dashboard section .dm-input,.dm-dashboard section input:not([type=checkbox]):not([type=radio]),.dm-dashboard section select,.dm-dashboard section textarea{border-color:var(--design-line);border-radius:8px}.dm-dashboard section .cbi-button:focus-visible,.dm-dashboard section input:focus-visible,.dm-dashboard section select:focus-visible,.dm-dashboard section textarea:focus-visible{outline:2px solid #2ca564;outline-offset:2px}.dm-dashboard section .dm-hint{border-radius:8px}.dm-dashboard section .dm-seg .cbi-button{border-radius:8px!important}.dm-dashboard section .dm-setting-desc{line-height:1.5}@media(prefers-reduced-motion:reduce){.dm-dashboard section .dm-toggle-card,.dm-dashboard section .cbi-button{transition:none}}'+
   '@keyframes dm-page-enter{from{opacity:.65}to{opacity:1}}.dm-dashboard.dm-enter>.dm-content>section:not(#dm-header){animation:dm-page-enter 1.24s cubic-bezier(.16,1,.3,1)}.dm-dashboard .dm-design-link,.dm-dashboard .dm-mobile-link{transition:background-color 1.15s ease,color 1.15s ease}.dm-dashboard .cbi-button:active:not(:disabled),.dm-dashboard .dm-toggle-card:active:not(:disabled){transform:scale(.99)}@media(prefers-reduced-motion:reduce){.dm-dashboard.dm-enter>.dm-content>section:not(#dm-header){animation:none}.dm-dashboard .dm-design-link,.dm-dashboard .dm-mobile-link{transition:none}.dm-dashboard .cbi-button:active:not(:disabled),.dm-dashboard .dm-toggle-card:active:not(:disabled){transform:none}}'+
   '.dm-dashboard .dm-loading-card{color:var(--design-text);font-size:13px}'+
+  '.dm-wrap .dm-dnscrypt-daily-catalog{min-width:0;max-width:100%}.dm-wrap .dm-dnscrypt-daily-catalog .dm-toggle-card{height:auto;min-height:44px;min-width:0;max-width:100%;box-sizing:border-box;white-space:normal;line-height:1.45}.dm-wrap .dm-dnscrypt-daily-catalog .dm-toggle-main,.dm-wrap .dm-dnscrypt-daily-catalog .dm-toggle-side{min-width:0;max-width:100%;overflow-wrap:anywhere}.dm-wrap .dm-dnscrypt-daily-catalog .dm-toggle-side{flex-shrink:1;flex-wrap:wrap}.dm-wrap .dm-dnscrypt-daily-catalog .dm-badge,.dm-wrap .dm-dnscrypt-daily-catalog .dm-toggle-action{white-space:normal;overflow-wrap:anywhere;min-width:0;max-width:100%;flex-shrink:1;text-align:right}.dm-wrap .dm-dnscrypt-daily-catalog .dm-setting-title,.dm-wrap .dm-dnscrypt-daily-catalog .dm-setting-desc{overflow-wrap:anywhere;white-space:normal}'+
   '@media(max-width:480px){.dm-dashboard section .dm-toggle-card{flex-wrap:wrap}.dm-dashboard section .dm-toggle-main{flex-basis:100%}.dm-dashboard section .dm-toggle-side{width:100%;flex-direction:row;align-items:center;justify-content:space-between}}'+
   '@media(max-width:850px){.dm-wrap .dm-custom-dns-form{grid-template-columns:repeat(2,minmax(0,1fr))}.dm-wrap .dm-custom-dns-form>.cbi-button{grid-column:1/-1}.dm-wrap .dm-doh-row{grid-template-columns:minmax(0,1fr) max-content}.dm-wrap .dm-doh-slot{grid-column:1;grid-row:1}.dm-wrap .dm-doh-name{grid-column:1;grid-row:2;max-width:none}.dm-wrap .dm-doh-state{grid-column:2;grid-row:2;justify-self:end}.dm-wrap .dm-doh-actions{grid-column:1/-1;grid-row:3;justify-content:flex-start}.dm-wrap .dm-slot-row{grid-template-columns:40px minmax(0,1fr) auto}.dm-wrap .dm-slot-endpoint{display:none}.dm-wrap .dm-slot-state{grid-column:2/4;grid-row:2;display:block}.dm-wrap .dm-inline{grid-column:2/4;grid-row:3;justify-content:flex-start}}'+
   '@media(max-width:560px){.dm-wrap{gap:11px}.dm-wrap .dm-header{padding:11px 12px;border-radius:11px}.dm-wrap .dm-header h2{font-size:16px}.dm-wrap .dm-card{padding:13px;border-radius:12px}.dm-wrap .dm-card>h3{margin-bottom:11px;padding-bottom:9px;font-size:13.5px}.dm-wrap .dm-card>h3:before{height:14px}.dm-wrap .dm-grid2,.dm-wrap .dm-grid3,.dm-wrap .dm-grid4{gap:9px}.dm-wrap .dm-row{align-items:flex-start;gap:7px}.dm-wrap .dm-hint{padding:9px 10px}.dm-wrap .dm-doh-row{gap:7px;padding:9px}.dm-wrap .dm-catalog{grid-template-columns:minmax(0,1fr);gap:9px}.dm-wrap .dm-catalog-item{padding:12px}.dm-wrap .dm-custom-dns-form{grid-template-columns:minmax(0,1fr)}.dm-wrap .dm-custom-dns-form>.cbi-button{grid-column:auto;width:100%}.dm-wrap .dm-setting-line{align-items:flex-start}.dm-wrap .dm-setting-controls{justify-content:flex-start}.dm-wrap .dm-watchdog-row{grid-template-columns:minmax(0,1fr) 82px auto;gap:7px}.dm-wrap .dm-watchdog-row .dm-input{width:82px!important}.dm-wrap .dm-picker-item{align-items:flex-start;flex-direction:column}.dm-wrap .dm-picker-actions{width:100%}.dm-wrap .dm-picker-actions .cbi-button{flex:1 1 auto}.dm-wrap .dm-page-tabs{gap:3px}.dm-wrap .dm-page-tab{padding:7px 9px!important;font-size:11.5px!important}.dm-wrap .dm-page-nav{top:0}.dm-wrap .dm-page{margin-top:10px}}';
@@ -8812,7 +9271,7 @@ function renderSystemCard(root,st){
 /* The saved slot configuration is authoritative for selected DNS. Live https-dns-proxy
  * instances are supplementary: port/name detection can fail on a partially migrated
  * router, but that must not hide a DNS already assigned to a slot. */
-function dnscryptServerName(st,id){return String((st.dnscrypt_server_names||{})[id]||id);}
+function dnscryptServerName(st,id){return String((st.dnscrypt_server_names||{})[id]||id)+((st.dnscrypt_missing_catalog_servers||[]).indexOf(id)>=0?' · нет в актуальном каталоге':'');}
 function displayDnsRows(st){
   if(st.dnscrypt_engine==='dnscrypt-proxy2'&&Number(st.dnscrypt_auto_catalog)===1)return [];
   st=st||{};
@@ -9516,7 +9975,7 @@ function buildVersionsCard(root,st){
           ?badge('dm-warn','не удалось обновить · сохранён прежний список')
           :st.native_catalog_source==='none'||st.native_catalog_count==null||st.native_catalog_count===''
             ?badge('dm-muted','нет данных')
-            :badge(st.native_catalog_check==='ok'?'dm-ok':'dm-muted',String(st.native_catalog_count)+' серверов · '+(st.native_catalog_source==='builtin'?'встроенный набор':'загружен')+(st.native_catalog_updated?' · '+dateText(st.native_catalog_updated):''));
+            :badge(st.native_catalog_check==='ok'?'dm-ok':'dm-muted',String(st.native_catalog_count)+' серверов · '+(st.native_catalog_source==='builtin'?'встроенный набор':'локальный экспорт'));
     }),
     step('luci','LuCI',true,function(){
       return versionState(st.luci_version,st.luci_update_available,st.luci_latest_version,st.luci_update_checked,'актуальна',false,st.luci_update_error);
@@ -11272,6 +11731,17 @@ function settingToggle(root,title,desc,enabled,key,disabled,disabledReason,statu
     feedback?E('div',{'class':'dm-toggle-feedback'},[feedback]):null
   ].filter(Boolean));
 }
+function dnscryptDailyCatalogControl(root,st){
+  var enabled=yes(st.dc_catalog_daily), scheduler=yes(st.dc_catalog_scheduler), gate=String(st.dc_catalog_daily_gate||'');
+  return E('div',{'class':'dm-dnscrypt-daily-catalog'},[
+    settingToggle(root,'Обновлять каталог DNSCrypt раз в сутки','Обновляет только список в LuCI в 03:17 по времени роутера. Выбранные DNS-серверы и профиль не меняются.',enabled,'dc_catalog_daily',false,'',
+      st.dc_catalog_daily_result==='degraded'?'Состояние каталога не подтверждено · требуется повторная проверка':gate==='pause'?'Приостановлено · ожидается завершение установки':gate==='quiesce'?'Приостановлено · удаление не завершено':gate==='removed'?'Приостановлено · интерфейс удалён':enabled&&!scheduler?'План задан · cron не запущен':enabled&&st.dc_catalog_daily_result==='fail'?'Ошибка автообновления · сохранён прежний список':enabled&&st.dc_catalog_daily_result==='running'?'Обновляется…':enabled&&st.dc_catalog_daily_result==='interrupted'?'Предыдущая попытка прервана · результат не получен':'',
+      gate||st.dc_catalog_daily_result==='degraded'||enabled&&(!scheduler||st.dc_catalog_daily_result==='fail'||st.dc_catalog_daily_result==='interrupted')?'dm-warn':''),
+    st.dc_catalog_daily_result!=='degraded'&&st.dc_catalog_daily_success?row('Последний успешный автоэкспорт',dateText(st.dc_catalog_daily_success)):null,
+    st.dc_catalog_daily_attempt&&st.dc_catalog_daily_attempt!==st.dc_catalog_daily_success?row('Последняя попытка',dateText(st.dc_catalog_daily_attempt)):null,
+    E('div',{'class':'dm-mini'},'Сам DNSCrypt обновляет подписанные списки примерно раз в сутки в режиме автоподбора или ретранслятора; фиксированный набор не меняется.')
+  ].filter(Boolean));
+}
 function watchdogCard(root,st){
   var en=yes(st.watchdog);
   var auto=yes(st.watchdog_autoreplace);
@@ -11554,6 +12024,7 @@ function domainDiagnosticCard(){
       }));
     }
     e.appendChild(card('Настройки DNSCrypt',[
+      dnscryptDailyCatalogControl(root,st),
       settingToggle(root,'Кэш DNSCrypt','Сохраняет ответы DNS до истечения срока их действия.',yes(st.dc_cache),'dc_cache',noPool,why),
       E('div',{'class':'dm-section-title'},'Размер кэша'),
       cacheOptions('dc_cache_size',st.dc_cache_size==null?4096:st.dc_cache_size,[[1000,'Стандартный · 1 000'],[4096,'Расширенный · 4 096'],[10000,'Большой · 10 000']]),
@@ -11751,7 +12222,7 @@ function saveCustomDns(nameInput,urlInput,root,protocol){
 }
 
 // Use the current official display names even when an older catalog is installed.
-var CATALOG_DISPLAY_NAMES={pereval_free:'Pereval Free',"semqka":"Semqka DNS [RU/EU]","tamaev":"Tamaev DNS [RU/EU]","astracat":"AstraCat DNS [RU/EU]","malw_link":"Malw.link [Global]","malw_cloudflare":"Malw.link Cloudflare [Global]","geohide":"GeoHide DNS [RU]","geohide_8443":"GeoHide DNS :8443 [RU]","geohide_eu":"GeoHide EU [EU]","geohide_us":"GeoHide US [US]","comss_bypass":"Comss.one [RU/EU]","dns_ai_ru":"DNS-AI.RU [RU/EU]","wlrus":"Wlrus DNS [RU/EU]","geodema":"Geodema DNS [RU/EU]","bezmezhau":"Bezmezhau DNS [RU/EU]","dagami":"Dagami DNS · основной","webshift":"WebShift DNS [RU/EU]","yo1nk":"YO1NK DNS [RU/EU]","zapret_moe":"Zapret.moe DNS [RU/EU]","shecan":"Shecan [Asia]","nulls_proxy":"NullsProxy DNS [Global]","xbox_dns":"Xbox DNS [RU/EU]","bebas_unfiltered":"BebasDNS Unfiltered [Asia]","dns4all":"DNS4all [EU]","dns4eu_unfiltered":"DNS4EU Unfiltered [EU]","cloudflare_clean":"Cloudflare [Global]","google_clean":"Google Public DNS [Global]","quad9_unfiltered":"Quad9 · без блокировки угроз","adguard_unfiltered":"AdGuard Unfiltered [Global]","controld_p0":"Control D Unfiltered [Global]","controld_uncensored":"Control D Uncensored [Global]","he_public":"Hurricane Electric Public Recursor [US]","18bit_cn":"18Bit DNS [Asia]","aa_dns":"Andrews & Arnold [EU]","aquilenet":"Aquilenet DNS [EU]","belnet":"Belnet DNS [EU]","cynthia":"CynthiaLabs DNS [Global]","digitalsize":"DigitalSize DNS [EU]","dnshome":"DNSHome [EU]","one_dns_pure":"OneDNS Pure [Asia]","dns_pub":"DNSPod Public DNS [Asia]","dns_fdn0":"FDN DNS 0 [EU]","dns_fdn1":"FDN DNS 1 [EU]","doh_lacontrevoie":"LaContreVoie DNS [EU]","doh_seby":"Seby DNS [Global]","dns_surfshark":"Surfshark DNS [Global]","hostux":"Hostux DNS [EU]","nextdns_fast":"NextDNS [Global]","nextdns_anycast":"NextDNS Anycast [Global]","dns_sb":"DNS.SB [Global]","cubedns":"CubeDNS [Global]","applied_privacy":"Applied Privacy [EU]","cznic_odvr":"CZ.NIC ODVR [EU]","digitale_gesellschaft":"Digitale Gesellschaft [EU]","cira_private":"CIRA Canadian Shield · Private [CA]","wikimedia":"Wikimedia DNS [Global]","pumplex":"PumpleX [EU]","ffmuc":"FFMUC [EU]","ahadns":"AhaDNS [EU]","rethinkdns":"RethinkDNS [Asia]","libredns_clean":"LibreDNS [EU]","njalla":"Njalla [EU]","cloudflare_security":"Cloudflare Security [Global]","quad9_secure":"Quad9 Secure [Global]","quad9_ecs":"Quad9 Secure ECS [Global]","controld_p1":"Control D Malware [Global]","opendns_standard":"OpenDNS · Standard","cleanbrowsing_security":"CleanBrowsing Security [Global]","dns4eu_protective":"DNS4EU Protective [EU]","cert_ee":"CERT-EE [EU]","cira_protected":"CIRA Canadian Shield · Protected [CA]","one_dns_block":"OneDNS Block [Asia]","hagezi_root":"HaGeZi Root [EU]","hagezi_wurzn":"HaGeZi Wurzn [EU]","hagezi_juuri":"HaGeZi Juuri [EU]","hagezi_ctif":"HaGeZi CTIF [EU]","openbld_ada":"OpenBLD ADA [EU]","openbld_ric":"OpenBLD RIC [EU]","dnsforge_strict":"dnsforge Strict [EU]","dnsbunker":"DNSBUNKER Pro+TIF [EU]","nsec_arnor":"arnor.org [EU]","switch_ch":"SWITCH Public DNS [CH]","dynx":"DynX DNS Adblock [EU]","paesa":"Paesa DNS [EU]","anon_no":"Anon.no DNS [EU]","adguard_default":"AdGuard DNS [Global]","controld_p2":"Control D Ads+Tracking [Global]","dns4eu_noads":"DNS4EU No Ads [EU]","libredns_ads":"LibreDNS Ads [EU]","dnsguard":"DNSGuard [EU]","nwps_standard":"NWPS.fi Standard [EU]","angry_im":"Angry.im [Global]","dns_bebas_default":"BebasDNS [Asia]","blokada":"Blokada DNS [Global]","comss_adblock_bypass":"Comss Router · без рекламы [RU/EU]","dnsforge":"dnsforge [EU]","cloudflare_family":"Cloudflare Family [Global]","adguard_family":"AdGuard Family [Global]","controld_family":"Control D Family [Global]","opendns_family":"OpenDNS · FamilyShield","cleanbrowsing_adult":"CleanBrowsing Adult [Global]","cleanbrowsing_family":"CleanBrowsing Family [Global]","dns4eu_child":"DNS4EU Child [EU]","dns4eu_child_noads":"DNS4EU Child No Ads [EU]","dns_for_family":"DNS for Family [EU]","cira_family":"CIRA Canadian Shield · Family [CA]","nwps_kids":"NWPS.fi Kids [EU]","dnsforge_youth":"dnsforge Youth Protection [EU]","yandex_ru":"Yandex RU [RU]","yandex_safe":"Yandex Safe [RU]","yandex_family":"Yandex Family [RU]","iijjp":"IIJ Public DNS [Asia]","cznic_odvr_doh":"CZ.NIC ODVR (тот же адрес)","cznic_odvr_query":"CZ.NIC ODVR [CZ]","dagami_luma":"Dagami DNS · резерв Luma"};
+var CATALOG_DISPLAY_NAMES={pereval_free:'Pereval Free',"semqka":"Semqka DNS [RU/EU]","tamaev":"Tamaev DNS [RU/EU]","astracat":"AstraCat DNS [RU/EU]","malw_link":"Malw.link [Global]","malw_cloudflare":"Malw.link Cloudflare [Global]","geohide":"GeoHide DNS [RU]","geohide_8443":"GeoHide DNS :8443 [RU]","geohide_eu":"GeoHide EU [EU]","geohide_us":"GeoHide US [US]","comss_bypass":"Comss.one [RU/EU]","dns_ai_ru":"DNS-AI.RU [RU/EU]","wlrus":"Wlrus DNS [RU/EU]","geodema":"Geodema DNS [RU/EU]","bezmezhau":"Bezmezhau DNS [RU/EU]","dagami":"Dagami DNS · основной","webshift":"WebShift DNS [RU/EU]","yo1nk":"YO1NK DNS [RU/EU]","zapret_moe":"Zapret.moe DNS [RU/EU]","shecan":"Shecan [Asia]","nulls_proxy":"NullsProxy DNS [Global]","xbox_dns":"Xbox DNS [RU/EU]","bebas_unfiltered":"BebasDNS Unfiltered [Asia]","dns4all":"DNS4all · бета, санкционные ограничения [EU]","dns4eu_unfiltered":"DNS4EU Unfiltered · судебные блокировки [EU]","cloudflare_clean":"Cloudflare [Global]","google_clean":"Google Public DNS [Global]","quad9_unfiltered":"Quad9 · без блокировки угроз","adguard_unfiltered":"AdGuard Unfiltered [Global]","controld_p0":"Control D Unfiltered [Global]","controld_uncensored":"Control D Uncensored [Global]","he_public":"Hurricane Electric Public Recursor [US]","18bit_cn":"18Bit DNS [Asia]","aa_dns":"Andrews & Arnold [EU]","aquilenet":"Aquilenet DNS [EU]","belnet":"Belnet DNS [EU]","cynthia":"CynthiaLabs DNS [Global]","digitalsize":"DigitalSize DNS [EU]","dnshome":"DNSHome [EU]","one_dns_pure":"OneDNS Pure [Asia]","dns_pub":"DNSPod Public DNS [Asia]","dns_fdn0":"FDN DNS 0 [EU]","dns_fdn1":"FDN DNS 1 [EU]","doh_lacontrevoie":"LaContreVoie DNS [EU]","doh_seby":"Seby DNS [Global]","dns_surfshark":"Surfshark DNS [Global]","hostux":"Hostux DNS [EU]","nextdns_fast":"NextDNS [Global]","nextdns_anycast":"NextDNS Anycast [Global]","dns_sb":"DNS.SB [Global]","cubedns":"CubeDNS [Global]","applied_privacy":"Applied Privacy [EU]","cznic_odvr":"CZ.NIC ODVR [EU]","digitale_gesellschaft":"Digitale Gesellschaft [EU]","cira_private":"CIRA Canadian Shield · Private [CA]","wikimedia":"Wikimedia DNS [Global]","pumplex":"PumpleX [EU]","ffmuc":"FFMUC [EU]","ahadns":"AhaDNS [EU]","rethinkdns":"RethinkDNS [Asia]","libredns_clean":"LibreDNS [EU]","njalla":"Njalla [EU]","cloudflare_security":"Cloudflare Security [Global]","quad9_secure":"Quad9 Secure [Global]","quad9_ecs":"Quad9 Secure ECS [Global]","controld_p1":"Control D Malware [Global]","opendns_standard":"OpenDNS · Standard","cleanbrowsing_security":"CleanBrowsing Security [Global]","dns4eu_protective":"DNS4EU Protective [EU]","cert_ee":"CERT-EE [EU]","cira_protected":"CIRA Canadian Shield · Protected [CA]","one_dns_block":"OneDNS Block [Asia]","hagezi_root":"HaGeZi Root [EU]","hagezi_wurzn":"HaGeZi Wurzn [EU]","hagezi_juuri":"HaGeZi Juuri [EU]","hagezi_ctif":"HaGeZi CTIF [EU]","openbld_ada":"OpenBLD ADA [EU]","openbld_ric":"OpenBLD RIC [EU]","dnsforge_strict":"dnsforge Strict [EU]","dnsbunker":"DNSBUNKER Pro+TIF [EU]","nsec_arnor":"arnor.org [EU]","switch_ch":"SWITCH Public DNS [CH]","dynx":"DynX DNS · блокировка рекламы, DNSSEC [EU]","paesa":"Paesa DNS · реклама, трекеры и угрозы [EU]","anon_no":"Anon.no DNS · реклама и трекеры [EU]","adguard_default":"AdGuard DNS [Global]","controld_p2":"Control D Ads+Tracking [Global]","dns4eu_noads":"DNS4EU No Ads [EU]","libredns_ads":"LibreDNS Ads [EU]","dnsguard":"DNSGuard [EU]","nwps_standard":"NWPS.fi Standard [EU]","angry_im":"Angry.im [Global]","dns_bebas_default":"BebasDNS [Asia]","blokada":"Blokada DNS [Global]","comss_adblock_bypass":"Comss Router · без рекламы [RU/EU]","dnsforge":"dnsforge Normal · реклама, трекеры и угрозы [EU]","cloudflare_family":"Cloudflare Family [Global]","adguard_family":"AdGuard Family [Global]","controld_family":"Control D Family [Global]","opendns_family":"OpenDNS · FamilyShield","cleanbrowsing_adult":"CleanBrowsing Adult [Global]","cleanbrowsing_family":"CleanBrowsing Family [Global]","dns4eu_child":"DNS4EU Child [EU]","dns4eu_child_noads":"DNS4EU Child No Ads [EU]","dns_for_family":"DNS for Family [EU]","cira_family":"CIRA Canadian Shield · Family [CA]","nwps_kids":"NWPS.fi Kids [EU]","dnsforge_youth":"dnsforge Youth Protection [EU]","yandex_ru":"Yandex RU [RU]","yandex_safe":"Yandex Safe [RU]","yandex_family":"Yandex Family [RU]","iijjp":"IIJ Public DNS [Asia]","cznic_odvr_doh":"CZ.NIC ODVR (тот же адрес)","cznic_odvr_query":"CZ.NIC ODVR [CZ]","dagami_luma":"Dagami DNS · резерв Luma"};
 function catalogDisplayName(d){
   var name=String((!isUserDnsRecord(d)&&CATALOG_DISPLAY_NAMES[d.id])||d.name||d.id||'');
   if(/^sdns:\/\//.test(String(d.url||'')))name=name.replace(/\s*\(DNSCrypt\)/i,'');
@@ -14437,6 +14908,12 @@ EOF_PAGE
 }
 
 uninstall_files() {
+    _catalog_helper="${DNS_MANAGER_DNSCRYPT_INSTALL_DIR:-/usr/lib/dns-manager-luci/dnscrypt}/dns-manager-dnscrypt-catalog-update.sh"
+    if [ -r "$_catalog_helper" ] && grep -Fq -- '--quiesce)' "$_catalog_helper"; then
+        sh "$_catalog_helper" --quiesce || return 1
+    elif [ -r "$_catalog_helper" ] && grep -Fq "# dm-native-catalog-daily" "$_catalog_helper"; then
+        sh "$_catalog_helper" --set-daily 0 || return 1
+    fi
     # Refuse to remove a similarly named include if it is not exactly ours.
     if uci -q get firewall.dns_manager_device_dns >/dev/null 2>&1; then
         if [ "$(uci -q get firewall.dns_manager_device_dns 2>/dev/null || true)" != include ] ||
@@ -14477,6 +14954,10 @@ uninstall_files() {
     fi
     rm -rf /tmp/luci-* /tmp/luci-indexcache* /tmp/luci-modulecache* 2>/dev/null || true
     [ -x /etc/init.d/rpcd ] && /etc/init.d/rpcd reload >/dev/null 2>&1 || true
+    _catalog_gate="${DNS_MANAGER_DNSCRYPT_CONFIG_DIR:-/etc/dns-manager/config}/native-catalog-quiesced"
+    if [ "$(cat "$_catalog_gate" 2>/dev/null || :)" = --quiesce ]; then
+        printf '%s\n' --removed > "$_catalog_gate" || return 1
+    fi
     say "DNS Manager LuCI удалён. Основной /usr/bin/dns-manager не изменён."
 }
 
