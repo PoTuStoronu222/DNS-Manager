@@ -35,7 +35,7 @@ const hdpDefault = {slots:[], doh_instances:[
 assert.deepEqual(Array.from(ctx.displayDnsRows(hdpDefault), x => x.name),
   ['https://cloudflare-dns.com/dns-query','https://dns.google/dns-query']);
 assert.equal(ctx.displayDnsRows({slots:[],doh_instances:[{name:'Мой DNS',url:'https://example.org/dns-query'}]})[0].name,'Мой DNS');
-ctx.E = (tag, attrs, text) => ({tag, attrs, text});
+ctx.E = (tag, attrs, text) => ({tag, attrs, text, addEventListener() {}});
 ctx.card = (title, children) => ({title, children});
 ctx.state = {busy:false,openSections:{}};
 ctx.badge = (type, text) => ({type,text});
@@ -76,7 +76,7 @@ for (const [value,expected] of [['on','Параллельно · первый о
 for (const [fn, selector] of [['renderSlots', '#dm-slots'], ['renderDeviceDns', '#dm-devices']]) {
   const panel = {innerHTML:'old', children:[], appendChild(node) { this.children.push(node); }};
   const root = {querySelector(value) { assert.equal(value, selector); return panel; }};
-  const status = {dnscrypt_engine:'dnscrypt-proxy2', get slots() { throw Error('legacy slots read'); }};
+  const status = {dnscrypt_engine:'dnscrypt-proxy2', dnscrypt_running:1, get slots() { throw Error('legacy slots read'); }};
   ctx[fn](root, status);
   assert.equal(panel.innerHTML, '');
   assert.equal(panel.children.length, 1);
@@ -108,12 +108,14 @@ ctx.appendUninstall = children => children.push({label:'Удалить'});
 vm.runInContext(section('function renderDoH(', 'function renderSlots(').split('function renderSlots(')[0], ctx);
 const panel = {innerHTML:'', children:[], appendChild(node) { this.children.push(node); }};
 const uninstall = {innerHTML:'', children:[], appendChild(node) { this.children.push(node); }};
-ctx.renderDoH({querySelector: id => id === '#dm-doh' ? panel : uninstall}, {engine_installed:0, slots:[], doh_instances:[]});
+ctx.renderDoH({querySelector: id => id === '#dm-doh' ? panel : uninstall}, {engine_installed:0, dnscrypt_installed:0, dnsproxy_available:0, slots:[], doh_instances:[]});
 const choices=panel.children[0].children[1].text;
-assert.equal(choices.length, 2);
+assert.equal(choices.length, 3);
+assert.equal(choices[2].text[0].text[1].text, 'Установить');
 assert.equal(choices[0].text[0].text[1].text, 'Установить');
 assert.equal(choices[1].text[0].text[1].text, 'Установить');
 assert.equal(panel.children.length, 1);
+assert(panel.children[0].children.some(x => x && x.attrs && /(^| )dm-advanced-dns-preview( |$)/.test(x.attrs.class || '')));
 assert.equal(uninstall.children[0].title, 'Удаление DNS Manager');
 assert(common.includes("doh:['dm-header','dm-doh','dm-profiles','dm-uninstall']"));
 assert.equal(panel.children[0].title, 'DNS-движок');
@@ -155,3 +157,21 @@ assert(deviceWarning('https-dns-proxy', 1));
 assert(!deviceWarning('https-dns-proxy', 0));
 assert(!deviceWarning('dnscrypt-proxy2', 1));
 console.log('PASS: device DNS warning follows active Steer interception');
+
+{
+  const c={state:{}};
+  vm.createContext(c);
+  vm.runInContext(section('function dnsproxyDraft(', 'function dnsproxyLines('),c);
+  for (const profile of ['bypass','clean','security','privacy','adblock','family','custom']) {
+    const st={dnscrypt_engine:'dnsproxy',dnsproxy_revision:'rev-'+profile,dnsproxy_profile:profile,dnsproxy_servers:['https://dns.test:443/dns-query']};
+    const draft=c.dnsproxyDraft(st);
+    assert.equal(draft.profile,profile);
+    assert.equal(draft.oldProfile,profile);
+    draft.profile='draft';
+    assert.equal(c.dnsproxyDraft(st).profile,'draft');
+    c.state.dpDraft=null; // simulate reload
+    assert.equal(c.dnsproxyDraft(st).profile,profile);
+  }
+  assert.equal(c.dnsproxyDraft({dnscrypt_engine:'dnscrypt-proxy2'}).profile,'custom');
+  console.log('dnsproxy restores saved profile and preserves unsaved selections');
+}

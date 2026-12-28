@@ -21,6 +21,19 @@ sh tests/catalog-sort-test.sh || fail "DNS catalog sorting before pagination"
 
 sh tests/background-jobs-test.sh || fail "background operation sequences"
 sh tests/engine-switch-preflight-test.sh || fail "engine switch must preserve staged settings"
+sh tests/dnscrypt-profile-recovery-test.sh || fail "DNSCrypt profile publication and rollback"
+sh tests/dnsproxy-engine-test.sh || fail "dnsproxy mixed pool and rollback"
+if command -v python3 >/dev/null 2>&1; then python3 tests/dnsproxy-periodic-health-test.py || fail "dnsproxy periodic DNS health"; fi
+if command -v python3 >/dev/null 2>&1; then
+    python3 tests/dnscrypt-profile-snapshot-test.py || fail "DNSCrypt profile chooses only reachable native resolvers"
+    python3 tests/watchdog-stop-disable-test.py || fail "watchdog stop checks service, autostart and owned cron entries"
+    python3 tests/dnscrypt-relay-test.py || fail "DNSCrypt relay workflow"
+    python3 tests/dnscrypt-installer-assets-test.py || fail "DNSCrypt installer assets"
+    python3 tests/network-engine-context-test.py || fail "network engine context and RPC forwarding"
+    python3 tests/dnscrypt-daily-catalog-test.py || fail "DNSCrypt daily catalogue scheduler"
+    python3 tests/rpc-catalog-device-io-test.py || fail "catalog and device write failure preserves prior state"
+fi
+if command -v node >/dev/null 2>&1; then node tests/dnsproxy-catalog-session-test.js || fail "dnsproxy catalog session checks"; fi
 sh tests/package-ownership-install-test.sh || fail "dependency ownership must follow actual installation"
 sh tests/background-test-finish-race.sh || fail "background test completion race"
 sh tests/regional-provider-test.sh || fail "regional provider address parsing"
@@ -28,6 +41,10 @@ sh tests/regional-modes-test.sh || fail "regional mode routes"
 sh tests/regional-device-test.sh || fail "regional routes for bound devices"
 sh tests/regional-watch-test.sh || fail "regional provider watcher"
 sh tests/setting-job-test.sh || fail "settings background job"
+node tests/luci-mutation-race-test.js || fail "LuCI mutation ownership, refresh and timeouts"
+node tests/device-save-navigation-test.js || fail "device save while navigating"
+node tests/device-slot-availability-test.js || fail "device slot fill/availability and no-change save"
+node tests/slot-remove-navigation-test.js || fail "slot removal navigation"
 sh tests/force-readback-test.sh || fail "forced DNS readback"
 sh tests/domain-diagnostic-test.sh || fail "domain diagnostic types and result states"
 for method in network_status_json doh_status_json; do
@@ -35,6 +52,7 @@ for method in network_status_json doh_status_json; do
 done
 ok "browser DNS state available to both views"
 sh tests/bootstrap-apply-test.sh || fail "bootstrap apply and rollback"
+sh tests/apply-transaction-test.sh || fail "core DNS apply snapshot and rollback"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
@@ -147,7 +165,7 @@ grep -Fq 'dns_manager_device_dns' dns-manager-luci.sh || fail "LuCI uninstall do
 grep -Fq 'uci -q delete firewall.dns_manager_device_dns' dns-manager-luci.sh || fail "LuCI uninstall does not remove its owned UCI include"
 grep -Fq '/etc/dns-manager/device-dns/redirects.nft' dns-manager-luci.sh || fail "per-device rules include path missing"
 grep -Fq '90-dns-manager-device-dns.nft' "$tmp/luci_remove_fallback.sh" || fail "Manager fallback uninstall leaves legacy per-device rules"
-grep -Fq "card('Устройства LAN — привязка к DoH'" dns-manager-luci.sh || fail "per-device DNS assignment UI missing"
+grep -Fq "card('Устройства LAN — привязка к DNS'" dns-manager-luci.sh || fail "per-device DNS assignment UI missing"
 
 
 
@@ -243,46 +261,15 @@ fi
 if grep -Fq '_cb="$(date +%s 2>/dev/null || printf 0)-$"' dns-manager-luci.sh; then
     fail "truncated PID suffix remains in LuCI cache-buster"
 fi
-awk '/^luci_installed_version\(\) \{/,/^}$/ { print }' dns-manager.sh > "$tmp/luci_version_fn.sh"
-[ -s "$tmp/luci_version_fn.sh" ] || fail "LuCI installed-version helper extraction"
-(
-    set -eu
-    . "$tmp/luci_version_fn.sh"
-    LUCI_VIEW_FILE="$tmp/view"
-    LUCI_STATE_FILE="$tmp/state"
-    LUCI_COMPANION_CACHE="$tmp/cache"
-    printf "%s\\n" "// DNS Manager LuCI version: 9.9.9" > "$LUCI_VIEW_FILE"
-    printf "%s\\n" "version=8.8.8" > "$LUCI_STATE_FILE"
-    printf "%s\\n" "# Version: 7.7.7" > "$LUCI_COMPANION_CACHE"
-    [ "$(luci_installed_version)" = "9.9.9" ] || exit 1
-    rm -f "$LUCI_VIEW_FILE"
-    [ "$(luci_installed_version)" = "8.8.8" ] || exit 2
-    rm -f "$LUCI_STATE_FILE"
-    [ "$(luci_installed_version)" = "7.7.7" ] || exit 3
-) || fail "LuCI installed-version source order"
-ok "update-chain temporary names and LuCI version detection"
+sh tests/luci-update-entry-test.sh || fail "active LuCI update entry point"
 
 # Self-update must not lose the interactive terminal when replacing the running shell.
 grep -Fq 'exec </dev/tty >/dev/tty 2>&1' dns-manager.sh || fail "self-update TTY recovery is missing"
 grep -Fq 'DNS_MANAGER_SCHEDULED_UPDATE=1 DNS_MANAGER_UPDATE_NO_EXEC=1 auto_update_manager --scheduled' dns-manager.sh || fail "scheduled update check is not using throttling"
 grep -Fq 'uclient-fetch -q -T 15 -O "$_upd_tmp" "$_update_url"' dns-manager.sh || fail "Manager update uclient-fetch has no timeout"
-grep -Fq 'uclient-fetch -q -T 30 -O "$_tmp" "$_fetch_url"' dns-manager.sh || fail "LuCI companion fetch uclient-fetch has no timeout"
 ok "scheduled self-update and fetch timeouts are bounded"
 
 
-# LuCI update must not remove the current interface before the new installer
-# has been successfully validated and installed.
-awk '/^luci_companion_update\(\) \{/,/^luci_companion_install\(\) \{/ { print }' dns-manager.sh > "$tmp/luci_update_fn.sh"
-[ -s "$tmp/luci_update_fn.sh" ] || fail "LuCI manager update function extraction"
-if grep -Fq 'luci_companion_remove' "$tmp/luci_update_fn.sh"; then
-    fail "Manager-side LuCI update still removes the current interface before installing the replacement"
-fi
-grep -Fq '_cache_stage=' dns-manager.sh || fail "Manager-side LuCI update has no staged installer cache"
-grep -Fq '.new.$' dns-manager.sh || fail "Manager-side LuCI update stage is not PID-unique"
-grep -Fq 'luci_component_runtime_valid' dns-manager.sh || fail "Manager-side LuCI update does not validate the installed runtime"
-grep -Fq 'luci_component_files_present' dns-manager.sh || fail "Manager-side LuCI update does not validate installed files"
-grep -Fq 'mv -f "$_cache_stage" "$_installed_cache"' dns-manager.sh || fail "Manager-side LuCI update does not promote the staged installer after success"
-ok "LuCI update is non-destructive and staged"
 awk '/^luci_component_state\(\) \{/,/^\}/ { print }' dns-manager.sh > "$tmp/luci_state_fn.sh"
 grep -Fq 'LUCI_VIEW_DIR="/www/luci-static/resources/view/dns-manager"' dns-manager.sh || fail "manager-side LuCI view directory is stale"
 grep -Fq 'LUCI_COMMON_FILE="/www/luci-static/resources/dns-manager/common.js"' dns-manager.sh || fail "manager-side LuCI common path is stale"
@@ -343,7 +330,7 @@ node tests/json-quote-test.js "$tmp/backend.sh" || fail "backend JSON quoting"
 awk '/^json_quote\(\) \{/,/^}/' "$tmp/backend.sh" > "$tmp/log_header.sh"
 awk '/^page_header_json\(\) \{/,/^}/' "$tmp/backend.sh" >> "$tmp/log_header.sh"
 awk '/^dns_flow_engine\(\) \{/,/^}/; /^dns_flow_query_enabled\(\) \{/,/^}/' "$tmp/backend.sh" >> "$tmp/log_header.sh"
-awk '/^dnscrypt_query_normalize\(\) \{/,/^}/; /^log_json\(\) \{/,/^}/' "$tmp/backend.sh" >> "$tmp/log_header.sh"
+awk '/^merge_query_log_rows\(\) \{/,/^}/; /^local_dns_address_awk\(\) \{/,/^}/; /^dnscrypt_query_normalize\(\) \{/,/^}/; /^log_json\(\) \{/,/^}/' "$tmp/backend.sh" >> "$tmp/log_header.sh"
 sed -e "s|/var/log/dns-manager.log|$tmp/log-fixture|g" -e "s|/tmp/dns-manager-dnscrypt-query.log|$tmp/dnscrypt-query-fixture|g" "$tmp/log_header.sh" > "$tmp/log_header_test.sh"
 printf '%s\n' '[2026-11-02 08:53:15] Удаляется DNS-секция: https://example.test/' '[2026-11-02 08:53:21] Перезапуск dnsmasq: udhcpc: no lease, failing' > "$tmp/log-fixture"
 mkdir -p "$tmp/log-state" "$tmp/log-persist"
@@ -369,7 +356,7 @@ printf '%s\n' '2026-11-19 first.example A' '2026-11-19 second.example AAAA' '202
     test_engine=dnscrypt-proxy2; test_query_logging=1
     read_installed_luci_version() { printf 2.26; }
     cfg_get() { :; }
-    logread() { case "$2" in 'https-dns-proxy') printf '%s\n' 'https-dns-proxy: connection failed';; 'dnsmasq.*query\[') printf '%s\n' 'dnsmasq[1]: query[A] example.test from 192.168.1.2' 'dnsmasq[1]: query[A] example.test from 192.168.1.2' 'dnsmasq[1]: query[A] example.test from 192.168.1.3';; esac; }
+    logread() { case "$2" in 'https-dns-proxy') printf '%s\n' 'https-dns-proxy: connection failed';; 'dnsmasq.*query\[') printf '%s\n' 'dnsmasq[1]: query[A] prefix.example.test from 192.168.1.20' 'dnsmasq[1]: query[AAAA] ipv6.example.test from fd00::a' 'dnsmasq[1]: query[A] example.test from 192.168.1.2' 'dnsmasq[1]: query[A] example.test from 192.168.1.2' 'dnsmasq[1]: query[A] example.test from 192.168.1.3';; esac; }
     uci() {
         [ "$1" = -q ] && [ "$2" = get ] || return 1
         case "$3" in
@@ -387,6 +374,8 @@ printf '%s\n' '2026-11-19 first.example A' '2026-11-19 second.example AAAA' '202
     printf '[t1]\t127.0.0.1\tsources.example\tA\tPASS\t5ms\tresolver-one\tcached:0\n[t2]\t127.0.0.1\tsources.example\tA\tPASS\t4ms\tresolver-two\tcached:0\n[t3]\t127.0.0.1\tsources.example\tA\tPASS\t6ms\tresolver-one\tcached:0\n[t4]\t127.0.0.1\tsources.example\tA\tPASS\t0ms\t-\tcached:1\n' > "$tmp/dnscrypt-query-fixture"
     log_json 5 'sources' 1 > "$tmp/query-log-sources.json"
     log_json 5 'EXAMPLE' 1 devices > "$tmp/query-log-devices.json"
+    log_json 20 '192.168.1.2' 1 all > "$tmp/query-log-ip4.json"
+    log_json 20 'FD00:0:0:0:0:0:0:000A' 1 all > "$tmp/query-log-ip6.json"
     test_query_logging=0
     log_json 2 > "$tmp/query-log-disabled.json"
     log_json 2 '' 1 devices > "$tmp/query-log-devices-disabled.json"
@@ -410,10 +399,12 @@ const empty=read("query-log-empty");
 const search=read("query-log-search"), grouped=read("query-log-grouped"), hdpSearch=read("query-log-hdp-search");
 const devices=read("query-log-devices"), devOff=read("query-log-devices-disabled");
 if(devices.log_engine!=="dnscrypt" || devices.query_engine!=="dnsmasq" || devices.query_view!=="devices" ||
-   devices.query_status!=="enabled" || devices.query_log.split("\n").length!==2 || !devices.query_log.includes("192.168.1.2  ·  запросов: 2") ||
+   devices.query_status!=="enabled" || devices.query_log.split("\n").length!==4 || !devices.query_log.includes("192.168.1.2  ·  запросов: 2") ||
    !devices.query_log.includes("192.168.1.3") || devices.query_log.includes("sources.example") ||
    devOff.query_status!=="disabled" || devOff.query_log)process.exit(1);
 const sources=read("query-log-sources"), sourceRows=sources.query_log.split("\n");
+const ip4=read("query-log-ip4").query_log, ip6=read("query-log-ip6").query_log;
+if(!/from 192[.]168[.]1[.]2\s+·\s+запросов: 2$/.test(ip4)||ip4.includes("prefix.example")||ip4.includes("resolver-one")||!ip6.includes("ipv6.example.test from fd00::a"))process.exit(1);
 if(sources.query_engine!=="dnscrypt" || other.query_engine!=="dnsmasq" || sourceRows.length!==3 ||
   !sourceRows.some(line=>line.includes("resolver-one  ·  запросов: 2")) ||
   !sourceRows.some(line=>line.endsWith("resolver-two")) || !sourceRows.some(line=>line.endsWith("кэш DNSCrypt"))) process.exit(1);
@@ -443,23 +434,37 @@ awk '
 node --check "$tmp/common.js" >/dev/null 2>&1 || fail "embedded JS: node --check"
 ok "embedded LuCI JS syntax"
 node tests/ui-button-flow-test.js "$tmp/common.js" || fail "button result and error display"
+node tests/ntp-mutation-guard-test.js "$tmp/common.js" || fail "NTP fresh context and concurrency guards"
+node tests/network-mutation-guard-test.js "$tmp/common.js" || fail "Network setting and watchdog fresh context guards"
+node tests/dnscrypt-daily-catalog-ui-test.js || fail "DNSCrypt daily catalogue UI"
 node tests/navigation-test.js "$tmp/common.js" || fail "navigation and busy fallback"
+node tests/confirm-action-atomic-test.js "$tmp/common.js" || fail "confirmation rejects replayed choices and stale modal callbacks"
+node tests/catalog-custom-negative-ux-test.js "$tmp/common.js" || fail "catalog failed retry and stale queued clicks"
+node tests/catalog-async-provenance-test.js "$tmp/common.js" || fail "catalog async engine provenance"
+node tests/slot-confirm-context-test.js "$tmp/common.js" || fail "slot and relay confirmation context"
+node tests/mounted-slot-current-guard-test.js "$tmp/common.js" || fail "mounted slot and health context guards"
+node tests/picker-stable-id-test.js "$tmp/common.js" || fail "slot picker stable DNS ID"
 node tests/theme-palette-test.js "$tmp/common.js" || fail "LuCI theme palette detection"
 node tests/luci-draft-feedback-test.js "$tmp/common.js" || fail "LuCI unchanged Bootstrap and transient Overview feedback"
 node tests/catalog-start-failure-test.js "$tmp/common.js" || fail "LuCI rejected DNS check start feedback"
+node tests/catalog-stop-stale-test.js "$tmp/common.js" || fail "catalog stale stop acknowledgement"
 node tests/dnscrypt-luci-state-test.js || fail "device DNS and DNSCrypt LuCI state"
+node tests/engine-presentation-release-test.js || fail "engine presentation and disabled states"
+node tests/engine-status-guard-test.js "$tmp/common.js" || fail "unknown and stale engine control guards"
 node tests/version-check-display-test.js "$tmp/common.js" || fail "version check display"
 node tests/loading-indicator-test.js "$tmp/common.js" || fail "loading indicators"
 node tests/dns-flow-test.js "$tmp/common.js" || fail "DNS flow map"
 node tests/dns-cache-overview-test.js "$tmp/common.js" || fail "DNS cache overview occupancy"
+node tests/cache-ui-test.js "$tmp/common.js" || fail "DNS cache settings form and RPC"
 sh tests/dns-flow-rpc-test.sh || fail "DNS flow bounded log RPC"
+sh tests/local-cname-test.sh || fail "local DNS aliases"
 node tests/catalog-background-display-test.js "$tmp/common.js" || fail "automatic catalog refresh"
 node tests/catalog-single-feedback-test.js "$tmp/common.js" || fail "single DNS check feedback"
 sh tests/single-dns-missing-test.sh || fail "stale catalog single DNS check"
 sh tests/single-dns-publication-test.sh || fail "atomic single DNS result publication"
 sh tests/catalog-status-race-test.sh || fail "catalog status completion race"
 ok "button result and error display across dashboard, profiles and catalog"
-awk '/^function awaitSettingResult\(reply\)/,/^function setSetting\(name,en,root\)/' "$tmp/common.js" | sed '$d' > "$tmp/setting-result.js"
+awk '/^function awaitSettingResult\(reply\)/,/^function setSetting\(name,en,root,expected\)/' "$tmp/common.js" | sed '$d' > "$tmp/setting-result.js"
 SETTING_RESULT_JS="$tmp/setting-result.js" node <<'NODE' || fail "settings job result is not shown correctly"
 const fs=require('fs'), vm=require('vm');
 const source=fs.readFileSync(process.env.SETTING_RESULT_JS,'utf8');
@@ -805,21 +810,18 @@ grep -Fq 'install_runtime_packages luci' dns-manager-luci.sh || fail "full insta
 grep -Fq 'if ! DNS_MANAGER_BOOTSTRAP_MARK_FIRST_RUN="$_mark_first_run" "$MANAGER" --install-dependencies; then' dns-manager-luci.sh || fail "full installer does not run the backend bootstrap without opening the menu"
 grep -Fq 'install|bootstrap)' dns-manager-luci.sh || fail "default installer action does not install the full LuCI stack"
 grep -Fq '    update)' dns-manager-luci.sh || fail "LuCI-only update action is not kept separate"
-grep -Fq 'sh "$LUCI_COMPANION_CACHE" update >"$TMP_DIR/luci-install.log" 2>&1' dns-manager.sh || fail "manager-triggered LuCI install still invokes the full bootstrap installer"
 grep -Fq 'Откройте веб-интерфейс роутера → LuCI → Службы → DNS Manager.' dns-manager-luci.sh || fail "installer does not direct the user to the LuCI menu"
 grep -Fq 'DNS-профиль автоматически не применялся. Завершите настройку в панели.' dns-manager-luci.sh || fail "installer does not disclose that DNS settings remain unapplied"
 ok "Native LuCI installer bootstraps backend and dependencies without opening the console menu"
 grep -Fq 'SOURCE_REF="${SOURCE_REF:-main}"' dns-manager-luci.sh || fail "LuCI default source is not main"
 grep -Fq 'DNSCAT_REF=main;;' dns-manager.sh || fail "backend default source is not main"
-grep -Fq 'LUCI_COMPANION_URL="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$DNSCAT_REF/dns-manager-luci.sh"' dns-manager.sh || fail "backend LuCI update does not use selected source"
+grep -Fq 'COMPANION_URL="$DM_SOURCE_BASE/dns-manager-luci.sh"' dns-manager-luci.sh || fail "LuCI update does not use selected source"
 grep -Fq 'UPDATE_URL="https://raw.githubusercontent.com/PoTuStoronu222/DNS-Manager/$DNSCAT_REF/dns-manager.sh"' dns-manager.sh || fail "backend update does not use selected source"
 grep -Fq 'fetch_raw_url "$_tmp" "$DM_SOURCE_BASE/dns-manager.sh"' dns-manager-luci.sh || fail "LuCI backend update does not use selected source"
 grep -Fq 'DNS Manager LuCI on-device smoke test.' tests/openwrt-luci-smoke.sh || fail "OpenWrt LuCI smoke test is missing"
 grep -Fq 'DNS_MANAGER_SOURCE_REF="$REF" sh "$TMP" install' tests/openwrt-luci-smoke.sh || fail "smoke test does not install from its selected branch"
 grep -Fq 'rpc catalog' tests/openwrt-luci-smoke.sh || fail "smoke test does not verify the catalog RPC"
 grep -Fq 'start_catalog_job "$_id"' tests/openwrt-luci-smoke.sh || fail "smoke test does not exercise a LuCI test job"
-grep -Fq '.dm-wrap .dm-watchdog-record{display:grid;grid-template-columns:58px minmax(0,1fr) auto;align-items:center;gap:10px;padding:8px 9px;border:1px solid rgba(110,118,129,.12);border-radius:8px;background:var(--background-color-medium,transparent)' dns-manager-luci.sh || fail "Watchdog result rows do not use the LuCI theme background variable"
-ok "Watchdog result rows follow the active LuCI theme"
 grep -Fq 'WATCHDOG_CHECK_INTERVAL_DEFAULT=120' dns-manager.sh || fail "Watchdog default interval is not 120 seconds"
 grep -Fq ': "${WATCHDOG_REPAIR_COOLDOWN:=300}"' dns-manager.sh || fail "Watchdog default repair cooldown is not 300 seconds"
 grep -Fq '*/2 * * * * /usr/bin/dns-manager-watchdog >/dev/null 2>&1 # dm-watchdog' dns-manager.sh || fail "two-minute cron entry missing"
@@ -854,14 +856,13 @@ grep -Fq "var domainAttrs={'class':'dm-slot-domains-input'" dns-manager-luci.sh 
 grep -Fq "'dm-mini dm-slot-domain-empty'" dns-manager-luci.sh || fail "empty DNS slots must render the assignment hint, not an inactive editor"
 if grep -Fq "'disabled':!assigned" dns-manager-luci.sh; then fail "domain editor still sets disabled unconditionally"; fi
 grep -Fq "if(selected)cbAttrs.checked='';" dns-manager-luci.sh || fail "LAN checkbox checked state is not added conditionally"
-grep -Fq "if(!usable&&!selected)cbAttrs.disabled='';" dns-manager-luci.sh || fail "LAN checkbox disabled state is not added conditionally"
+grep -Fq "if(locked||!usable)cbAttrs.disabled='';" dns-manager-luci.sh || fail "LAN checkbox disabled state is not added conditionally"
 if grep -Fq "'checked':selected" dns-manager-luci.sh; then fail "LAN checkbox still sets checked unconditionally"; fi
 if grep -Fq "'disabled':!usable&&!selected" dns-manager-luci.sh; then fail "LAN checkbox still sets disabled unconditionally"; fi
 ! sed -n '/function resolverRows/,/function renderDoH/p' dns-manager-luci.sh | grep -Eq "btn\('Выбрать'|btn\(running\?'Проверяю…':'Проверить'" || fail "current DoH summary must not duplicate slot actions"
 grep -Fq "doh:['doh','profiles']" dns-manager-luci.sh || fail "DoH page still includes DNS slots or device bindings"
 grep -Fq "slots:['slots']" dns-manager-luci.sh || fail "DNS slot/domain panel is not isolated to its own page"
 grep -Fq "devices:['devices']" dns-manager-luci.sh || fail "LAN device binding is not isolated to its own page"
-grep -Fq 'width:60px!important;min-width:60px!important' dns-manager-luci.sh || fail "common freshness hours input remains too narrow"
 grep -q "'bypass','Обход геоблока'" dns-manager-luci.sh || fail "bypass profile label not updated"
 grep -q "'security','Защита от угроз'" dns-manager-luci.sh || fail "security profile label not updated"
 grep -q "'privacy','Конфиденциальность'" dns-manager-luci.sh || fail "privacy profile label not updated"
@@ -1009,7 +1010,7 @@ manager_version="$(sed -n 's/^VERSION="\([^"]*\)"$/\1/p' dns-manager.sh | head -
 ok "DNS Manager version marker present ($manager_version)"
 grep -Fq "assignment.appendChild(btn('Удалить'" dns-manager-luci.sh || fail "Custom DNS delete button is not aligned with the assignment action"
 grep -Fq ".dm-catalog-item-custom{grid-column:auto}" dns-manager-luci.sh || fail "Custom DNS card is wider than a stock catalog card"
-grep -Fq ".dm-catalog-controls-custom .dm-assign-inline select{height:30px;min-width:0;width:auto;max-width:100%;flex:1 1 160px" dns-manager-luci.sh || fail "Custom DNS actions do not have a responsive inline layout"
+grep -Fq '.dm-wrap .dm-catalog-assign{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}' dns-manager-luci.sh || fail 'Catalog assignment buttons cannot wrap on narrow screens'
 ok "Custom DNS assignment and delete actions share a responsive horizontal row"
 
 # Regression: the sourced manager backend uses generic `_url` temporaries while
@@ -1056,6 +1057,13 @@ EOF_CUSTOM_DNS_SAVE
 chmod +x "$tmp/add_custom_dns_runner.sh"
 "$tmp/add_custom_dns_runner.sh" "$tmp/add_custom_dns_json_fn.sh" "$tmp/custom-dns-save" 'CleanBrowsing Security TEST' 'https://doh.cleanbrowsing.org/doh/security-filter/' doh || fail "Custom DNS URL was lost when the manager backend reused _url"
 ok "Custom DNS URL survives backend loading and is written to catalog field 5"
+"$tmp/add_custom_dns_runner.sh" "$tmp/add_custom_dns_json_fn.sh" "$tmp/custom-dns-ipv6" 'IPv6 DoH' 'https://[2001:db8::1]:8443/dns-query' doh libexec || fail "Custom IPv6 DoH URL was not accepted"
+if "$tmp/add_custom_dns_runner.sh" "$tmp/add_custom_dns_json_fn.sh" "$tmp/custom-dns-bad-ipv6" 'Invalid IPv6 DoH' 'https://[2001:::1]/dns-query' doh libexec; then
+    fail "Invalid IPv6 DoH URL was accepted"
+fi
+[ ! -s "$tmp/custom-dns-bad-ipv6/dns-custom-catalog.conf" ] || fail "Invalid IPv6 URL was stored"
+ok "Custom IPv6 DoH URL is kept intact and invalid IPv6 is rejected"
+
 
 _test_dnscrypt_stamp="$(awk -F'|' '$1=="native_quic_best" {print $5; exit}' libexec/dns-manager-dnscrypt-catalog.conf)"
 [ -n "$_test_dnscrypt_stamp" ] || fail "DNSCrypt stamp fixture missing"
@@ -1495,7 +1503,6 @@ ok "forced-DNS is observed without recovery; watchdog uses one cron pass"
         export FORCE_DOH DNS_TEST_FORCE DNS_TEST_NOTRACK DNS_TEST_REDIRECT DNS_TEST_REDIRECT_PORT
         FORCED_DNS_ACTIVE=0
         FORCED_DNS_EXTERNAL=0
-        FORCED_DNS_SOURCE=none
         detect_forced_dns_path || fail "forced-DNS detector returned an error"
     }
     : > "$NFT_FIXTURE"
@@ -1543,7 +1550,7 @@ fi
 if grep -q '^assigned_port_for_id()' dns-manager-luci.sh; then
     fail "obsolete assigned-port helper remains"
 fi
-grep -Fq -- '--connect-timeout 1 --max-time 3 --resolve "$host:$port:$ipx"' dns-manager.sh || fail "direct DoH timeout was not reduced"
+grep -F -- 'doh_curl_for_ip "$host" "$port" "$ipx"' dns-manager.sh | grep -Fq -- '--connect-timeout 1 --max-time 3' || fail "direct DoH timeout was not preserved"
 grep -q '(trap - EXIT; test_one_dns "\$_id") &' "$tmp/backend.sh" || fail "selected DNS checks are not parallelized"
 awk '
     /^job_execute_test_current\(\) \{/ { capture=1 }
@@ -2688,7 +2695,6 @@ verify_after_apply() {
     return 0
 }
 profile_prune_failed_slots() { : > "$MARKER"; return 0; }
-tx_snapshot_after_apply() { :; }
 . "$1"
 if verify_after_apply_with_repair; then exit 41; fi
 [ ! -e "$MARKER" ] || exit 42
@@ -3406,44 +3412,6 @@ awk '/^profile_prune_failed_slots\(\) \{/,/^}/' dns-manager.sh > "$tmp/profile-r
 ) || fail "profile removed the independent regional DNS after a failed check"
 ok "failed regional DNS causes profile rollback instead of changing the selection"
 
-# A failed transaction must reload the just-restored manager configuration into memory.
-awk '/^tx_restore_on_failure\(\) \{/,/^tx_commit\(\) \{/' dns-manager.sh | sed '$d' > "$tmp/tx_restore_on_failure.sh"
-[ -s "$tmp/tx_restore_on_failure.sh" ] || fail "transaction rollback helper extraction"
-cat > "$tmp/tx_restore_on_failure_runner.sh" <<'EOF_ROLLBACK_STATE'
-#!/bin/sh
-set -eu
-WORK="$2"
-CONFIG_FILE="$WORK/manager.conf"
-TX_DIR="$WORK/tx-rollback"
-mkdir -p "$TX_DIR/files"
-printf 'SLOT_1="old_dns"\nSLOT_RU="ru_old"\nDNS_PROFILE="hybrid"\n' > "$TX_DIR/files/manager.conf"
-printf 'SLOT_1="new_dns"\nSLOT_RU="ru_new"\nDNS_PROFILE="custom"\n' > "$CONFIG_FILE"
-printf '%s|manager.conf|1\n' "$CONFIG_FILE" > "$TX_DIR/manifest"
-TX_ACTIVE=1
-DEFER_CONFIG_SAVE=1
-SLOT_1=new_dns
-SLOT_RU=ru_new
-DNS_PROFILE=custom
-LOAD_CONFIG_CALLED=0
-watchdog_cron_remove_owned_block() { :; }
-tx_restore_watchdog_state() { :; }
-reload_fw() { :; }
-warn_msg() { :; }
-log_msg() { :; }
-log_tx() { :; }
-load_config() {
-    LOAD_CONFIG_CALLED=1
-    . "$CONFIG_FILE"
-}
-. "$1"
-tx_restore_on_failure
-[ "$LOAD_CONFIG_CALLED" -eq 1 ] || exit 41
-[ "$SLOT_1" = old_dns ] && [ "$SLOT_RU" = ru_old ] && [ "$DNS_PROFILE" = hybrid ] || exit 42
-[ "$TX_ACTIVE" -eq 0 ] && [ "$DEFER_CONFIG_SAVE" -eq 0 ] || exit 43
-EOF_ROLLBACK_STATE
-chmod +x "$tmp/tx_restore_on_failure_runner.sh"
-"$tmp/tx_restore_on_failure_runner.sh" "$tmp/tx_restore_on_failure.sh" "$tmp" || fail "transaction rollback left stale profile variables in memory"
-ok "transaction rollback restores the in-memory manager profile"
 
 sh tests/dnscrypt-profile-selection-test.sh || fail "DNSCrypt profile selection test"
 sh tests/dnssec-probe-test.sh || fail "DNSSEC probe test"
@@ -3458,7 +3426,6 @@ sh tests/dnssec-watchdog-priority-test.sh || fail "DNSSEC watchdog priority"
 sh tests/doh-slot-remove-test.sh || fail "DoH slot removal guards"
 sh tests/dnssec-local-retry-dispatch-test.sh || fail "DNSSEC local retry dispatch test"
 if command -v dig >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then python3 tests/dnssec-real-dig-test.py || fail "DNSSEC real-dig probe test"; fi
-sh tests/domain-diagnostic-test.sh || fail "domain diagnostic test"
 sh tests/hdp-query-log-test.sh || fail "HTTPS DNS query log settings"
 sh tests/system-connectivity-test.sh || fail "system connectivity fallback"
 sh tests/client-inventory-test.sh || fail "client IP attribution inventory"

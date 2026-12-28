@@ -110,17 +110,18 @@ const catalogEnd=source.indexOf('function showLog(root',catalogStart);
 if(catalogStart<0||catalogEnd<0)throw Error('catalog loader missing');
 (async()=>{
   for(const selector of ['#dm-catalog-country','#dm-catalog-sort'])for(const mode of ['success','failure','manual-focus','other-route']){
-    const body={},oldSelect={},external={};let focused='',current=oldSelect;
+    const body={},oldSelect={},external={};let focused='',current=oldSelect,route='catalog';
     const title={tagName:'H1',focus:o=>{if(!o.preventScroll)throw Error('heading restored with scroll');focused='title';}};
     const country={focus:o=>{if(!o.preventScroll)throw Error('select restored with scroll');focused='country';}};
     const root={querySelector:s=>s===selector?current:title};
-    const ctx={state:{pageNotice:{}},document:{activeElement:oldSelect,body},window:{dmCurrentRoot:root},
+    const ctx={state:{pageNotice:{},category:'all',catalogProtocol:'doh',catalogCountry:'all',catalogSort:'default',offset:0,limit:18},document:{activeElement:oldSelect,body},window:{dmCurrentRoot:root,dmState:{engine_installed:1,doh:'yes'}},
       renderCatalog(_root,arrival){current=arrival?country:null;if(ctx.document.activeElement===oldSelect)ctx.document.activeElement=body;},
-      rootAlive:()=>true,currentRoute:()=>mode==='other-route'?'log':'catalog',catalogCategory:()=>'all',
-      callCatalog:()=>Promise.resolve().then(()=>{if(mode==='failure')throw Error('RPC failed');if(mode==='manual-focus')ctx.document.activeElement=external;return {ok:true};}),
+      rootAlive:()=>true,currentRoute:()=>route,catalogCategory:()=>'all',
+      callCatalog:()=>Promise.resolve().then(()=>{if(mode==='failure')throw Error('RPC failed');if(mode==='manual-focus')ctx.document.activeElement=external;if(mode==='other-route')route='log';return {ok:true};}),
       withRpcError:(_prefix,err)=>err.message
     };
-    vm.createContext(ctx);vm.runInContext(source.slice(catalogStart,catalogEnd),ctx);
+    vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('// dnsproxy measurements are scoped'),source.indexOf('function dnsproxyCatalogItem')),ctx);
+    vm.runInContext(source.slice(source.indexOf('function catalogEngine(st){'),source.indexOf('function catalogContextCurrent('))+source.slice(source.indexOf('function catalogSelectorFor('),source.indexOf('function catalogSortControl('))+source.slice(catalogStart,catalogEnd),ctx);
     await ctx.loadCatalog(root,selector);
     if(focused!==({success:'country',failure:'title'}[mode]||''))throw Error('catalog focus: '+mode+' -> '+focused);
   }

@@ -6,6 +6,72 @@ LC_ALL=C
 export LC_ALL
 
 fail() { printf '%s\n' "Unsupported DoH URL: $1" >&2; exit 1; }
+check_ipv6_authority() (
+    case "$1" in \[*\]*) ;; *) return 1;; esac
+    literal=${1#\[}; literal=${literal%%\]*}
+    suffix=${1#*\]}
+    case "$suffix" in
+        '') ;;
+        :*) port=${suffix#:}
+            case "$port" in ''|*[!0-9]*) return 1;; esac
+            [ "${#port}" -le 5 ] && [ "$port" -gt 0 ] && [ "$port" -le 65535 ] || return 1 ;;
+        *) return 1 ;;
+    esac
+    case "$literal" in ''|*[!0-9a-fA-F:.]*) return 1;; esac
+    printf '%s\n' "$literal" | awk '
+# Normalize IPv6, including compressed and IPv4-mapped notation, without extra tools.
+          function ipv4(s, a,i,n,out) {
+            n=split(s,a,/[.]/)
+            if (n!=4) return ""
+            for (i=1;i<=4;i++) {
+              if (a[i]!~/^[0-9][0-9]?[0-9]?$/ || a[i]+0>255) return ""
+              out=out (i>1?".":"") (a[i]+0)
+            }
+            return out
+          }
+          function ip_key(v, pos,value4,part,n,pair,left,right,l,r,i,j,out) {
+            if (length(v)>45 || v=="") return ""
+            if (index(v,":")==0) {
+              value4=ipv4(v)
+              return value4==""?"":"4/" value4
+            }
+            if (v~/[.]/) {
+              match(v,/[^:]+$/); pos=RSTART
+              if (!pos) return ""
+              value4=ipv4(substr(v,pos))
+              if (value4=="") return ""
+              split(value4,pair,/[.]/)
+              v=substr(v,1,pos-1) sprintf("%x:%x",pair[1]*256+pair[2],pair[3]*256+pair[4])
+            }
+            if (v!~/^[0-9a-f:]+$/) return ""
+            pos=index(v,"::")
+            if (pos) {
+              left=substr(v,1,pos-1); right=substr(v,pos+2)
+              if (index(right,"::") || substr(left,length(left),1)==":" || substr(right,1,1)==":") return ""
+              l=left==""?0:split(left,part,":")
+              r=right==""?0:split(right,pair,":")
+              if (l+r>=8) return ""
+            } else {
+              l=split(v,part,":"); r=0
+              if (l!=8) return ""
+            }
+            out="6/"
+            for (i=1;i<=8;i++) {
+              j=i-(8-r)
+              n=i<=l?part[i]:j>0?pair[j]:"0"
+              if (n!~/^[0-9a-f]+$/ || length(n)>4) return ""
+              sub(/^0+/,"",n)
+              out=out (i>1?":":"") (n==""?"0":n)
+            }
+            return out
+          }
+          { key=ip_key(tolower($0)); if (key !~ /^6\// || key=="6/0:0:0:0:0:0:0:0") exit 1 }
+    '
+)
+if [ "$#" -eq 2 ] && [ "$1" = --ipv6-authority ]; then
+    check_ipv6_authority "$2"
+    exit $?
+fi
 [ "$#" -eq 1 ] || fail 'expected one URL'
 case "$1" in
     sdns://*)
@@ -46,15 +112,16 @@ case "$1" in https://*) rest=${1#https://} ;; *) fail 'HTTPS is required' ;; esa
 case "$rest" in *'?'*|*'#'*|*'@'*|*[![:graph:]]*) fail 'query, fragment, credentials or whitespace' ;; esac
 case "$rest" in */*) host=${rest%%/*}; path=/${rest#*/} ;; *) host=$rest; path=/ ;; esac
 [ -n "$host" ] || fail 'missing hostname'
-case "$host" in *[!a-zA-Z0-9.:-]*|.*|*..*|*:|:*|*:*:*) fail 'invalid hostname or port' ;; esac
 case "$host" in
-    *:*) port=${host##*:}; host_name=${host%:*};
-        case "$port" in ''|*[!0-9]*) fail 'invalid port' ;; esac
-        [ "${#port}" -le 5 ] && [ "$port" -gt 0 ] && [ "$port" -le 65535 ] || fail 'invalid port'
-        ;;
-    *) host_name=$host ;;
+    \[*) check_ipv6_authority "$host" || fail 'invalid IPv6 address or port' ;;
+    *)
+        case "$host" in *[!a-zA-Z0-9.:-]*|.*|*..*|*:|:*|*:*:*) fail 'invalid hostname or port' ;; esac
+        case "$host" in
+            *:*) port=${host##*:}
+                case "$port" in ''|*[!0-9]*) fail 'invalid port' ;; esac
+                [ "${#port}" -le 5 ] && [ "$port" -gt 0 ] && [ "$port" -le 65535 ] || fail 'invalid port' ;;
+        esac ;;
 esac
-[ -n "$host_name" ] || fail 'missing hostname'
 case "$path" in *[!a-zA-Z0-9._~/%!\$\&\'\(\)\*\+,\;=:@-]*) fail 'unsupported path character' ;; esac
 [ "${#host}" -le 255 ] && [ "${#path}" -le 255 ] || fail 'hostname or path too long'
 

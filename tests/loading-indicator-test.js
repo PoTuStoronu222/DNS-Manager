@@ -109,7 +109,7 @@ choiceCtx.state.busySettingValue=null;
 if(choiceCtx.pendingSettingChoice('force',0))throw Error('unknown action direction must not imply a button');
 const toggleCtx={state:{busy:true,busySetting:'hdp_query_log'},E:ctx.E,badge:(kind,text)=>({kind,text}),settingFeedback:()=>null,setSetting:()=>{throw Error('locked toggle fired');}};
 vm.createContext(toggleCtx);
-vm.runInContext(extract('function settingToggle(', 'function watchdogCard('),toggleCtx);
+vm.runInContext(extract('function networkWriteCurrent(', 'function watchdogCard('),toggleCtx);
 let toggle=toggleCtx.settingToggle({},'Log','',true,'hdp_query_log',false).children[0];
 if(!toggle.attrs.class.includes('dm-setting-saving')||toggle.attrs['aria-busy']!=='true'||!toggle.attrs.disabled)
   throw Error('saving toggle must display its progress and block a second click');

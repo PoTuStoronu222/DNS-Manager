@@ -99,13 +99,18 @@ esac
     (helpers / 'dns-manager-watchdog-common.sh').write_text((root / 'libexec/dns-manager-watchdog-common.sh').read_text())
     (helpers / 'dns-manager-dnscrypt-profile.sh').write_text('#!/bin/sh\n')
     (helpers / 'dns-manager-dnscrypt-profile-apply.sh').write_text('''#!/bin/sh
-dnscrypt_apply_profile_pool() {
+mock_choose_profile() {
     [ "${LAB_FAIL:-0}" != 1 ] || return 1
     printf '%s' "${DNS_MANAGER_AUTO_CATALOG:-0}" > "$LAB_ROOT/catalog-mode"
     [ "${DNS_MANAGER_AUTO_CATALOG:-0}" != 1 ] || return 0
     case "$1" in server:*|pool:*) dnscrypt_select_profile "$1"; return $?;; esac
     [ "${LAB_REUSE:-0}" != 1 ] || { dnscrypt_select_profile "$1"; return $?; }
     printf 'cloudflare|https://cloudflare-dns.com/dns-query\\n'
+}
+dnscrypt_apply_profile_pool() {
+    [ "$4" = publish ] && mock_choose_profile "$@" > "$LAB_ROOT/records" &&
+        "$DNSCRYPT_INIT" enable && dnscrypt_publish_profile "$LAB_ROOT/records"
+
 }
 ''')
     (helpers / 'dns-manager-dnscrypt-dnsmasq.sh').write_text('#!/bin/sh\nprintf "%s\\n" "$*" > "$LAB_ROOT/restore"\n[ ! -e "$LAB_ROOT/restore-fail" ]\n')
@@ -232,8 +237,8 @@ dnscrypt_apply_profile_pool() {
     (d / 'enable-fail').touch()
     result = run('worker', 'clean')
     assert result.returncode != 0
-    assert not (config / 'dnscrypt-profile.state').exists()
-    assert (d / 'restore').read_text() == 'restore 5053\n'
+    assert (config / 'dnscrypt-profile.state').read_text() == state
+    assert not (d / 'restore').exists()
     (d / 'enable-fail').unlink()
     (config / 'dnscrypt-profile.state').write_text(state)
     result = run('worker', 'clean', extra={'LAB_SWITCH': '1'})
@@ -248,7 +253,7 @@ dnscrypt_apply_profile_pool() {
     request = json.loads((d / 'request').read_text())
     assert request['instances']['main']['command'][-1] == 'reset_worker'
     (d / 'hdp-active').touch()
-    (d / 'restore').unlink()
+    (d / 'restore').unlink(missing_ok=True)
     result = run('reset_worker')
     assert result.returncode != 0 and (config / 'dnscrypt-profile.state').exists()
     assert not (d / 'restore').exists()

@@ -34,6 +34,28 @@ with tempfile.TemporaryDirectory(prefix='dnscrypt-assets-') as tmp:
         assert path.read_text(encoding='utf-8') == content + '\n'
         assert os.access(path, os.X_OK)
 
+    # Offline deployment uses exactly the same content check. Never fetch
+    # from another branch on a supplied file error or a digest mismatch.
+    companion = installed('backend-dnscrypt.sh')
+    original = companion.read_bytes()
+    assert original == pathlib.Path(env['TEST_BACKEND']).read_bytes()
+    local = pathlib.Path(tmp) / 'companion'
+    offline = dict(env, DNS_MANAGER_DNSCRYPT_BACKEND_FILE=str(local))
+    offline_script = 'fetch_installer_source(){ exit 99; }\nerr(){ echo "$*" >&2; }\n' + function + '\ninstall_dnscrypt_assets\n'
+    for candidate in ('missing', 'tampered', 'symlink', 'valid'):
+        if candidate == 'tampered':
+            local.write_bytes(original + b'\n# edited\n')
+        elif candidate == 'symlink':
+            local.unlink()
+            local.symlink_to(env['TEST_BACKEND'])
+        elif candidate == 'valid':
+            local.unlink()
+            local.write_bytes(original)
+        result = subprocess.run(['sh'], input=offline_script, env=offline, text=True, capture_output=True)
+        assert result.returncode == (0 if candidate == 'valid' else 1), (candidate, result.stderr)
+        assert companion.read_bytes() == original
+        assert not list(destination.glob('.stage.*'))
+
     # A syntax error in one staged asset must be detected before any file is
     # replaced. The existing installation remains available to the caller.
     before = {name: installed(name).read_bytes() for name, _, _ in assets}

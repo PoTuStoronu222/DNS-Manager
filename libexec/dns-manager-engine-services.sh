@@ -6,7 +6,7 @@ initdir=${DNS_MANAGER_INIT_DIR:-/etc/init.d}
 action=${1:-}
 engine=${2:-}
 case "$action:$engine" in
-    quiesce:https-dns-proxy|quiesce:dnscrypt-proxy2|start:https-dns-proxy|start:dnscrypt-proxy2) ;;
+    quiesce:dnsproxy|start:dnsproxy|quiesce:https-dns-proxy|quiesce:dnscrypt-proxy2|start:https-dns-proxy|start:dnscrypt-proxy2) ;;
     *) printf '%s\n' 'Expected quiesce|start and https-dns-proxy|dnscrypt-proxy2' >&2; exit 2 ;;
 esac
 
@@ -63,7 +63,11 @@ stop_disable() {
 
 if [ "$action" = quiesce ]; then
     # The package may auto-start its own service during installation.
-    for service in https-dns-proxy dnscrypt-proxy dns-manager-dnscrypt; do
+    for service in https-dns-proxy dnscrypt-proxy dns-manager-dnscrypt dns-manager-dnsproxy; do
+    if [ "$service" = dns-manager-dnsproxy ]; then
+        [ -e "$initdir/$service" ] || continue
+        grep -Fqx '# DNS_MANAGER_DNSPROXY_SERVICE=1' "$initdir/$service" || continue
+    fi
         stop_disable "$service" || exit 1
     done
     exit 0
@@ -72,11 +76,17 @@ fi
 case "$engine" in
     https-dns-proxy) target=https-dns-proxy ;;
     dnscrypt-proxy2) target=dnscrypt-proxy ;;
+    dnsproxy) target=dns-manager-dnsproxy
+        grep -Fqx '# DNS_MANAGER_DNSPROXY_SERVICE=1' "$initdir/$target" || exit 1 ;;
 esac
 
 # Never knowingly start a second manager while another service is enabled or
 # running. The caller must have restored DNS and performed quiesce first.
-for service in https-dns-proxy dnscrypt-proxy dns-manager-dnscrypt; do
+for service in https-dns-proxy dnscrypt-proxy dns-manager-dnscrypt dns-manager-dnsproxy; do
+    if [ "$service" = dns-manager-dnsproxy ]; then
+        [ -e "$initdir/$service" ] || continue
+        grep -Fqx '# DNS_MANAGER_DNSPROXY_SERVICE=1' "$initdir/$service" || continue
+    fi
     [ "$service" = "$target" ] && continue
     script="$initdir/$service"
     if { [ -x "$script" ] && "$script" enabled >/dev/null 2>&1; } || ! service_absent "$service"; then

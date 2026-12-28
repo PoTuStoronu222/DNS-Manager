@@ -36,10 +36,10 @@ function progressTest(){
     const c=ctx.catalogProgressCard({detail:'Cold error'},running,outcome);
     if(JSON.stringify(c).includes('Cold error'))throw Error('catalog shows stale error');
   }
-  ctx.window={dmState:{}};
-  const formStart=src.indexOf('function saveCustomDns('),formEnd=src.indexOf('// Use the current official display names',formStart);
+  ctx.window={dmState:{engine_installed:1},dmCurrentRoot:root};ctx.rootAlive=()=>true;ctx.currentRoute=()=>'catalog';
+  const formStart=src.indexOf('function catalogEngine('),formEnd=src.indexOf('// Use the current official display names',formStart);
   vm.runInContext(src.slice(formStart,formEnd),ctx);
-  ctx.saveCustomDns({value:''},{value:''},root,'doh');
+  ctx.saveCustomDns({value:''},{value:''},root,'doh','https-dns-proxy');
   if(!ctx.state.openSections['custom-doh']||ctx.state.customDnsNotice.type!=='error')throw Error('validation closes the form');
 
 }

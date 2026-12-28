@@ -23,12 +23,15 @@ awk '/^apply_live_setting\(\) \{/,/^}/' "$ROOT/dns-manager-luci.sh" > "$tmp/appl
     json_error() { echo ERROR; }
     json_quote() { printf '"%s"' "$1"; }
     run_action() {
-        while [ ! -f "$tmp/continue" ]; do sleep 0.1; done
+        while [ ! -f "$tmp/continue" ]; do sleep 1; done
         [ "$DNSMGR_SETTING_WORKER" = 1 ] && [ "$RPC_METHOD" = set_setting ]
         printf '{"ok":true,"force_owner":"steer"}'
     }
     job_start_setting force 1 > "$tmp/reply"
     grep -Fq '"job":"setting"' "$tmp/reply"
+    run_id="$(sed -n 's/^run_id=//p' "$JOB_DIR/setting/state")"
+    [ -n "$run_id" ]
+    grep -Fq "\"run_id\":\"$run_id\"" "$tmp/reply"
     grep -Fqx 'status=running' "$JOB_DIR/setting/state"
     : > "$tmp/continue"
     wait
@@ -64,9 +67,67 @@ awk '/^apply_live_setting\(\) \{/,/^}/' "$ROOT/dns-manager-luci.sh" > "$tmp/appl
     run_action() { [ "$DNSMGR_ACTION_WORKER:$RPC_METHOD" = '1:set_device_dns' ]; [ "$INPUT" = '{"mac":"aa:bb:cc:dd:ee:ff","slots":"1,2"}' ]; printf '{"ok":true}'; }
     job_start_action set_device_dns > "$tmp/action-reply"
     grep -Fq '"job":"action"' "$tmp/action-reply"
+    run_id="$(sed -n 's/^run_id=//p' "$JOB_DIR/action/state")"
+    [ -n "$run_id" ]
+    grep -Fq "\"run_id\":\"$run_id\"" "$tmp/action-reply"
     wait
     grep -Fqx 'name=set_device_dns' "$JOB_DIR/action/state"
     grep -Fqx 'result=ok' "$JOB_DIR/action/state"
     grep -Fqx 'status=done' "$JOB_DIR/action/state"
 )
 echo 'OK: settings run as background jobs and reload state under lock'
+
+# An engine job directory is reused. Two starts in one second must be distinct.
+(
+    awk '/^switch_start\(\) \{/,/^}/' "$ROOT/libexec/backend-dnscrypt.sh" > "$tmp/start"
+    . "$tmp/start"
+    JOB_DIR="$tmp/switch"; RUNTIME_DIR="$tmp/run"; HELPERS="$tmp/helpers"
+    SWITCH_SERVICE=test-switch
+    mkdir -p "$HELPERS" "$JOB_DIR/engine"
+    touch "$HELPERS/dns-manager-engine-switch.sh"
+    chmod +x "$HELPERS/dns-manager-engine-switch.sh"
+    jsonfilter() { cat >/dev/null; case "$*" in *target_engine*) echo https-dns-proxy;; *) echo verify;; esac; }
+    ubus() {
+        case "$*" in
+            *'service list'*) echo '{}';;
+            *'service set'*) [ ! -s "$JOB_DIR/engine/output" ] && grep -q '^run_id=.' "$JOB_DIR/engine/state";;
+            *'service delete'*) return 0;;
+            *) return 1;;
+        esac
+    }
+    date() { echo 123; }
+    error() { echo "FAIL: $*" >&2; exit 1; }
+    last=''
+    for attempt in 1 2; do
+        printf '__DONE__ 0\n' > "$JOB_DIR/engine/output"
+        printf '{}\n' | switch_start > "$tmp/started"
+        id=$(sed -n 's/^run_id=//p' "$JOB_DIR/engine/state")
+        [ -n "$id" ] && [ "$id" != "$last" ] || exit 1
+        grep -Fq "\"run_id\":\"$id\"" "$tmp/started"
+        last="$id"
+    done
+)
+echo 'OK: engine job IDs and cleared output on reuse'
+
+# Reproduce a second owner between mkdir and the PID write. Separate shells
+# are important here because a POSIX subshell inherits the caller's $$.
+awk '/^(acquire|release)_runtime_lock\(\) \{/{out=1} out{print} /^}$/{out=0}' "$ROOT/dns-manager-luci.sh" > "$tmp/locks"
+lock="$tmp/run/action-start.lock"
+mkdir -p "$lock"
+if sh -c '. "$1"; acquire_runtime_lock "$2"' sh "$tmp/locks" "$lock"; then
+    echo 'FAIL: accepted a lock without a published PID'; exit 1
+fi
+[ -d "$lock" ]
+printf '%s\n' "$$" > "$lock/pid"
+sh -c '. "$1"; release_runtime_lock "$2"' sh "$tmp/locks" "$lock"
+[ "$(cat "$lock/pid")" = "$$" ] || { echo 'FAIL: non-owner released lock'; exit 1; }
+. "$tmp/locks"
+release_runtime_lock "$lock"
+[ ! -e "$lock" ]
+mkdir "$lock"; printf '99999999\n' > "$lock/pid"
+acquire_runtime_lock "$lock"
+[ "$(cat "$lock/pid")" = "$$" ]
+if sh -c '. "$1"; acquire_runtime_lock "$2"' sh "$tmp/locks" "$lock"; then exit 1; fi
+release_runtime_lock "$lock"
+[ ! -e "$lock" ]
+echo 'OK: runtime locks reject incomplete ownership and foreign release, recover stale owners'

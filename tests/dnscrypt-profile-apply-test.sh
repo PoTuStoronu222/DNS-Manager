@@ -79,10 +79,12 @@ if dnscrypt_apply_profile_pool clean 5053 1.1.1.1 > "$TMP_DIR/result"; then exit
 [ ! -s "$TMP_DIR/result" ]
 [ "$(cat "$DNS_MANAGER_DNSCRYPT_CONFIG")" = original ]
 [ "$(tail -n 1 "$TMP_DIR/init-calls")" = restart ]
+: > "$TMP_DIR/init-calls"
 rm -f "$DNS_MANAGER_DNSCRYPT_CONFIG"
 if dnscrypt_apply_profile_pool clean 5053 1.1.1.1 > "$TMP_DIR/result"; then exit 1; fi
 [ "$(cat "$DNS_MANAGER_DNSCRYPT_CONFIG")" = new ]
-[ "$(tail -n 1 "$TMP_DIR/init-calls")" = restart ]
+# Read-only probes are expected. Never restart or stop the only listener.
+if grep -Eq '^(stop|restart|disable)$' "$TMP_DIR/init-calls"; then exit 1; fi
 DNSMASQ_FAIL=0
 
 APPLY_FAIL=1
